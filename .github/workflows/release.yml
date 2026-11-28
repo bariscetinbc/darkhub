@@ -1,0 +1,136 @@
+name: Build and release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-dev libgl1-mesa-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev \
+            file desktop-file-utils patchelf librsvg2-dev
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package tarball
+        run: |
+          mkdir -p dist/zapdark
+          cp target/release/zapdark LICENSE README.md assets/icon.png packaging/zapdark.desktop dist/zapdark/
+          tar -C dist -czf dist/zapdark-linux-x86_64.tar.gz zapdark
+      - name: Package AppImage
+        run: |
+          set -eux
+          APPDIR="$PWD/AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/512x512/apps"
+          cp target/release/zapdark "$APPDIR/usr/bin/"
+          cp packaging/zapdark.desktop "$APPDIR/usr/share/applications/"
+          cp assets/icon.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/zapdark.png"
+          # The browser engine's helper programs (web pages and network run in them).
+          mkdir -p "$APPDIR/usr/lib/x86_64-linux-gnu"
+          cp -r /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 "$APPDIR/usr/lib/x86_64-linux-gnu/"
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-gtk.sh
+          export DEPLOY_GTK_VERSION=3
+          ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --appdir "$APPDIR" \
+            --executable "$APPDIR/usr/bin/zapdark" \
+            --deploy-deps-only "$APPDIR/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1" \
+            --desktop-file packaging/zapdark.desktop --icon-file assets/icon.png \
+            --custom-apprun packaging/AppRun --plugin gtk
+          # Point the engine at its bundled helpers (same length: /usr -> ././, relative to AppRun's folder).
+          find "$APPDIR" -name 'libwebkit2gtk-4.1.so*' -type f -exec sed -i -e 's|/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1|././/lib/x86_64-linux-gnu/webkit2gtk-4.1|g' {} \;
+          ls "$APPDIR/usr/lib" | head -50
+          OUTPUT=ZapDark-x86_64.AppImage ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --appdir "$APPDIR" --output appimage
+          mv ZapDark-x86_64.AppImage dist/
+      - name: Smoke test (draws a picture of the window)
+        run: |
+          sudo apt-get install -y xvfb
+          xvfb-run -a ./target/release/zapdark --screenshot shot-linux.png || true
+          ls -la shot-linux.png || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/zapdark-linux-x86_64.tar.gz
+            dist/ZapDark-x86_64.AppImage
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/ZapDark | Out-Null
+          Copy-Item target/release/zapdark.exe dist/ZapDark/ZapDark.exe
+          Copy-Item LICENSE, README.md dist/ZapDark/
+          Compress-Archive -Path dist/ZapDark/* -DestinationPath dist/zapdark-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/zapdark-windows-x86_64.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build (Apple silicon and Intel)
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+      - name: Package app and disk image
+        run: |
+          set -eux
+          VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          APP=dist/ZapDark.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create -output "$APP/Contents/MacOS/zapdark" \
+            target/aarch64-apple-darwin/release/zapdark target/x86_64-apple-darwin/release/zapdark
+          sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
+          ICONSET=icon.iconset; mkdir -p $ICONSET
+          for s in 16 32 64 128 256 512; do
+            sips -z $s $s assets/icon.png --out $ICONSET/icon_${s}x${s}.png >/dev/null
+            d=$((s*2)); sips -z $d $d assets/icon.png --out $ICONSET/icon_${s}x${s}@2x.png >/dev/null || true
+          done
+          iconutil -c icns $ICONSET -o "$APP/Contents/Resources/icon.icns"
+          codesign --force --deep --sign - "$APP"
+          hdiutil create -volname ZapDark -srcfolder "$APP" -ov -format UDZO dist/ZapDark-macos.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/ZapDark-macos.dmg
+
+  release:
+    needs: [linux, windows, macos]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true

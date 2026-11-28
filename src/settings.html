@@ -1,0 +1,570 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+:root { --win:#05090c; --panel:#090f13; --surface:#131c21; --hover:#1a252c; --active:#22303a; --text:#e4e9ec;
+  --sec:#8d9ba3; --dim:#6c7a82; --accent:#00a884; --on:#05090c; --outline:#16202a; --danger:#f15c6d; --warning:#ffd279; }
+* { box-sizing:border-box; margin:0; padding:0; }
+html,body { height:100%; background:var(--win); color:var(--text); font: 14.5px/1.4 Inter, "Noto Sans", Ubuntu, Cantarell, sans-serif; overflow:hidden; }
+button, input, select, textarea { font:inherit; color:inherit; }
+#app { display:flex; height:100%; }
+aside { width:320px; flex:0 0 320px; background:var(--panel); border-right:1px solid var(--outline); display:flex; flex-direction:column; padding:12px; }
+.head { display:flex; align-items:center; gap:12px; height:52px; }
+.logo { width:40px; height:40px; border-radius:50%; background:var(--surface); display:flex; align-items:center; justify-content:center; }
+.logo i { width:22px; height:22px; border-radius:50%; border:4px solid var(--accent); }
+.head h1 { font-size:23px; font-weight:600; }
+.search { margin:8px 0 10px; display:flex; align-items:center; gap:8px; background:var(--surface); border-radius:20px; padding:8px 14px; color:var(--dim); }
+.search input { flex:1; background:none; border:none; outline:none; color:var(--text); }
+#pages { overflow-y:auto; flex:1; }
+.page { display:flex; align-items:center; gap:12px; padding:10px; border-radius:12px; cursor:pointer; }
+.page:hover { background:var(--hover); }
+.page.sel { background:var(--active); }
+.page .ic { width:36px; height:36px; flex:0 0 36px; border-radius:50%; background:var(--surface); display:flex; align-items:center; justify-content:center; color:var(--sec); }
+.page.sel .ic { color:var(--accent); background:color-mix(in srgb, var(--accent) 18%, transparent); }
+.page b { display:block; font-weight:500; font-size:15px; }
+.page small { color:var(--dim); font-size:12.5px; }
+svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+main { flex:1; display:flex; flex-direction:column; min-width:0; }
+header { height:72px; flex:0 0 72px; background:var(--panel); border-bottom:1px solid var(--outline); display:flex; align-items:center; gap:10px; padding:0 20px; }
+header h2 { font-size:20px; font-weight:600; }
+.iconbtn { width:38px; height:38px; border-radius:50%; border:none; background:none; color:var(--sec); cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.iconbtn:hover { background:var(--hover); color:var(--text); }
+#scroll { flex:1; overflow-y:auto; }
+#content { max-width:720px; margin:0 auto; padding:16px 24px 40px; }
+.cardtitle { font-size:15.5px; font-weight:600; margin-top:10px; }
+.cardsub { color:var(--dim); font-size:13px; margin-top:2px; }
+.card { background:var(--panel); border:1px solid var(--outline); border-radius:14px; padding:4px 16px; margin:8px 0 14px; }
+.row { display:flex; align-items:center; gap:16px; min-height:56px; padding:8px 0; border-top:1px solid var(--outline); }
+.card > .row:first-child, .card > :first-child { border-top:none; }
+.row .lbl { flex:1; min-width:0; }
+.row .lbl small { display:block; color:var(--dim); font-size:12.5px; }
+.row.dis { opacity:.45; pointer-events:none; }
+.switch { width:42px; height:24px; flex:0 0 42px; border-radius:12px; background:var(--active); position:relative; cursor:pointer; transition:background .15s; }
+.switch::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:var(--sec); transition:left .15s, background .15s; }
+.switch.on { background:var(--accent); }
+.switch.on::after { left:21px; background:var(--on); }
+.seg { display:flex; gap:2px; background:var(--surface); border-radius:10px; padding:3px; flex-wrap:wrap; }
+.seg button { border:none; background:none; color:var(--sec); padding:6px 12px; border-radius:8px; cursor:pointer; }
+.seg button:hover { background:var(--hover); }
+.seg button.on { background:var(--accent); color:var(--on); font-weight:600; }
+.btn { border:none; background:var(--surface); color:var(--text); padding:7px 14px; border-radius:10px; cursor:pointer; }
+.btn:hover { background:var(--hover); }
+.btn.primary { background:var(--accent); color:var(--on); font-weight:600; border-radius:20px; padding:9px 18px; }
+.btn.outline { background:none; border:1px solid var(--active); color:var(--accent); border-radius:20px; }
+.btn.danger { color:var(--danger); }
+input[type=text], input[type=password], select, textarea { background:var(--surface); border:1px solid transparent; border-radius:10px; padding:8px 10px; outline:none; color:var(--text); }
+input:focus, select:focus, textarea:focus { border-color:var(--accent); }
+select { -webkit-appearance:none; appearance:none; padding-right:30px; cursor:pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--sec) 50%), linear-gradient(135deg, var(--sec) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+select option { background:var(--panel); color:var(--text); }
+input[type=range] { accent-color:var(--accent); width:180px; }
+.sw { width:24px; height:24px; border-radius:50%; cursor:pointer; border:3px solid transparent; }
+.sw.on { box-shadow:0 0 0 2px var(--text); }
+.av { width:40px; height:40px; flex:0 0 40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:17px; }
+.note { color:var(--warning); font-size:13px; padding:10px 0; }
+.banner { background:color-mix(in srgb, var(--warning) 12%, transparent); color:var(--warning); border-radius:12px; padding:12px 14px; margin:6px 0; }
+.kbd { background:var(--surface); border-radius:6px; padding:3px 8px; font-family:monospace; color:var(--sec); }
+.wrap { display:flex; flex-wrap:wrap; gap:8px; padding:8px 0; }
+.chk { display:flex; align-items:center; gap:6px; }
+textarea { width:100%; min-height:260px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size:13px; background:var(--win); }
+.edit { padding:12px 0; }
+.edit .bar { display:flex; gap:8px; align-items:center; margin-top:8px; }
+.grow { flex:1; }
+.preview { display:flex; gap:10px; padding:12px 0; }
+.preview div { flex:1; height:54px; border-radius:10px; border:2px solid transparent; cursor:pointer; display:flex; align-items:flex-end; padding:6px 8px; font-size:12px; }
+.preview div.on { border-color:var(--accent); }
+.svcs { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px; padding:14px 0 6px; }
+.svcard { border:2px solid var(--outline); border-radius:16px; padding:12px; cursor:pointer; display:flex; gap:12px; align-items:flex-start;
+  transition: border-color .2s, transform .2s cubic-bezier(.2,.9,.3,1.3), background-color .2s; }
+.svcard:hover { transform: translateY(-2px); background:var(--hover); }
+.svcard.on { border-color:var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.svcard .mark { width:38px; height:38px; flex:0 0 38px; border-radius:12px; display:flex; align-items:center; justify-content:center; color:#fff; }
+.svcard .mark svg { width:24px; height:24px; }
+.svcard b { display:block; font-size:15px; margin-bottom:2px; line-height:1.2; }
+.svcard small { color:var(--dim); font-size:12.5px; }
+.steps { counter-reset: st; padding:6px 0 10px; }
+.steps li { list-style:none; counter-increment: st; display:flex; gap:12px; align-items:flex-start; padding:7px 0; color:var(--sec); }
+.steps li::before { content: counter(st); width:24px; height:24px; flex:0 0 24px; border-radius:50%; background:var(--surface); color:var(--accent);
+  display:flex; align-items:center; justify-content:center; font-size:12.5px; font-weight:700; }
+.steps li b { color:var(--text); font-weight:600; }
+.bigname { font-size:16px; padding:10px 12px !important; width:100%; }
+.addbar { display:flex; justify-content:flex-end; gap:8px; padding:12px 0 4px; }
+#toast { position:fixed; bottom:24px; left:50%; transform:translate(-50%, 20px); opacity:0; pointer-events:none; background:var(--active); padding:10px 16px; border-radius:12px;
+  box-shadow:0 8px 24px rgba(0,0,0,.4); transition: opacity .25s, transform .3s cubic-bezier(.2,.9,.3,1.2); }
+#toast.show { opacity:1; transform:translate(-50%, 0); }
+/* animations */
+html, body, aside, header, .card, .page, .page .ic, .search, .btn, input, select, textarea, .seg, .switch {
+  transition: background-color .3s, color .3s, border-color .3s, box-shadow .3s; }
+#content.enter { animation: fadeUp .28s cubic-bezier(.2,.8,.3,1) both; }
+#content.enter > * { animation: fadeUp .32s cubic-bezier(.2,.8,.3,1) both; }
+#content.enter > :nth-child(2) { animation-delay: 20ms; } #content.enter > :nth-child(3) { animation-delay: 40ms; }
+#content.enter > :nth-child(4) { animation-delay: 60ms; } #content.enter > :nth-child(5) { animation-delay: 80ms; }
+#content.enter > :nth-child(6) { animation-delay: 100ms; } #content.enter > :nth-child(n+7) { animation-delay: 120ms; }
+#title.enter { animation: fadeIn .25s both; }
+.page { transition: background-color .18s, transform .18s; }
+.page:active { transform: scale(.98); }
+.page .ic svg { transition: transform .3s cubic-bezier(.2,.9,.3,1.4); }
+.page:hover .ic svg { transform: scale(1.12); }
+.btn { transition: background-color .18s, color .18s, transform .15s, box-shadow .2s; }
+.btn:active { transform: scale(.95); }
+.btn.primary:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+.btn.confirm { background: var(--danger); color: #fff; animation: shake .35s; }
+.switch::after { transition: left .22s cubic-bezier(.2,.9,.3,1.3), background-color .2s, width .15s; }
+.switch:active::after { width: 22px; }
+.seg button { transition: background-color .2s, color .2s; }
+.sw { transition: transform .2s cubic-bezier(.2,.9,.3,1.4), box-shadow .2s; }
+.sw:hover { transform: scale(1.15); }
+.preview div { transition: transform .2s cubic-bezier(.2,.9,.3,1.3), border-color .2s; }
+.preview div:hover { transform: translateY(-2px); }
+.row.gone { animation: fadeOut .25s both; }
+.edit { animation: fadeUp .25s both; }
+@keyframes fadeUp { from { opacity:0; transform: translateY(10px); } to { opacity:1; transform:none; } }
+@keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+@keyframes fadeOut { to { opacity:0; transform: translateX(-12px); } }
+@keyframes shake { 0%,100% { transform:none; } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+</style></head>
+<body>
+<div id="app">
+  <aside>
+    <div class="head"><div class="logo"><i></i></div><h1>Settings</h1></div>
+    <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" placeholder="Search"></div>
+    <div id="pages"></div>
+  </aside>
+  <main>
+    <header>
+      <button class="iconbtn" id="back" title="Back to chats (Esc)"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+      <h2 id="title"></h2>
+    </header>
+    <div id="scroll"><div id="content"></div></div>
+  </main>
+</div>
+<div id="toast"></div>
+<script>
+"use strict";
+let S = null;          // state from the app
+let page = "appearance";
+let editor = null;     // {path, name, text, original}
+let customKind = "css", customScope = null, files = [];
+
+function post(m) { try { window.ipc.postMessage(JSON.stringify(m)); } catch (e) {} }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function svg(path) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = path; return s; }
+function toast(t) { const d = document.getElementById("toast"); d.textContent = t; d.classList.add("show"); clearTimeout(d._t); d._t = setTimeout(() => d.classList.remove("show"), 2600); }
+// A button that asks to be clicked a second time instead of opening a dialog.
+function confirmButton(label, confirmLabel, fn) {
+  const b = button(label, "danger", () => {
+    if (b._armed) { clearTimeout(b._t); fn(); return; }
+    b._armed = true; b.textContent = confirmLabel; b.classList.add("confirm");
+    b._t = setTimeout(() => { b._armed = false; b.textContent = label; b.classList.remove("confirm"); }, 4000);
+  });
+  return b;
+}
+
+const IC = {
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6 6 0 0 0-3-5.2"/>',
+  palette: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="9" r="1.2"/><circle cx="12.5" cy="7" r="1.2"/><circle cx="16" cy="10.5" r="1.2"/><path d="M12 21a2.5 2.5 0 0 1 0-5h2a3 3 0 0 0 3-3"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20h4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  power: '<path d="M7 6.5a8 8 0 1 0 10 0M12 3v8"/>',
+  bolt: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
+  code: '<path d="M9 7l-5 5 5 5M15 7l5 5-5 5M13.5 5l-3 14"/>',
+  keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  sms: '<rect x="4" y="5" width="16" height="12" rx="3"/><path d="M8 21l3-4M8 10h8M8 13h5"/>',
+  chat: '<path d="M4 19l1.3-3.9A8 8 0 1 1 8.8 18.7z"/><path d="M9 10.5h6M9 13.5h4"/>',
+  team: '<circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M14.5 19a4 4 0 0 1 6.5-3"/>',
+  phone: '<path d="M5 4h3l1.5 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+};
+
+// ---------- building blocks ----------
+function card(parent, title, sub) {
+  if (title) parent.appendChild(el("div", "cardtitle", title));
+  if (sub) parent.appendChild(el("div", "cardsub", sub));
+  const c = el("div", "card"); parent.appendChild(c); return c;
+}
+function row(parent, label, help, control) {
+  const r = el("div", "row");
+  const l = el("div", "lbl"); l.appendChild(el("div", null, label)); if (help) l.appendChild(el("small", null, help));
+  r.appendChild(l); if (control) r.appendChild(control); parent.appendChild(r); return r;
+}
+function set(key, value) { S.settings[key] = value; post({ t: "set", key, value }); }
+function toggleCtl(key, onChange) {
+  const s = el("div", "switch" + (S.settings[key] ? " on" : ""));
+  s.onclick = () => { const v = !S.settings[key]; set(key, v); s.classList.toggle("on", v); if (onChange) onChange(v); };
+  return s;
+}
+function toggle(parent, key, label, help, onChange) { return row(parent, label, help, toggleCtl(key, onChange)); }
+function seg(parent, key, label, help, options, after) {
+  const g = el("div", "seg");
+  for (const [v, t] of options) {
+    const b = el("button", S.settings[key] === v ? "on" : "", t);
+    b.onclick = () => { set(key, v); for (const x of g.children) x.classList.remove("on"); b.classList.add("on"); if (after) after(v); };
+    g.appendChild(b);
+  }
+  return row(parent, label, help, g);
+}
+function select(parent, key, label, help, options) {
+  const s = el("select");
+  for (const o of options) { const op = el("option", null, o); op.value = o; if (S.settings[key] === o) op.selected = true; s.appendChild(op); }
+  s.onchange = () => set(key, s.value);
+  return row(parent, label, help, s);
+}
+function text(parent, key, label, help, placeholder, type, width) {
+  const i = el("input"); i.type = type || "text"; i.placeholder = placeholder || ""; i.value = S.settings[key] || ""; i.style.width = (width || 220) + "px";
+  let tmr; i.oninput = () => { clearTimeout(tmr); tmr = setTimeout(() => set(key, i.value), 400); };
+  return row(parent, label, help, i);
+}
+function button(label, cls, fn) { const b = el("button", "btn " + (cls || ""), label); b.onclick = fn; return b; }
+function group(...items) { const d = el("div"); d.style.display = "flex"; d.style.gap = "8px"; for (const i of items) d.appendChild(i); return d; }
+function enable(rows, on) { for (const r of rows) r.classList.toggle("dis", !on); }
+
+// ---------- pages ----------
+const PAGES = [
+  { id: "add", icon: "plus", title: "Add account", sub: "WhatsApp, Telegram, Slack, Discord and more", render: pAdd },
+  { id: "accounts", icon: "users", title: "Accounts", sub: "Add, rename and remove accounts", render: pAccounts },
+  { id: "appearance", icon: "palette", title: "Appearance", sub: "Theme, AMOLED black, accent, scale", render: pAppearance },
+  { id: "notifications", icon: "bell", title: "Notifications", sub: "What notifications may show", render: pNotifications },
+  { id: "network", icon: "lock", title: "Privacy and network", sub: "Proxy and WebRTC protection", render: pNetwork },
+  { id: "downloads", icon: "download", title: "Language and downloads", sub: "Download folder, spell checker", render: pDownloads },
+  { id: "permissions", icon: "mic", title: "Permissions", sub: "Microphone, camera, screen sharing", render: pPermissions },
+  { id: "startup", icon: "power", title: "System and startup", sub: "Start with the system, closing", render: pStartup },
+  { id: "performance", icon: "bolt", title: "Performance", sub: "Hardware acceleration and cache", render: pPerformance },
+  { id: "custom", icon: "code", title: "Advanced customizations", sub: "Your own CSS and JavaScript", render: pCustom },
+  { id: "chat", icon: "phone", title: "Chat with a number", sub: "Open a chat without saving a contact", render: pChat },
+  { id: "shortcuts", icon: "keyboard", title: "Keyboard shortcuts", sub: "Every shortcut in one list", render: pShortcuts },
+  { id: "about", icon: "info", title: "About", sub: "Version and folders", render: pAbout },
+];
+
+function pAccounts(c) {
+  const n = S.settings.accounts.length;
+  const nb = card(c, "Name on your phone", "What your phone lists under WhatsApp → Linked devices.");
+  text(nb, "device_name", "Device name", "Used the next time an account is linked. To rename one that's already linked, use “Log out and link again”.", S.app_name, "text", 220);
+  const box = card(c, "Account list", `${n} of ${S.max_accounts} accounts configured. Each account has its own login.`);
+  S.settings.accounts.forEach((a, i) => {
+    const r = el("div", "row");
+    const av = el("div", "av", (a.name || "?").charAt(0).toUpperCase());
+    const [bg, fg] = S.avatars[a.color % S.avatars.length]; av.style.background = bg; av.style.color = fg;
+    r.appendChild(av);
+    const l = el("div", "lbl");
+    const name = el("input"); name.type = "text"; name.value = a.name; name.style.width = "100%";
+    let tmr; name.oninput = () => { clearTimeout(tmr); tmr = setTimeout(() => { a.name = name.value; av.textContent = (a.name || "?").charAt(0).toUpperCase(); post({ t: "acct_update", id: a.id, field: "name", value: name.value }); }, 400); };
+    l.appendChild(name);
+    const st = S.status[a.id] || {};
+    l.appendChild(el("small", null, (svcOf(a.service).label + " · ") + (!a.enabled ? "Turned off" : st.needs_login ? "Needs login" : st.loaded ? (st.unread ? st.unread + " unread" : "Logged in") : "Not loaded") + " · Ctrl+" + (i + 1)));
+    r.appendChild(l);
+    const tools = el("div"); tools.style.display = "flex"; tools.style.gap = "6px"; tools.style.alignItems = "center";
+    const colors = el("div"); colors.style.display = "flex"; colors.style.gap = "4px";
+    S.avatars.forEach(([bg2], ci) => { const s = el("div", "sw" + (a.color === ci ? " on" : "")); s.style.background = bg2; s.style.width = s.style.height = "18px"; s.title = "Colour";
+      s.onclick = () => { a.color = ci; post({ t: "acct_update", id: a.id, field: "color", value: ci }); render(); }; colors.appendChild(s); });
+    tools.appendChild(colors);
+    if (i > 0) tools.appendChild(button("↑", "", () => post({ t: "acct_move", id: a.id, dir: -1 })));
+    if (i < n - 1) tools.appendChild(button("↓", "", () => post({ t: "acct_move", id: a.id, dir: 1 })));
+    tools.appendChild(confirmButton("Remove", "Click again to remove", () => { r.classList.add("gone"); setTimeout(() => post({ t: "acct_remove", id: a.id }), 220); }));
+    r.appendChild(tools);
+    box.appendChild(r);
+    // second line: on/off, notifications, browser identity
+    const r2 = el("div", "row"); r2.style.borderTop = "none"; r2.style.paddingLeft = "56px"; r2.style.minHeight = "40px";
+    const on = el("div", "switch" + (a.enabled ? " on" : "")); on.onclick = () => { a.enabled = !a.enabled; post({ t: "acct_update", id: a.id, field: "enabled", value: a.enabled }); render(); };
+    const nt = el("div", "switch" + (a.notifications ? " on" : "")); nt.onclick = () => { a.notifications = !a.notifications; post({ t: "acct_update", id: a.id, field: "notifications", value: a.notifications }); nt.classList.toggle("on", a.notifications); };
+    const ua = el("select"); for (const u of S.user_agents) { const o = el("option", null, u); o.value = u; if (a.user_agent === u) o.selected = true; ua.appendChild(o); }
+    ua.title = "Browser identity: change only if WhatsApp refuses to load";
+    ua.onchange = () => post({ t: "acct_update", id: a.id, field: "user_agent", value: ua.value });
+    const lab = (t) => { const s = el("small", null, t); s.style.color = "var(--dim)"; return s; };
+    const reset = confirmButton(svcOf(a.service).reset_label, "Click again to log out", () => post({ t: "acct_reset", id: a.id }));
+    reset.title = "Wipes this account's login on this computer and shows a new code. Fixes a page stuck after logging out.";
+    r2.append(lab("On"), on, lab("Notifications"), nt, el("div", "grow"), reset, ua);
+    box.appendChild(r2);
+  });
+  if (n < S.max_accounts) {
+    const r = el("div", "row");
+    r.appendChild(button("+ Add a WhatsApp or Teams account", "primary", () => { page = "add"; render(); }));
+    box.appendChild(r);
+  } else box.appendChild(el("div", "note", `Account limit of ${S.max_accounts} reached.`));
+}
+
+let addSvc = "whatsapp", addColor = null, addName = "";
+function svcOf(id) { return (S.services || []).find(x => x.id === id) || (S.services || [{ id: "whatsapp", label: "WhatsApp", reset_label: "Log out and link again", steps: [], add_verb: "Add", placeholder: "Personal", color: "#1f8f5f", mark: "" }])[0]; }
+const SVC_ICON = { whatsapp: "chat", teams: "team", messages: "sms" };
+function pAdd(c) {
+  const n = S.settings.accounts.length;
+  if (n >= S.max_accounts) { card(c, "Add account", "").appendChild(el("div", "note", `Account limit of ${S.max_accounts} reached. Remove one first.`)); return; }
+  if (addColor === null) addColor = n % S.avatars.length;
+  const sv = svcOf(addSvc);
+  let b = card(c, "1. Choose the service", "Each account gets its own login, kept separately on this computer. You can add the same service more than once.");
+  const grid = el("div", "svcs");
+  for (const x of S.services) {
+    const d = el("div", "svcard" + (addSvc === x.id ? " on" : ""));
+    const mk = el("div", "mark"); mk.style.background = x.color;
+    if (SVC_ICON[x.id]) mk.appendChild(svg(IC[SVC_ICON[x.id]]));
+    else { mk.textContent = x.mark; mk.style.fontWeight = "800"; mk.style.fontSize = "16px"; }
+    const t = el("div"); t.append(el("b", null, x.label), el("small", null, x.blurb));
+    d.append(mk, t);
+    d.onclick = () => { addSvc = x.id; render(); };
+    grid.appendChild(d);
+  }
+  b.appendChild(grid);
+
+  b = card(c, "2. Name and colour", "Shown in the bar on the left.");
+  const r = el("div", "row");
+  const av = el("div", "av"); const [bg, fg] = S.avatars[addColor]; av.style.background = bg; av.style.color = fg;
+  const nm = el("input", "bigname"); nm.type = "text";
+  nm.placeholder = sv.placeholder;
+  nm.value = addName;
+  av.textContent = (addName || nm.placeholder).charAt(0).toUpperCase();
+  nm.oninput = () => { addName = nm.value; av.textContent = (addName || nm.placeholder).charAt(0).toUpperCase(); };
+  nm.onkeydown = (e) => { if (e.key === "Enter") go(); };
+  const lbl = el("div", "lbl"); lbl.appendChild(nm);
+  r.append(av, lbl); b.appendChild(r);
+  const sw = el("div"); sw.style.display = "flex"; sw.style.gap = "8px";
+  S.avatars.forEach(([c2], i) => { const s2 = el("div", "sw" + (addColor === i ? " on" : "")); s2.style.background = c2; s2.onclick = () => { addColor = i; render(); }; sw.appendChild(s2); });
+  row(b, "Colour", "", sw);
+
+  b = card(c, "3. How you'll log in", "Right after you press the button, the login page opens in this window.");
+  const ol = el("ol", "steps");
+  for (const [strong, rest] of sv.steps) { const li = el("li"); const t = el("div"); t.append(el("b", null, strong), document.createTextNode(rest)); li.appendChild(t); ol.appendChild(li); }
+  b.appendChild(ol);
+  const bar = el("div", "addbar");
+  function go() {
+    const name = (addName || nm.placeholder).trim();
+    post({ t: "acct_add", name, service: addSvc, color: addColor });
+    addName = ""; addColor = null;
+  }
+  bar.append(button("Cancel", "", () => post({ t: "close" })), button(sv.add_verb, "primary", go));
+  b.appendChild(bar);
+  setTimeout(() => nm.focus({ preventScroll: true }), 50);
+}
+
+function pAppearance(c) {
+  let b = card(c, "Theme", "AMOLED is pure black, best for OLED screens. Midnight is near-black.");
+  const themes = [["Amoled", "AMOLED black", "#000000"], ["Midnight", "Midnight", "#05090c"], ["Dark", "Dark", "#111b21"], ["Light", "Light", "#f0f2f5"], ["Automatic", "System", "linear-gradient(90deg,#05090c 50%,#f0f2f5 50%)"]];
+  const pv = el("div", "preview");
+  for (const [v, t, bg] of themes) {
+    const d = el("div", S.settings.theme === v ? "on" : "", t); d.style.background = bg; d.style.color = v === "Light" ? "#111b21" : "#e4e9ec";
+    if (v === "Amoled") d.style.border = S.settings.theme === v ? "" : "2px solid #1a1a1a";
+    d.onclick = () => { set("theme", v); render(); };
+    pv.appendChild(d);
+  }
+  b.appendChild(pv);
+  const ac = el("div"); ac.style.display = "flex"; ac.style.gap = "8px";
+  S.accents.forEach(([name, col], i) => { const s = el("div", "sw" + (S.settings.accent === i ? " on" : "")); s.style.background = col; s.title = name; s.onclick = () => { set("accent", i); render(); }; ac.appendChild(s); });
+  row(b, "Accent colour", "Buttons, badges and highlights.", ac);
+  toggle(b, "darken_whatsapp", "Darken WhatsApp Web", "Recolour WhatsApp itself to match this theme.");
+  b = card(c, "Interface", "");
+  seg(b, "bar_size", "Account bar size", "Size of the account pictures and buttons on the left.", [[0.85, "Small"], [1.0, "Normal"], [1.2, "Large"], [1.45, "Extra large"]]);
+  const rng = el("input"); rng.type = "range"; rng.min = 0.8; rng.max = 1.6; rng.step = 0.05; rng.value = S.settings.scale;
+  const val = el("span", null, Math.round(S.settings.scale * 100) + "%"); val.style.width = "46px"; val.style.textAlign = "right";
+  rng.oninput = () => { val.textContent = Math.round(rng.value * 100) + "%"; };
+  rng.onchange = () => set("scale", parseFloat(rng.value));
+  row(b, "Interface scale", "Zoom WhatsApp and these settings.", group(rng, val, button("Reset", "", () => { set("scale", 1.0); render(); })));
+  b = card(c, "Tray", "The icon next to your clock.");
+  toggle(b, "tray_icon", "Tray icon", "Keep running in the tray and open accounts from its menu.");
+  toggle(b, "tray_unread_badge", "Unread badge", "Put a dot on the tray icon when there are unread chats.");
+}
+
+function pNotifications(c) {
+  let b = card(c, "Notifications", "Choose which information may appear in notifications.");
+  let rows = [];
+  toggle(b, "notifications", "Desktop notifications", "Show new messages as desktop notifications.", (v) => enable(rows, v));
+  rows = [
+    toggle(b, "notify_name", "Contact name", "Show the sender or group name."),
+    toggle(b, "notify_preview", "Message preview", "Show the content of the received message."),
+    toggle(b, "notify_sound", "Notification sound", "Let the desktop play its alert sound."),
+  ];
+  enable(rows, S.settings.notifications);
+  b = card(c, "Privacy presets", "Quickly choose which details are visible.");
+  const preset = (n, p) => { set("notify_name", n); set("notify_preview", p); set("notify_photo", n); render(); toast("Preset applied"); };
+  b.appendChild(el("div", "wrap")).append(
+    button("Show everything", "outline", () => preset(true, true)),
+    button("Hide content", "outline", () => preset(true, false)),
+    button("Maximum privacy", "outline", () => preset(false, false)));
+  b = card(c, "Per account", "Turn notifications off for a single account.");
+  for (const a of S.settings.accounts) {
+    const s = el("div", "switch" + (a.notifications ? " on" : ""));
+    s.onclick = () => { a.notifications = !a.notifications; s.classList.toggle("on", a.notifications); post({ t: "acct_update", id: a.id, field: "notifications", value: a.notifications }); };
+    row(b, a.name, "", s);
+  }
+}
+
+function pNetwork(c) {
+  let b = card(c, "Proxy", "Route WhatsApp's traffic through a proxy.");
+  let rows = [];
+  toggle(b, "proxy_enabled", "Use proxy", "", (v) => enable(rows, v));
+  rows = [
+    select(b, "proxy_type", "Type", "Select the proxy mode.", ["HTTP", "SOCKS5"]),
+    text(b, "proxy_host", "Server", "Proxy host name or IP address.", "proxy.example.com"),
+    text(b, "proxy_port", "Port", "Proxy port.", "8080", "text", 90),
+    text(b, "proxy_user", "User", "Optional proxy user.", ""),
+    text(b, "proxy_password", "Password", "Optional proxy password.", "", "password"),
+  ];
+  enable(rows, S.settings.proxy_enabled);
+  row(b, "Apply", "Proxy changes take effect after the app restarts.", button("Restart now", "primary", () => post({ t: "restart" })));
+  b = card(c, "Privacy", "Reduce the exposure of network information.");
+  toggle(b, "webrtc_protection", "WebRTC protection", "Send calls through relays so your address isn't shared. Applies right away.");
+}
+
+function pDownloads(c) {
+  let b = card(c, "Language", "");
+  select(b, "language", "Interface language", "Only English is available in this version.", ["System", "English"]);
+  b = card(c, "Downloads", "Choose where downloaded files are saved.");
+  seg(b, "download_behavior", "Download behaviour", "", [["SaveToFolder", "Save to folder"], ["Ask", "Let WhatsApp decide"]]);
+  text(b, "download_dir", "Download folder", "Now: " + S.download_folder + ". Leave empty for your Downloads folder.", "Default Downloads folder", "text", 260);
+  row(b, "", "", group(button("Open folder", "", () => post({ t: "open", what: "downloads" })), button("Restore default", "", () => { set("download_dir", ""); render(); })));
+  toggle(b, "open_pdfs", "Automatically open PDFs", "Open PDF files once they're downloaded.");
+  toggle(b, "open_images", "Automatically open images", "Open pictures once they're downloaded.");
+  b = card(c, "Spell checker", "Underline misspelled words while you type.");
+  toggle(b, "spellcheck", "Enable spell checker", "Uses the dictionaries installed on this computer.");
+  const w = el("div", "wrap");
+  if (!S.dicts.length) w.appendChild(el("small", null, "No dictionary found. Install hunspell dictionaries (for example hunspell-en_us)."));
+  for (const d of S.dicts) {
+    const l = el("label", "chk"); const cb = el("input"); cb.type = "checkbox"; cb.checked = S.settings.spell_languages.includes(d);
+    cb.onchange = () => { let L = S.settings.spell_languages.filter(x => x !== d); if (cb.checked) L.push(d); set("spell_languages", L); };
+    l.append(cb, el("span", null, d)); w.appendChild(l);
+  }
+  b.appendChild(w);
+}
+
+function pPermissions(c) {
+  const keys = ["allow_microphone", "allow_camera", "allow_location", "allow_screen", "allow_clipboard"];
+  c.appendChild(group(button("Allow all", "", () => { keys.forEach(k => set(k, true)); render(); }), button("Remove all", "", () => { keys.forEach(k => set(k, false)); render(); })));
+  let b = card(c, "Device access", "Which permissions WhatsApp gets automatically.");
+  toggle(b, "allow_microphone", "Microphone", "For voice messages and calls.");
+  toggle(b, "allow_camera", "Camera", "For video calls and photos.");
+  toggle(b, "allow_location", "Location", "For sharing where you are.");
+  b = card(c, "Sharing", "");
+  toggle(b, "allow_screen", "Screen sharing", "Share your screen in calls.");
+  toggle(b, "allow_clipboard", "Clipboard", "Copy and paste pictures and text.");
+}
+
+function pStartup(c) {
+  let b = card(c, "Startup", "How the app behaves when your session starts.");
+  toggle(b, "autostart", "Start with the system", "Open automatically when you log in.");
+  toggle(b, "start_hidden", "Start in the background", "Start in the tray without showing the window.");
+  toggle(b, "open_on_start", "Load every account at start", "Off: only the selected account loads; others load when you click them.");
+  b = card(c, "Window", "What happens when the window is closed.");
+  seg(b, "close_behavior", "Close button", "", [["Background", "Keep running in the tray"], ["Quit", "Quit"]]);
+  row(b, "Quit now", "Close the app and every account.", button("Quit", "danger", () => post({ t: "quit" })));
+}
+
+function pPerformance(c) {
+  c.appendChild(el("div", "banner", "These options can affect stability. Rendering changes apply after a restart."));
+  let b = card(c, "Rendering", "");
+  toggle(b, "hardware_acceleration", "Hardware acceleration", "Turn off if WhatsApp shows a blank or flickering window.");
+  row(b, "Apply", "", button("Restart now", "primary", () => post({ t: "restart" })));
+  b = card(c, "Cache", "");
+  row(b, "Clear cache", "Removes cached files of every account (you stay logged in).", button("Clear", "", () => { post({ t: "clear_cache" }); toast("Cache cleared"); }));
+}
+
+function pCustom(c) {
+  let b = card(c, "Scope", "Apply to every account, or add extra files for one account.");
+  const sc = el("select"); const o0 = el("option", null, "All accounts"); o0.value = ""; sc.appendChild(o0);
+  for (const a of S.settings.accounts) { const o = el("option", null, a.name); o.value = a.id; if (customScope === a.id) o.selected = true; sc.appendChild(o); }
+  sc.onchange = () => { customScope = sc.value ? parseInt(sc.value) : null; editor = null; loadFiles(); render(); };
+  row(b, "Apply to", "", sc);
+  if (customScope != null) {
+    const a = S.settings.accounts.find(x => x.id === customScope);
+    if (a) { const s = el("div", "switch" + (a.custom_mode === "extend" ? " on" : ""));
+      s.onclick = () => { a.custom_mode = a.custom_mode === "extend" ? "inherit" : "extend"; s.classList.toggle("on"); post({ t: "acct_update", id: a.id, field: "custom_mode", value: a.custom_mode }); };
+      row(b, "Add this account's own files", "Off: this account only uses the files for all accounts.", s); }
+  }
+  b = card(c, "Customizations", "Your own styles and scripts for WhatsApp Web.");
+  const kg = el("div", "seg");
+  for (const [v, t] of [["css", "CSS"], ["js", "JavaScript"]]) { const x = el("button", customKind === v ? "on" : "", t); x.onclick = () => { customKind = v; editor = null; loadFiles(); render(); }; kg.appendChild(x); }
+  row(b, "Kind", "", kg);
+  if (customKind === "css") toggle(b, "custom_css", "Custom CSS", "Turns all CSS files on or off.");
+  else { toggle(b, "custom_js", "Custom JavaScript", "Turns all JavaScript files on or off."); b.appendChild(el("div", "note", "Custom scripts have full access to page content. Use code only from trusted sources.")); }
+  if (!files.length) row(b, customKind === "css" ? "No CSS files yet" : "No JavaScript files yet", "Create one below to get started.", null);
+  for (const f of files) {
+    row(b, f.name, "", group(button("Edit", "", () => post({ t: "file_read", path: f.path })), button("Open location", "", () => post({ t: "open", what: "path", path: f.path })),
+      confirmButton("Delete", "Click again to delete", () => post({ t: "file_delete", path: f.path, kind: customKind, scope: customScope }))));
+  }
+  const nm = el("input"); nm.type = "text"; nm.placeholder = "new-file-name"; nm.style.width = "200px";
+  row(b, "New file", "", group(nm, button("+ Create", "primary", () => post({ t: "file_create", kind: customKind, scope: customScope, name: nm.value }))));
+  if (editor) {
+    const e = card(c, "Editing " + editor.name, "");
+    const box = el("div", "edit"); const ta = el("textarea"); ta.value = editor.text; ta.spellcheck = false;
+    const bar = el("div", "bar"); const dirty = el("span", "note grow", "");
+    ta.oninput = () => { editor.text = ta.value; dirty.textContent = editor.text !== editor.original ? "Unsaved changes" : ""; };
+    bar.append(dirty, button("Close", "", () => { editor = null; render(); }),
+      button("Save", "", () => { post({ t: "file_save", path: editor.path, text: editor.text, apply: false }); editor.original = editor.text; dirty.textContent = ""; }),
+      button("Save and apply", "primary", () => { post({ t: "file_save", path: editor.path, text: editor.text, apply: true }); editor.original = editor.text; dirty.textContent = ""; toast("Saved and applied"); }));
+    box.append(ta, bar); e.appendChild(box);
+  }
+}
+function loadFiles() { post({ t: "files", kind: customKind, scope: customScope }); }
+
+function pChat(c) {
+  const b = card(c, "Chat with a number", "Opens a chat in the selected account, even if the number isn't in your contacts.");
+  const i = el("input"); i.type = "text"; i.placeholder = "+49 151 2345678"; i.style.width = "260px";
+  const go = () => { const d = i.value.replace(/\D/g, ""); if (d.length < 6) { toast("Type the number with its country code"); return; } post({ t: "phone", n: d }); i.value = ""; };
+  i.onkeydown = (e) => { if (e.key === "Enter") go(); };
+  row(b, "Phone number", "With country code.", group(i, button("Open chat", "primary", go)));
+}
+
+function pShortcuts(c) {
+  const b = card(c, "Shortcuts", "");
+  for (const [k, d] of [["Ctrl+1 … Ctrl+9", "Switch to account 1 … 9"], ["Ctrl+,", "Open settings"], ["Esc", "Leave settings"], ["Ctrl+R", "Reload WhatsApp"], ["Ctrl+Q", "Quit everything"]])
+    row(b, d, "", el("span", "kbd", k));
+  card(c, "Inside WhatsApp", "WhatsApp's own shortcuts keep working, for example Ctrl+Alt+N for a new chat.");
+}
+
+function pAbout(c) {
+  const b = card(c, S.app_name, "");
+  row(b, "Version " + S.version, "An unofficial desktop app for WhatsApp Web with a darker look. Not affiliated with WhatsApp or Meta.", null);
+  row(b, "Folders", "", group(button("Settings folder", "", () => post({ t: "open", what: "config" })), button("Data folder", "", () => post({ t: "open", what: "data" }))));
+}
+
+// ---------- shell ----------
+function renderNav() {
+  const q = document.getElementById("q").value.toLowerCase();
+  const nav = document.getElementById("pages"); nav.innerHTML = "";
+  for (const p of PAGES) {
+    if (q && !(p.title + " " + p.sub).toLowerCase().includes(q)) continue;
+    const d = el("div", "page" + (p.id === page ? " sel" : ""));
+    const ic = el("div", "ic"); ic.appendChild(svg(IC[p.icon])); d.appendChild(ic);
+    const t = el("div"); t.appendChild(el("b", null, p.title)); t.appendChild(el("small", null, p.sub)); d.appendChild(t);
+    d.onclick = () => { page = p.id; if (p.id === "custom") loadFiles(); render(); document.getElementById("scroll").scrollTop = 0; };
+    nav.appendChild(d);
+  }
+}
+let lastPage = null;
+function render() {
+  if (!S) return;
+  const changed = lastPage !== page; lastPage = page;
+  const p = PAGES.find(x => x.id === page) || PAGES[1];
+  document.getElementById("title").textContent = p.title;
+  renderNav();
+  const c = document.getElementById("content"); const keep = document.getElementById("scroll").scrollTop;
+  c.innerHTML = ""; p.render(c);
+  if (changed) {
+    for (const x of [c, document.getElementById("title")]) { x.classList.remove("enter"); void x.offsetWidth; x.classList.add("enter"); }
+    document.getElementById("scroll").scrollTop = 0;
+  } else document.getElementById("scroll").scrollTop = keep;
+}
+function applyColors(col) { const r = document.documentElement.style; for (const k in col) r.setProperty("--" + k, col[k]); }
+
+// Called by the app.
+window.zdState = function (st) {
+  const focused = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+  const same = S && JSON.stringify(S.settings) === JSON.stringify(st.settings) && JSON.stringify(S.status) === JSON.stringify(st.status);
+  const first = !S;
+  S = st; applyColors(st.colors);
+  if (first || (!same && !focused)) render(); else renderNav();
+};
+window.zdPage = function (p) { if (p && PAGES.find(x => x.id === p)) page = p; if (page === "custom") loadFiles(); render(); };
+window.zdFiles = function (list) { files = list; if (page === "custom") render(); };
+window.zdFile = function (path, name, text) { editor = { path, name, text, original: text }; render(); };
+window.zdToast = toast;
+
+document.getElementById("q").oninput = renderNav;
+document.getElementById("back").onclick = () => post({ t: "close" });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.target.closest("textarea")) { post({ t: "close" }); }
+  if (e.ctrlKey && !e.altKey && (/^[1-9]$/.test(e.key) || e.key === "," || e.key === "q" || e.key === "r")) { e.preventDefault(); post({ t: "key", k: e.key }); }
+});
+post({ t: "ready" });
+</script>
+</body></html>

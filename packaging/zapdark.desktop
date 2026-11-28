@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ZapDark
+GenericName=Messenger
+Comment=WhatsApp Web and other messengers in one dark window
+Exec=zapdark %U
+Icon=zapdark
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=whatsapp;telegram;teams;messages;chat;
+StartupWMClass=zapdark
+StartupNotify=true

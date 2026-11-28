@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>ZapDark</string>
+  <key>CFBundleDisplayName</key><string>ZapDark</string>
+  <key>CFBundleIdentifier</key><string>io.github.bariscetinbc.zapdark</string>
+  <key>CFBundleExecutable</key><string>zapdark</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>VERSION</string>
+  <key>CFBundleVersion</key><string>VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Voice messages and calls in your chats.</string>
+  <key>NSCameraUsageDescription</key><string>Video calls and photos in your chats.</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>
+</dict>
+</plist>

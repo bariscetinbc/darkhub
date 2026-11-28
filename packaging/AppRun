@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts ZapDark from inside the AppImage.
+HERE="$(dirname "$(readlink -f "$0")")"
+export PATH="$HERE/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$HERE/usr/lib:$HERE/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+if [ -d "$HERE/apprun-hooks" ]; then
+  for hook in "$HERE"/apprun-hooks/*.sh; do [ -f "$hook" ] && . "$hook"; done
+fi
+# The bundled browser engine finds its helper programs relative to this folder.
+cd "$HERE/usr" || exit 1
+exec "$HERE/usr/bin/zapdark" "$@"

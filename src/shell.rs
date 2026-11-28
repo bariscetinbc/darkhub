@@ -1,0 +1,1862 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 ZapDark contributors
+//! The main window: a dark account bar on the left and the selected account's
+//! WhatsApp Web chats beside it, all in one window. Every turned-on account keeps
+//! its chats loaded (its own login and profile), so notifications and unread
+//! counts arrive for all of them. Settings open in their own window (`--settings`).
+
+use crate::config::{self, Account, AccountStatus, CloseBehavior, DownloadBehavior, Settings, ThemeChoice};
+use crate::theme::{self, Palette, AVATARS};
+use crate::tray::{SharedTray, Tray, TrayAction, Waker};
+use crate::web;
+use gtk::cairo;
+use gtk::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant, SystemTime};
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    platform::unix::WindowExtUnix,
+    window::{Window, WindowBuilder},
+};
+use wry::{PermissionKind, PermissionResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
+
+const RAIL_W: i32 = 72;
+
+enum Ev {
+    Notify { id: u32, nid: u64, title: String, body: String },
+    NotifyClick { id: u32, nid: u64 },
+    PageLoaded(u32),
+    Title { id: u32, title: String },
+    DownloadDone(Option<PathBuf>, bool),
+    Rail(String),
+    Key(String),
+    Settings(String),
+    Menu(u32, String),
+    Login { id: u32, needed: bool },
+    Quit,
+    Restart,
+    Wake,
+}
+
+struct AccountView {
+    // Field order matters: the page is dropped before its browser profile.
+    webview: WebView,
+    _context: Box<WebContext>,
+    container: gtk::Box,
+    status: AccountStatus,
+    custom_js: String,
+    js_due: Option<Instant>,
+}
+
+fn hex(c: eframe::egui::Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+}
+
+fn initial(name: &str) -> String {
+    name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into())
+}
+
+fn palette_for(s: &Settings) -> Palette {
+    // The browser side has no system-theme signal here; Automatic uses Midnight.
+    let choice = match s.theme {
+        ThemeChoice::Automatic => ThemeChoice::Midnight,
+        c => c,
+    };
+    web::theme_palette_static(choice, s.accent)
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// The account bar, drawn as a small local page so it sits right beside WhatsApp.
+fn rail_html(state: &str) -> String {
+    format!(
+        r##"<!doctype html><html><head><meta charset="utf-8"><style>
+:root {{ --win:#05090c; --panel:#090f13; --surface:#131c21; --hover:#1a252c; --active:#22303a;
+  --text:#e4e9ec; --dim:#6c7a82; --accent:#00a884; --on:#05090c; --outline:#16202a; }}
+* {{ box-sizing:border-box; margin:0; padding:0; }}
+html,body {{ height:100%; background:var(--win); color:var(--text); overflow:hidden; transition: background-color .3s;
+  font-family: Inter, "Noto Sans", Ubuntu, Cantarell, sans-serif; user-select:none; -webkit-user-select:none; }}
+body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 10px; border-right:1px solid var(--outline); }}
+#accts {{ display:flex; flex-direction:column; align-items:center; gap:10px; width:100%; overflow-y:auto; overflow-x:hidden; flex:1; scrollbar-width:none; padding-top:2px; }}
+#accts::-webkit-scrollbar {{ display:none; }}
+.acct {{ position:relative; width:100%; height:48px; flex:0 0 48px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  animation: enter .35s cubic-bezier(.2,.9,.3,1.2) both; transition: opacity .25s, transform .25s; }}
+.acct.leaving {{ opacity:0; transform:translateX(-20px) scale(.7); }}
+.acct .ring {{ width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  transition: background-color .2s, transform .2s cubic-bezier(.2,.9,.3,1.3); }}
+.acct:hover .ring {{ background:var(--hover); transform:scale(1.06); }}
+.acct:active .ring {{ transform:scale(.92); }}
+.acct.sel .ring {{ background:var(--active); }}
+.bar {{ position:absolute; left:0; top:50%; width:4px; height:28px; margin-top:-14px; border-radius:0 3px 3px 0; background:var(--accent);
+  transform:scaleY(0); transition: transform .25s cubic-bezier(.2,.9,.3,1.2); }}
+.acct.sel .bar {{ transform:scaleY(1); }}
+.acct:hover:not(.sel) .bar {{ transform:scaleY(.45); }}
+.av {{ width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:17px; font-weight:600;
+  transition: opacity .25s, filter .25s, background-color .25s; }}
+.off .av {{ opacity:.35; filter:grayscale(1); }}
+.svc {{ position:absolute; top:31px; left:15px; min-width:17px; height:17px; padding:0 2px; letter-spacing:-.3px; border-radius:5px; background:#5b5fc7; color:#fff; font-size:10px; font-weight:800;
+  display:none; align-items:center; justify-content:center; border:2px solid var(--win); }}
+.marked .svc {{ display:flex; }}
+.login .av {{ box-shadow: 0 0 0 2px var(--win), 0 0 0 4px var(--accent); animation: pulse 1.8s ease-in-out infinite; }}
+@keyframes pulse {{ 0%,100% {{ box-shadow: 0 0 0 2px var(--win), 0 0 0 4px color-mix(in srgb, var(--accent) 90%, transparent); }}
+  50% {{ box-shadow: 0 0 0 2px var(--win), 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent); }} }}
+.badge {{ position:absolute; top:0; left:42px; min-width:20px; height:20px; padding:0 5px; border-radius:10px; background:var(--accent);
+  color:var(--on); font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; border:2px solid var(--win);
+  transform:scale(0); transition: transform .25s cubic-bezier(.2,.9,.3,1.5); }}
+.badge.show {{ transform:scale(1); }}
+.badge.pop {{ animation: pop .45s cubic-bezier(.2,.9,.3,1.5); }}
+.dot {{ position:absolute; top:34px; left:44px; width:12px; height:12px; border-radius:50%; background:var(--accent); border:2px solid var(--win);
+  transform:scale(0); transition: transform .25s cubic-bezier(.2,.9,.3,1.5); }}
+.dot.show {{ transform:scale(1); }}
+.btn {{ width:44px; height:44px; flex:0 0 44px; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--dim); margin-top:6px;
+  transition: background-color .2s, color .2s, transform .2s cubic-bezier(.2,.9,.3,1.3); }}
+.btn:hover {{ background:var(--hover); color:var(--text); transform:scale(1.06); }}
+.btn:active {{ transform:scale(.9); }}
+.btn.on {{ background:var(--active); color:var(--accent); }}
+#gear svg {{ transition: transform .5s cubic-bezier(.2,.9,.3,1.2); }}
+#gear.on svg, #gear:hover svg {{ transform: rotate(60deg); }}
+#reload.spin svg {{ animation: spin .7s ease-in-out; }}
+.add {{ border:1.5px dashed var(--active); animation: enter .35s both; }}
+.add:hover {{ border-color:var(--accent); color:var(--accent); }}
+.btn svg {{ width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }}
+.spacer {{ flex:0 0 8px; }}
+@keyframes enter {{ from {{ opacity:0; transform:translateX(-14px) scale(.6); }} to {{ opacity:1; transform:none; }} }}
+@keyframes pop {{ 0% {{ transform:scale(.4); }} 60% {{ transform:scale(1.25); }} 100% {{ transform:scale(1); }} }}
+@keyframes spin {{ to {{ transform: rotate(360deg); }} }}
+@media (prefers-reduced-motion: reduce) {{ * {{ animation:none !important; transition:none !important; }} }}
+</style></head><body>
+<div id="accts"></div>
+<div class="spacer"></div>
+<div class="btn" id="phone" title="Chat with a phone number"><svg viewBox="0 0 24 24"><path d="M5 4h3l1.5 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></div>
+<div class="btn" id="reload" title="Reload WhatsApp (Ctrl+R)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></div>
+<div class="btn" id="gear" title="Settings (Ctrl+,)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
+<script>
+function post(m) {{ try {{ window.ipc.postMessage(JSON.stringify(m)); }} catch (e) {{}} }}
+function el(tag, cls) {{ const e = document.createElement(tag); if (cls) e.className = cls; return e; }}
+const items = new Map();   // account id -> element, kept between renders so changes animate
+let addBtn = null;
+function make(a) {{
+  const d = el("div", "acct");
+  const bar = el("div", "bar"), ring = el("div", "ring"), av = el("div", "av"), badge = el("div", "badge"), dot = el("div", "dot"), svc = el("div", "svc");
+  svc.textContent = "T";
+  ring.appendChild(av); d.append(bar, ring, badge, dot, svc);
+  d.onclick = () => post({{ t: "select", id: d._id }});
+  d.oncontextmenu = (e) => {{
+    e.preventDefault();
+    const r = d.getBoundingClientRect();
+    post({{ t: "ctx", id: d._id, y: Math.round(r.top + r.height / 2) }});
+  }};
+  d._parts = {{ av, badge, dot, svc }};
+  return d;
+}}
+function render(st) {{
+  const r = document.documentElement.style;
+  for (const k in st.colors) r.setProperty("--" + k, st.colors[k]);
+  const root = document.getElementById("accts");
+  const seen = new Set();
+  for (const a of st.accounts) {{
+    seen.add(a.id);
+    let d = items.get(a.id);
+    if (!d) {{ d = make(a); d.style.animationDelay = (items.size * 40) + "ms"; items.set(a.id, d); }}
+    d._id = a.id;
+    d.classList.toggle("sel", !!a.selected);
+    d.classList.toggle("off", !a.enabled);
+    d.classList.toggle("marked", !!a.mark);
+    d._parts.svc.textContent = a.mark || "";
+    d._parts.svc.style.background = a.mark_color || "";
+    d.classList.toggle("login", !!a.needs_login && a.enabled);
+    d.classList.remove("leaving");
+    d.title = a.name + " · " + (a.label || "WhatsApp") + (a.needs_login ? " · needs login" : "") + (a.unread ? " (" + a.unread + " unread)" : "") + (a.index <= 9 ? "  ·  Ctrl+" + a.index : "") + "\nRight-click for more";
+    const p = d._parts;
+    p.av.style.background = a.bg; p.av.style.color = a.fg; p.av.textContent = a.initial;
+    const txt = a.unread > 99 ? "99+" : String(a.unread || "");
+    if (a.unread > 0 && p.badge.textContent !== txt) {{
+      p.badge.textContent = txt;
+      p.badge.classList.remove("pop"); void p.badge.offsetWidth; p.badge.classList.add("pop");
+    }}
+    p.badge.classList.toggle("show", a.unread > 0);
+    p.dot.classList.toggle("show", a.unread === 0 && a.loaded && !a.selected);
+    root.appendChild(d);
+  }}
+  for (const [id, d] of items) {{
+    if (!seen.has(id)) {{ items.delete(id); d.classList.add("leaving"); setTimeout(() => d.remove(), 260); }}
+  }}
+  if (!addBtn) {{
+    addBtn = el("div", "btn add");
+    addBtn.title = "Add account";
+    addBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+    addBtn.onclick = () => post({{ t: "settings", page: "add" }});
+  }}
+  addBtn.style.display = st.can_add ? "" : "none";
+  root.appendChild(addBtn);
+  document.getElementById("gear").classList.toggle("on", !!st.settings_open);
+}}
+document.getElementById("gear").onclick = () => post({{ t: "settings", page: "appearance" }});
+document.getElementById("reload").onclick = () => {{
+  const b = document.getElementById("reload"); b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");
+  post({{ t: "reload" }});
+}};
+document.getElementById("phone").onclick = () => post({{ t: "phone" }});
+document.addEventListener("keydown", (e) => {{
+  if (e.ctrlKey && !e.altKey && (/^[1-9]$/.test(e.key) || e.key === "," || e.key === "q" || e.key === "r")) {{ e.preventDefault(); post({{ t: "key", k: e.key }}); }}
+}});
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+render({state});
+</script></body></html>"##
+    )
+}
+
+/// Shown where chats go when an account is turned off (and in the demo picture).
+fn placeholder_html(pal: &Palette, acc: Option<&Account>, title: &str, text: &str) -> String {
+    let (bg, fg) = acc.map(|a| AVATARS[a.color % AVATARS.len()]).unwrap_or(AVATARS[0]);
+    let name = acc.map(|a| a.name.as_str()).unwrap_or("");
+    let doodles: String = (0..60)
+        .map(|i| {
+            let x = (i * 137) % 100;
+            let y = (i * 61) % 100;
+            let shape = match i % 4 {
+                0 => "border-radius:50%;",
+                1 => "border-radius:4px;",
+                2 => "border-radius:6px 6px 6px 0;width:20px;",
+                _ => "border-radius:50%;width:6px;height:6px;background:var(--d);border:none;",
+            };
+            format!(r#"<i style="left:{x}%;top:{y}%;{shape}"></i>"#)
+        })
+        .collect();
+    format!(
+        r##"<!doctype html><html><head><meta charset="utf-8"><style>
+:root {{ --d: rgba(255,255,255,{alpha}); }}
+* {{ box-sizing:border-box; margin:0; padding:0; }}
+html,body {{ height:100%; background:{win}; color:{fgc}; font-family: Inter, "Noto Sans", Ubuntu, Cantarell, sans-serif; overflow:hidden; }}
+.bg {{ position:fixed; inset:0; }}
+.bg i {{ position:absolute; width:15px; height:15px; border:1.6px solid var(--d); }}
+.wrap {{ position:relative; height:100%; display:flex; align-items:center; justify-content:center; }}
+.card {{ width:min(460px, 86vw); background:{panel}; border:1px solid {outline}; border-radius:18px; padding:30px 28px;
+  text-align:center; box-shadow:0 10px 30px rgba(0,0,0,.45); }}
+.av {{ width:84px; height:84px; border-radius:50%; margin:0 auto 14px; display:flex; align-items:center; justify-content:center;
+  font-size:36px; font-weight:600; background:{abg}; color:{afg}; box-shadow:0 0 0 3px {panel}, 0 0 0 5px {accent}; }}
+h1 {{ font-size:21px; font-weight:600; margin-bottom:6px; }}
+p {{ color:{sec}; font-size:14px; line-height:1.5; }}
+.bar {{ height:4px; border-radius:2px; background:{surface}; margin:22px auto 0; width:60%; overflow:hidden; }}
+.bar b {{ display:block; height:100%; width:35%; background:{accent}; border-radius:2px; animation: slide 1.6s ease-in-out infinite; }}
+.card {{ animation: up .45s cubic-bezier(.2,.8,.3,1) both; }}
+.av {{ animation: pop .5s .1s cubic-bezier(.2,.9,.3,1.4) both; }}
+.bg i {{ animation: drift 14s ease-in-out infinite alternate; }}
+.bg i:nth-child(3n) {{ animation-duration: 18s; animation-direction: alternate-reverse; }}
+@keyframes slide {{ 0% {{ transform: translateX(-100%); }} 100% {{ transform: translateX(290%); }} }}
+@keyframes up {{ from {{ opacity:0; transform: translateY(16px) scale(.98); }} to {{ opacity:1; transform:none; }} }}
+@keyframes pop {{ from {{ opacity:0; transform: scale(.6); }} to {{ opacity:1; transform:none; }} }}
+@keyframes drift {{ from {{ transform: translate(0,0); }} to {{ transform: translate(8px,-10px) rotate(8deg); }} }}
+@media (prefers-reduced-motion: reduce) {{ * {{ animation:none !important; }} }}
+</style></head><body><div class="bg">{doodles}</div><div class="wrap"><div class="card">
+<div class="av">{init}</div><h1>{title}</h1><p>{text}</p><div class="bar"><b></b></div>
+</div></div></body></html>"##,
+        alpha = if pal.dark { "0.035" } else { "0.08" },
+        win = hex(pal.window),
+        panel = hex(pal.panel),
+        outline = hex(pal.outline),
+        surface = hex(pal.surface),
+        fgc = hex(pal.text),
+        sec = hex(pal.secondary),
+        accent = hex(pal.accent),
+        abg = hex(bg),
+        afg = hex(fg),
+        init = escape(&initial(name)),
+        title = escape(title),
+        text = escape(text),
+    )
+}
+
+fn popover_css(p: &Palette) -> String {
+    format!(
+        "popover.zd {{ background-color: {panel}; background-image: none; border: 1px solid {outline}; border-radius: 14px; padding: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.55); }}
+popover.zd label {{ color: {text}; }}
+popover.zd label.title {{ color: {dim}; font-weight: bold; padding: 6px 12px 4px; }}
+popover.zd label.question {{ font-weight: bold; font-size: 1.05em; padding: 6px 8px 0; }}
+popover.zd label.detail {{ color: {sec}; padding: 0 8px; }}
+popover.zd button {{ background: none; background-image: none; border: none; box-shadow: none; border-radius: 9px; padding: 7px 14px; min-width: 210px; transition: background-color 120ms; }}
+popover.zd button label {{ color: {text}; }}
+popover.zd button:hover {{ background-color: {hover}; }}
+popover.zd button.danger label {{ color: {danger}; }}
+popover.zd button.danger-fill {{ background-color: {danger}; min-width: 0; }}
+popover.zd button.danger-fill label {{ color: #ffffff; font-weight: bold; }}
+popover.zd separator {{ background-color: {outline}; margin: 2px 6px; }}",
+        panel = hex(p.panel),
+        outline = hex(p.surface_active),
+        text = hex(p.text),
+        dim = hex(p.dim),
+        sec = hex(p.secondary),
+        hover = hex(p.surface_hover),
+        danger = hex(p.danger),
+    )
+}
+
+fn demo_settings() -> (Settings, HashMap<u32, u32>) {
+    let mut s = Settings::default();
+    s.accounts = vec![
+        Account { id: 1, name: "Personal".into(), color: 0, ..Default::default() },
+        Account { id: 2, name: "Work".into(), color: 2, service: "teams".into(), ..Default::default() },
+        Account { id: 3, name: "Family".into(), color: 1, ..Default::default() },
+        Account { id: 5, name: "Texts".into(), color: 5, service: "messages".into(), ..Default::default() },
+        Account { id: 4, name: "Side project".into(), color: 3, enabled: false, ..Default::default() },
+    ];
+    s.selected = 1;
+    if let Ok(svc) = std::env::var("ZAPDARK_SHOT_SERVICE") {
+        s.accounts[0].service = svc;
+    }
+    if let Some(b) = std::env::var("ZAPDARK_BAR").ok().and_then(|v| v.parse::<f64>().ok()) {
+        s.bar_size = b;
+    }
+    if std::env::var("ZAPDARK_THEME").as_deref() == Ok("Amoled") {
+        s.theme = ThemeChoice::Amoled;
+    }
+    let unread = HashMap::from([(2, 3), (3, 1)]);
+    (s, unread)
+}
+
+struct Shell {
+    settings: Settings,
+    pal: Palette,
+    window: Window,
+    stack: gtk::Stack,
+    rail: WebView,
+    empty: WebView,
+    settings_view: WebView,
+    rail_box: gtk::Box,
+    in_settings: bool,
+    css: gtk::CssProvider,
+    menu_y: i32,
+    live: Arc<RwLock<Settings>>,
+    dicts: Vec<String>,
+    views: HashMap<u32, AccountView>,
+    proxy: EventLoopProxy<Ev>,
+    demo: bool,
+    demo_unread: HashMap<u32, u32>,
+    tray: Option<Tray>,
+    tray_shared: SharedTray,
+    tray_sig: (Vec<(u32, String)>, u32, bool),
+    settings_mtime: Option<SystemTime>,
+    last_poll: Instant,
+    rail_state: String,
+    shot: Option<PathBuf>,
+    shot_parts: Rc<RefCell<(Option<cairo::Surface>, Option<cairo::Surface>, Option<String>)>>,
+    shot_requested: bool,
+    started: Instant,
+}
+
+impl Shell {
+    fn load_account(&mut self, acc: &Account) {
+        if self.views.contains_key(&acc.id) || !acc.enabled {
+            return;
+        }
+        let id = acc.id;
+        let s = &self.settings;
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        container.set_hexpand(true);
+        container.set_vexpand(true);
+        self.stack.add_named(&container, &id.to_string());
+        container.show();
+
+        let mut context = Box::new(if self.demo {
+            WebContext::new(None)
+        } else {
+            let profile = config::account_dir(id).join("profile");
+            let _ = std::fs::create_dir_all(&profile);
+            WebContext::new(Some(profile))
+        });
+
+        let (dark, css) = self.account_css(id);
+        let svc = acc.svc();
+        let whatsapp = acc.is_whatsapp();
+        let home = acc.home_url();
+        let p_ipc = self.proxy.clone();
+        let p_title = self.proxy.clone();
+        let p_dl = self.proxy.clone();
+        let dl = self.live.clone();
+        let perm = self.live.clone();
+        let bg = self.pal.window;
+
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
+            .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+            .with_initialization_script(web::bridge_script(
+                dark,
+                s.darken_whatsapp,
+                &css,
+                s.webrtc_protection,
+                &theme::remap_json(&self.pal, s),
+                &config::identity_json(&acc.user_agent),
+                if whatsapp { &s.device_name } else { "" },
+                svc.login_re,
+                svc.login_sel,
+            ))
+            .with_clipboard(s.allow_clipboard)
+            .with_devtools(cfg!(debug_assertions))
+            .with_ipc_handler(move |req| {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(req.body()) {
+                    match v["t"].as_str() {
+                        Some("notify") => {
+                            let _ = p_ipc.send_event(Ev::Notify {
+                                id,
+                                nid: v["nid"].as_u64().unwrap_or(0),
+                                title: v["title"].as_str().unwrap_or("").to_string(),
+                                body: v["body"].as_str().unwrap_or("").to_string(),
+                            });
+                        }
+                        Some("key") => {
+                            let _ = p_ipc.send_event(Ev::Key(v["k"].as_str().unwrap_or("").to_string()));
+                        }
+                        Some("login") => {
+                            let _ = p_ipc.send_event(Ev::Login { id, needed: v["needed"].as_bool().unwrap_or(false) });
+                        }
+                        Some("dbg") => {
+                            eprintln!("debug[{id}]: {}", v["msg"].as_str().unwrap_or(""));
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .with_document_title_changed_handler(move |t| {
+                let _ = p_title.send_event(Ev::Title { id, title: t });
+            })
+            .with_permission_handler(move |kind| {
+                let Ok(perm) = perm.read() else { return PermissionResponse::Default };
+                let allow = match kind {
+                    PermissionKind::Microphone => perm.allow_microphone,
+                    PermissionKind::Camera => perm.allow_camera,
+                    PermissionKind::Geolocation => perm.allow_location,
+                    PermissionKind::DisplayCapture => perm.allow_screen,
+                    PermissionKind::ClipboardRead => perm.allow_clipboard,
+                    PermissionKind::Notifications => true,
+                    _ => false,
+                };
+                if allow { PermissionResponse::Allow } else { PermissionResponse::Default }
+            })
+            .with_new_window_req_handler(move |url, _| {
+                // Microsoft or Google sign-in may open a small pop-up; everything else opens in the browser.
+                if svc.sign_in.iter().any(|p| url.starts_with(p)) {
+                    return wry::NewWindowResponse::Allow;
+                }
+                if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") || url.starts_with("tel:") {
+                    config::open_external(&url);
+                }
+                wry::NewWindowResponse::Deny
+            })
+            .with_navigation_handler(move |url| {
+                // This also sees WhatsApp's hidden helper frames (PDF viewer, cache cleaner on
+                // whatsapp.net...), so it never opens a browser itself: links the person clicks
+                // open in a new window and go to the browser through the handler above.
+                url.starts_with("https://")
+                    || url.starts_with("about:")
+                    || url.starts_with("blob:")
+                    || url.starts_with("data:")
+            })
+            .with_on_page_load_handler({
+                let p = self.proxy.clone();
+                move |ev, _url| {
+                    if matches!(ev, wry::PageLoadEvent::Finished) {
+                        let _ = p.send_event(Ev::PageLoaded(id));
+                    }
+                }
+            })
+            .with_download_started_handler(move |_url, path| {
+                let Ok(dl) = dl.read() else { return true };
+                let folder = dl.download_folder();
+                let _ = std::fs::create_dir_all(&folder);
+                let name = path.file_name().map(|n| n.to_owned()).unwrap_or_else(|| "download".into());
+                if dl.download_behavior == DownloadBehavior::SaveToFolder || path.as_os_str().is_empty() {
+                    let base = std::path::Path::new(&name);
+                    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("download").to_string();
+                    let ext = base.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+                    let mut target = folder.join(&name);
+                    let mut n = 1;
+                    while target.exists() {
+                        target = folder.join(format!("{stem} ({n}){ext}"));
+                        n += 1;
+                    }
+                    *path = target;
+                }
+                true
+            })
+            .with_download_completed_handler(move |_url, path, ok| {
+                let _ = p_dl.send_event(Ev::DownloadDone(path, ok));
+            });
+        let builder = if self.demo && std::env::var("ZAPDARK_SHOT_LIVE").is_err() {
+            builder.with_html(placeholder_html(
+                &self.pal,
+                Some(acc),
+                &format!("{} for {}", acc.service_label(), acc.name),
+                &format!(
+                    "Your {} chats appear right here. {}{}",
+                    svc.label,
+                    svc.steps.first().map(|s| s.0).unwrap_or(""),
+                    svc.steps.first().map(|s| s.1).unwrap_or("")
+                ),
+            ))
+        } else {
+            builder
+        };
+        let webview = match builder.build_gtk(&container) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("couldn't load {}: {e}", acc.name);
+                self.stack.remove(&container);
+                return;
+            }
+        };
+        {
+            use webkit2gtk::{SettingsExt, WebContextExt, WebViewExt};
+            // The browser engine normally tells WhatsApp it is Safari on a Mac. Switch that off and
+            // use the account's chosen identity (Chrome on Windows unless changed).
+            let ua = s.user_agent_for(acc);
+            if let Some(ws) = WebViewExt::settings(&webview.webview()) {
+                if !ua.is_empty() {
+                    ws.set_enable_site_specific_quirks(false);
+                    ws.set_user_agent(Some(&ua));
+                }
+            }
+            if !self.demo || std::env::var("ZAPDARK_SHOT_LIVE").is_ok() {
+                let _ = webview.load_url(home);
+            }
+            if let Some(ctx) = webview.webview().context() {
+                ctx.set_spell_checking_enabled(s.spellcheck);
+                let langs: Vec<&str> = s.spell_languages.iter().map(|x| x.as_str()).collect();
+                ctx.set_spell_checking_languages(&langs);
+            }
+        }
+        let _ = webview.zoom(s.scale.clamp(0.5, 3.0) as f64);
+        container.show_all();
+        // Custom JavaScript runs a few seconds after every page load (see Ev::PageLoaded).
+        let custom_js = String::new();
+        let js_due = None;
+        let status = AccountStatus { pid: std::process::id(), updated: config::now_secs(), ..Default::default() };
+        if !self.demo {
+            status.save(id);
+            let _ = std::fs::remove_file(config::command_path(id));
+        }
+        self.views.insert(id, AccountView { webview, _context: context, container, status, custom_js, js_due });
+    }
+
+    /// WhatsApp's colours for one account: whether it's dark, and the CSS to add.
+    fn account_css(&self, id: u32) -> (bool, String) {
+        let s = &self.settings;
+        let dark = !matches!(s.theme, ThemeChoice::Light);
+        let whatsapp = s.account(id).map(|a| a.is_whatsapp()).unwrap_or(true);
+        let mut css = String::new();
+        if dark && s.darken_whatsapp && whatsapp {
+            css.push_str(&theme::whatsapp_css(&self.pal));
+        }
+        if s.custom_css {
+            css.push_str(&web::custom_files(s, id, "css"));
+        }
+        (dark, css)
+    }
+
+    /// Re-colours every loaded WhatsApp page without reloading it.
+    fn refresh_styles(&self, reload: bool) {
+        let bg = self.pal.window;
+        for (id, v) in &self.views {
+            let (dark, css) = self.account_css(*id);
+            let z = serde_json::json!({
+                "dark": dark,
+                "darken": self.settings.darken_whatsapp,
+                "css": css,
+                "remap": theme::remap_json(&self.pal, &self.settings),
+            });
+            let _ = v.webview.evaluate_script(&format!("window.__zdApply && window.__zdApply({z})"));
+            let _ = v.webview.set_background_color((bg.r(), bg.g(), bg.b(), 255));
+            if reload && !self.demo {
+                let _ = v.webview.reload();
+            }
+        }
+        let _ = self.rail.set_background_color((bg.r(), bg.g(), bg.b(), 255));
+        let _ = self.settings_view.set_background_color((bg.r(), bg.g(), bg.b(), 255));
+    }
+
+    /// Applies a changed set of settings (from the settings page or the file on disk).
+    fn apply_settings(&mut self, mut new: Settings, save: bool) {
+        new.selected = self.settings.selected;
+        if new.account(new.selected).is_none() {
+            new.selected = new.accounts.first().map(|a| a.id).unwrap_or(0);
+        }
+        let old = std::mem::replace(&mut self.settings, new);
+        if let Ok(mut l) = self.live.write() {
+            *l = self.settings.clone();
+        }
+        if save && !self.demo {
+            let mut disk = self.settings.clone();
+            disk.selected = self.settings.selected;
+            disk.save();
+            self.settings_mtime = settings_mtime();
+        }
+        let s = self.settings.clone();
+        self.pal = palette_for(&s);
+        // Accounts removed or turned off are unloaded; new or turned-on ones load.
+        let ids: Vec<u32> = self.views.keys().copied().collect();
+        for id in ids {
+            if !s.account(id).map(|a| a.enabled).unwrap_or(false) {
+                self.unload_account(id);
+            }
+        }
+        for acc in &s.accounts {
+            let was_on = old.account(acc.id).map(|a| a.enabled).unwrap_or(false);
+            if acc.enabled && !self.views.contains_key(&acc.id) && (s.open_on_start || !was_on || acc.id == s.selected) {
+                self.load_account(acc);
+            }
+        }
+        // Changes baked into a page when it is created need the page rebuilt.
+        for acc in &s.accounts {
+            let rebuild = old.account(acc.id).map(|o| o.user_agent != acc.user_agent || o.service != acc.service).unwrap_or(false)
+                || old.webrtc_protection != s.webrtc_protection;
+            if rebuild && self.views.contains_key(&acc.id) {
+                self.unload_account(acc.id);
+                self.load_account(acc);
+            }
+        }
+        let flip = matches!(old.theme, ThemeChoice::Light) != matches!(s.theme, ThemeChoice::Light);
+        if old.theme != s.theme || old.accent != s.accent || old.darken_whatsapp != s.darken_whatsapp || old.custom_css != s.custom_css || flip {
+            self.refresh_styles(flip);
+        }
+        let _ = self.css.load_from_data(popover_css(&self.pal).as_bytes());
+        if old.bar_size != s.bar_size {
+            self.apply_bar_size();
+        }
+        if old.scale != s.scale {
+            let z = s.scale.clamp(0.5, 3.0) as f64;
+            for v in self.views.values() {
+                let _ = v.webview.zoom(z);
+            }
+            let _ = self.settings_view.zoom(z);
+        }
+        if old.spellcheck != s.spellcheck || old.spell_languages != s.spell_languages {
+            use webkit2gtk::{WebContextExt, WebViewExt};
+            for v in self.views.values() {
+                if let Some(ctx) = v.webview.webview().context() {
+                    ctx.set_spell_checking_enabled(s.spellcheck);
+                    let langs: Vec<&str> = s.spell_languages.iter().map(|x| x.as_str()).collect();
+                    ctx.set_spell_checking_languages(&langs);
+                }
+            }
+        }
+        if !self.demo && (old.autostart != s.autostart || old.start_hidden != s.start_hidden) {
+            config::apply_autostart(s.autostart, s.start_hidden);
+        }
+        if s.tray_icon && self.tray.is_none() {
+            self.start_tray();
+        } else if !s.tray_icon {
+            if let Some(t) = self.tray.take() {
+                t.stop();
+            }
+        }
+        self.show_selected();
+        self.push_settings_state();
+    }
+
+    fn settings_state(&self) -> String {
+        let p = &self.pal;
+        let status: serde_json::Map<String, serde_json::Value> = self
+            .settings
+            .accounts
+            .iter()
+            .map(|a| (a.id.to_string(), serde_json::json!({ "unread": self.unread(a.id), "loaded": self.views.contains_key(&a.id), "needs_login": self.views.get(&a.id).map(|v| v.status.needs_login).unwrap_or(false) })))
+            .collect();
+        serde_json::json!({
+            "settings": self.settings,
+            "status": status,
+            "dicts": self.dicts,
+            "services": config::services_json(),
+            "app_name": config::APP_NAME,
+            "version": env!("CARGO_PKG_VERSION"),
+            "download_folder": self.settings.download_folder().display().to_string(),
+            "max_accounts": config::MAX_ACCOUNTS,
+            "user_agents": config::USER_AGENTS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            "accents": theme::ACCENTS.iter().map(|(n, c, _)| (n.to_string(), hex(*c))).collect::<Vec<_>>(),
+            "avatars": AVATARS.iter().map(|(b, f)| (hex(*b), hex(*f))).collect::<Vec<_>>(),
+            "colors": {
+                "win": hex(p.window), "panel": hex(p.panel), "surface": hex(p.surface), "hover": hex(p.surface_hover),
+                "active": hex(p.surface_active), "text": hex(p.text), "sec": hex(p.secondary), "dim": hex(p.dim),
+                "accent": hex(p.accent), "on": hex(p.on_accent), "outline": hex(p.outline),
+                "danger": hex(p.danger), "warning": hex(p.warning),
+            }
+        })
+        .to_string()
+    }
+
+    fn push_settings_state(&self) {
+        let st = self.settings_state();
+        let _ = self.settings_view.evaluate_script(&format!("window.zdState && window.zdState({st})"));
+    }
+
+    fn open_settings_page(&mut self, page: &str) {
+        self.in_settings = true;
+        self.push_settings_state();
+        let _ = self.settings_view.evaluate_script(&format!("window.zdPage && window.zdPage({})", serde_json::json!(page)));
+        self.stack.set_visible_child_name("settings");
+        self.render_rail();
+    }
+
+    fn close_settings(&mut self) {
+        self.in_settings = false;
+        self.show_selected();
+    }
+
+    fn custom_files_json(kind: &str, scope: Option<u32>) -> String {
+        let list: Vec<serde_json::Value> = config::list_custom(kind, scope)
+            .into_iter()
+            .map(|p| serde_json::json!({ "name": p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), "path": p.display().to_string() }))
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    fn handle_settings_msg(&mut self, body: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else { return };
+        let custom_root = config::config_dir().join("custom");
+        let safe = |p: &str| -> Option<PathBuf> {
+            let pb = PathBuf::from(p);
+            (pb.starts_with(&custom_root) && !p.contains("..")).then_some(pb)
+        };
+        match v["t"].as_str().unwrap_or("") {
+            "ready" => self.push_settings_state(),
+            "close" => self.close_settings(),
+            "set" => {
+                let Some(key) = v["key"].as_str() else { return };
+                let mut j = serde_json::to_value(&self.settings).unwrap_or_default();
+                if j.get(key).is_none() || key == "accounts" {
+                    return;
+                }
+                j[key] = v["value"].clone();
+                if let Ok(new) = serde_json::from_value::<Settings>(j) {
+                    self.apply_settings(new, true);
+                }
+            }
+            "acct_update" => {
+                let (Some(id), Some(field)) = (v["id"].as_u64(), v["field"].as_str()) else { return };
+                let mut new = self.settings.clone();
+                if let Some(a) = new.accounts.iter_mut().find(|a| a.id == id as u32) {
+                    let mut j = serde_json::to_value(&*a).unwrap_or_default();
+                    if j.get(field).is_none() || field == "id" {
+                        return;
+                    }
+                    j[field] = v["value"].clone();
+                    if let Ok(acc) = serde_json::from_value(j) {
+                        *a = acc;
+                    }
+                }
+                self.apply_settings(new, true);
+            }
+            "acct_add" => {
+                let mut new = self.settings.clone();
+                if new.accounts.len() >= config::MAX_ACCOUNTS {
+                    return;
+                }
+                let id = new.next_account_id();
+                let name = v["name"].as_str().unwrap_or("").trim().to_string();
+                let n = new.accounts.len();
+                let service = config::service(v["service"].as_str().unwrap_or("whatsapp")).id;
+                let color = v["color"].as_u64().map(|c| c as usize % AVATARS.len()).unwrap_or(n % AVATARS.len());
+                new.accounts.push(Account {
+                    id,
+                    name: if name.is_empty() { format!("Account {}", n + 1) } else { name },
+                    color,
+                    service: service.into(),
+                    ..Default::default()
+                });
+                self.apply_settings(new, true);
+                // Straight to the new account's login page.
+                self.select(id);
+            }
+            "acct_remove" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.remove_account(id as u32);
+                }
+            }
+            "acct_reset" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.reset_account(id as u32);
+                    let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Logged out. Scan the new code to link again.')");
+                }
+            }
+            "acct_move" => {
+                let (Some(id), Some(dir)) = (v["id"].as_u64(), v["dir"].as_i64()) else { return };
+                let mut new = self.settings.clone();
+                if let Some(i) = new.accounts.iter().position(|a| a.id == id as u32) {
+                    let j = i as i64 + dir;
+                    if j >= 0 && (j as usize) < new.accounts.len() {
+                        new.accounts.swap(i, j as usize);
+                    }
+                }
+                self.apply_settings(new, true);
+            }
+            "files" => {
+                let kind = if v["kind"] == "js" { "js" } else { "css" };
+                let scope = v["scope"].as_u64().map(|x| x as u32);
+                let list = Self::custom_files_json(kind, scope);
+                let _ = self.settings_view.evaluate_script(&format!("window.zdFiles({list})"));
+            }
+            "file_create" => {
+                let kind = if v["kind"] == "js" { "js" } else { "css" };
+                let scope = v["scope"].as_u64().map(|x| x as u32);
+                let mut stem: String = v["name"].as_str().unwrap_or("").trim().chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect();
+                if stem.is_empty() {
+                    stem = "custom".into();
+                }
+                let dir = config::custom_dir(kind, scope);
+                let _ = std::fs::create_dir_all(&dir);
+                let path = dir.join(format!("{stem}.{kind}"));
+                if !path.exists() {
+                    let starter = if kind == "css" { "/* Your styles for WhatsApp Web */\n" } else { "// Your script for WhatsApp Web\n" };
+                    let _ = std::fs::write(&path, starter);
+                }
+                let list = Self::custom_files_json(kind, scope);
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let _ = self.settings_view.evaluate_script(&format!(
+                    "window.zdFiles({list}); window.zdFile({}, {}, {})",
+                    serde_json::json!(path.display().to_string()),
+                    serde_json::json!(format!("{stem}.{kind}")),
+                    serde_json::json!(text)
+                ));
+            }
+            "file_read" => {
+                let Some(path) = v["path"].as_str().and_then(safe) else { return };
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let _ = self.settings_view.evaluate_script(&format!(
+                    "window.zdFile({}, {}, {})",
+                    serde_json::json!(path.display().to_string()),
+                    serde_json::json!(name),
+                    serde_json::json!(text)
+                ));
+            }
+            "file_save" => {
+                let Some(path) = v["path"].as_str().and_then(safe) else { return };
+                let _ = std::fs::write(&path, v["text"].as_str().unwrap_or(""));
+                if v["apply"].as_bool().unwrap_or(false) {
+                    let is_js = path.extension().and_then(|e| e.to_str()) == Some("js");
+                    self.refresh_styles(is_js);
+                }
+            }
+            "file_delete" => {
+                if let Some(path) = v["path"].as_str().and_then(safe) {
+                    let _ = std::fs::remove_file(&path);
+                }
+                let kind = if v["kind"] == "js" { "js" } else { "css" };
+                let list = Self::custom_files_json(kind, v["scope"].as_u64().map(|x| x as u32));
+                let _ = self.settings_view.evaluate_script(&format!("window.zdFiles({list})"));
+                self.refresh_styles(false);
+            }
+            "open" => {
+                let target = match v["what"].as_str() {
+                    Some("downloads") => Some(self.settings.download_folder()),
+                    Some("config") => Some(config::config_dir()),
+                    Some("data") => Some(config::data_dir()),
+                    Some("path") => v["path"].as_str().and_then(safe).and_then(|p| p.parent().map(|x| x.to_path_buf())),
+                    _ => None,
+                };
+                if let Some(t) = target {
+                    let _ = std::fs::create_dir_all(&t);
+                    config::open_external(&t.display().to_string());
+                }
+            }
+            "clear_cache" => {
+                for a in &self.settings.accounts {
+                    let prof = config::account_dir(a.id).join("profile");
+                    let _ = std::fs::remove_dir_all(prof.join("WebKitCache"));
+                    let _ = std::fs::remove_dir_all(prof.join("CacheStorage"));
+                }
+            }
+            "restart" => {
+                let _ = self.proxy.send_event(Ev::Restart);
+            }
+            "quit" => {
+                let _ = self.proxy.send_event(Ev::Quit);
+            }
+            "key" => {
+                let k = v["k"].as_str().unwrap_or("").to_string();
+                self.handle_key(&k);
+            }
+            "phone" => {
+                let n = v["n"].as_str().unwrap_or("").to_string();
+                self.close_settings();
+                self.open_phone(&n);
+            }
+            _ => {}
+        }
+    }
+
+    /// Removes an account and everything it stored. Removing the last one leaves a fresh, empty account.
+    fn remove_account(&mut self, id: u32) {
+        let mut new = self.settings.clone();
+        if !new.accounts.iter().any(|a| a.id == id) {
+            return;
+        }
+        new.accounts.retain(|a| a.id != id);
+        if new.accounts.is_empty() {
+            new.accounts.push(Account { id: self.settings.next_account_id(), ..Default::default() });
+        }
+        if self.settings.selected == id {
+            self.settings.selected = new.accounts[0].id;
+        }
+        self.unload_account(id);
+        self.apply_settings(new, true);
+        if !self.demo {
+            let dir = config::account_dir(id);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                let _ = std::fs::remove_dir_all(dir);
+            });
+        }
+    }
+
+    /// Logs an account out on this computer: wipes its stored WhatsApp data and
+    /// shows a fresh code to link it again. Fixes a page stuck after logging out.
+    fn reset_account(&mut self, id: u32) {
+        if self.demo {
+            return;
+        }
+        if let Some(v) = self.views.get_mut(&id) {
+            use webkit2gtk::{WebViewExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
+            v.status.unread = 0;
+            v.status.title.clear();
+            v.status.save(id);
+            let wv = v.webview.webview();
+            let _ = v.webview.load_html("<html><body style='background:#000'></body></html>");
+            if let Some(dm) = wv.website_data_manager() {
+                let p = self.proxy.clone();
+                dm.clear(WebsiteDataTypes::ALL, webkit2gtk::glib::TimeSpan(0), None::<&webkit2gtk::gio::Cancellable>, move |_| {
+                    let _ = p.send_event(Ev::Menu(id, "reload_fresh".into()));
+                });
+            } else {
+                let home = self.settings.account(id).map(|a| a.home_url()).unwrap_or(web::WHATSAPP);
+                let _ = v.webview.load_url(home);
+            }
+        } else {
+            let _ = std::fs::remove_dir_all(config::account_dir(id).join("profile"));
+        }
+        self.render_rail();
+    }
+
+    fn bar_zoom(&self) -> f64 {
+        self.settings.bar_size.clamp(0.8, 1.6)
+    }
+
+    /// Sizes the account bar and everything on it.
+    fn apply_bar_size(&self) {
+        let z = self.bar_zoom();
+        self.rail_box.set_size_request((RAIL_W as f64 * z).round() as i32, -1);
+        let _ = self.rail.zoom(z);
+    }
+
+    fn popover(&self, y: i32) -> gtk::Popover {
+        let pop = gtk::Popover::new(Some(&self.rail.webview()));
+        pop.style_context().add_class("zd");
+        pop.set_position(gtk::PositionType::Right);
+        // The bar's page is zoomed, so its positions are scaled to the widget's.
+        let z = self.bar_zoom();
+        pop.set_pointing_to(&gtk::gdk::Rectangle::new((58.0 * z) as i32, (y as f64 * z) as i32 - 4, 8, 8));
+        pop.set_modal(true);
+        pop.connect_closed(|p| {
+            let p = p.clone();
+            gtk::glib::idle_add_local_once(move || unsafe { p.destroy() });
+        });
+        pop
+    }
+
+    fn menu_button(&self, pop: &gtk::Popover, id: u32, act: &str, label: &str, class: Option<&str>) -> gtk::Button {
+        let b = gtk::Button::with_label(label);
+        b.set_relief(gtk::ReliefStyle::None);
+        if let Some(l) = b.child().and_then(|c| c.downcast::<gtk::Label>().ok()) {
+            l.set_xalign(0.0);
+        }
+        if let Some(c) = class {
+            b.style_context().add_class(c);
+        }
+        let p = self.proxy.clone();
+        let popc = pop.clone();
+        let act = act.to_string();
+        b.connect_clicked(move |_| {
+            popc.popdown();
+            let _ = p.send_event(Ev::Menu(id, act.clone()));
+        });
+        b
+    }
+
+    /// The right-click menu of an account in the bar.
+    fn account_menu(&mut self, id: u32, y: i32) {
+        let Some(acc) = self.settings.account(id).cloned() else { return };
+        self.menu_y = y;
+        let pop = self.popover(y);
+        let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let title = gtk::Label::new(Some(&acc.name));
+        title.style_context().add_class("title");
+        title.set_xalign(0.0);
+        bx.pack_start(&title, false, false, 0);
+        let loaded = self.views.contains_key(&id);
+        let mut items: Vec<(&str, &str, Option<&str>)> = vec![("show", "Show chats", None)];
+        if loaded {
+            items.push(("reload", "Reload", None));
+        }
+        items.push(("mute", if acc.notifications { "Mute notifications" } else { "Turn notifications on" }, None));
+        items.push(("toggle", if acc.enabled { "Turn off this account" } else { "Turn on this account" }, None));
+        items.push(("sep", "", None));
+        items.push(("reset", acc.svc().reset_label, None));
+        items.push(("edit", "Rename or change colour…", None));
+        items.push(("remove", "Remove account…", Some("danger")));
+        for (act, label, class) in items {
+            if act == "sep" {
+                bx.pack_start(&gtk::Separator::new(gtk::Orientation::Horizontal), false, false, 4);
+                continue;
+            }
+            let b = self.menu_button(&pop, id, act, label, class);
+            bx.pack_start(&b, false, false, 0);
+        }
+        pop.add(&bx);
+        bx.show_all();
+        pop.popup();
+    }
+
+    fn confirm_menu(&mut self, id: u32, act: &str, question: &str, detail: &str, yes: &str) {
+        let pop = self.popover(self.menu_y);
+        let bx = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let q = gtk::Label::new(Some(question));
+        q.style_context().add_class("question");
+        q.set_xalign(0.0);
+        let d = gtk::Label::new(Some(detail));
+        d.style_context().add_class("detail");
+        d.set_xalign(0.0);
+        d.set_line_wrap(true);
+        d.set_max_width_chars(34);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        row.set_halign(gtk::Align::End);
+        let cancel = self.menu_button(&pop, id, "none", "Cancel", None);
+        let ok = self.menu_button(&pop, id, act, yes, Some("danger-fill"));
+        row.pack_start(&cancel, false, false, 0);
+        row.pack_start(&ok, false, false, 0);
+        bx.pack_start(&q, false, false, 0);
+        bx.pack_start(&d, false, false, 0);
+        bx.pack_start(&row, false, false, 4);
+        pop.add(&bx);
+        bx.show_all();
+        pop.popup();
+    }
+
+    fn menu_action(&mut self, id: u32, act: &str) {
+        let name = self.settings.account(id).map(|a| a.name.clone()).unwrap_or_default();
+        match act {
+            "show" => self.select(id),
+            "reload" => {
+                if let Some(v) = self.views.get(&id) {
+                    let _ = v.webview.reload();
+                }
+            }
+            "reload_fresh" => {
+                let home = self.settings.account(id).map(|a| a.home_url()).unwrap_or(web::WHATSAPP);
+                if let Some(v) = self.views.get(&id) {
+                    let _ = v.webview.load_url(home);
+                }
+            }
+            "mute" | "toggle" => {
+                let mut new = self.settings.clone();
+                if let Some(a) = new.accounts.iter_mut().find(|a| a.id == id) {
+                    if act == "mute" {
+                        a.notifications = !a.notifications;
+                    } else {
+                        a.enabled = !a.enabled;
+                    }
+                }
+                self.apply_settings(new, true);
+            }
+            "edit" => self.open_settings_page("accounts"),
+            "reset" => self.confirm_menu(
+                id,
+                "reset_yes",
+                &format!("Log {name} out?"),
+                "Its WhatsApp login and stored chats on this computer are wiped, and a new code appears to link it again. Your chats stay on your phone.",
+                "Log out",
+            ),
+            "reset_yes" => {
+                self.reset_account(id);
+                self.select(id);
+            }
+            "remove" => self.confirm_menu(
+                id,
+                "remove_yes",
+                &format!("Remove {name}?"),
+                "The account and everything it stored on this computer are deleted. Your chats stay on your phone.",
+                "Remove",
+            ),
+            "remove_yes" => self.remove_account(id),
+            _ => {}
+        }
+    }
+
+    fn unload_account(&mut self, id: u32) {
+        if let Some(v) = self.views.remove(&id) {
+            self.stack.remove(&v.container);
+            let mut st = v.status.clone();
+            st.pid = 0;
+            st.unread = 0;
+            if !self.demo {
+                st.save(id);
+            }
+            drop(v);
+        }
+        if self.settings.selected == id {
+            self.show_selected();
+        }
+    }
+
+    fn show_selected(&mut self) {
+        let id = self.settings.selected;
+        if self.in_settings {
+            self.stack.set_visible_child_name("settings");
+        } else if self.views.contains_key(&id) {
+            self.stack.set_visible_child_name(&id.to_string());
+        } else {
+            let acc = self.settings.account(id).cloned();
+            let (title, text) = match &acc {
+                Some(a) if !a.enabled => (
+                    format!("{} is turned off", a.name),
+                    "Turn it on in Settings → Accounts to load its chats here.".to_string(),
+                ),
+                Some(a) => (format!("Loading {}…", a.name), "Your chats are on their way.".to_string()),
+                None => ("No account".to_string(), "Add an account in Settings.".to_string()),
+            };
+            let html = placeholder_html(&self.pal, acc.as_ref(), &title, &text);
+            let _ = self.empty.load_html(&html);
+            self.stack.set_visible_child_name("empty");
+        }
+        self.render_rail();
+    }
+
+    fn select(&mut self, id: u32) {
+        if self.settings.account(id).is_none() {
+            return;
+        }
+        self.settings.selected = id;
+        self.in_settings = false;
+        if let Some(acc) = self.settings.account(id).cloned() {
+            self.load_account(&acc);
+        }
+        self.show_selected();
+        // Remember the choice for next time without overwriting other changes.
+        if !self.demo {
+            let mut on_disk = Settings::load();
+            if on_disk.selected != id && on_disk.account(id).is_some() {
+                on_disk.selected = id;
+                on_disk.save();
+                self.settings_mtime = settings_mtime();
+            }
+        }
+    }
+
+    fn present(&self) {
+        self.window.set_visible(true);
+        self.window.set_minimized(false);
+        self.window.set_focus();
+    }
+
+    fn unread(&self, id: u32) -> u32 {
+        if self.demo {
+            return self.demo_unread.get(&id).copied().unwrap_or(0);
+        }
+        self.views.get(&id).map(|v| v.status.unread).unwrap_or(0)
+    }
+
+    fn total_unread(&self) -> u32 {
+        self.settings.accounts.iter().map(|a| self.unread(a.id)).sum()
+    }
+
+    fn state_json(&self) -> String {
+        let p = &self.pal;
+        let accounts: Vec<serde_json::Value> = self
+            .settings
+            .accounts
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let (bg, fg) = AVATARS[a.color % AVATARS.len()];
+                serde_json::json!({
+                    "id": a.id, "name": a.name, "initial": initial(&a.name), "index": i + 1,
+                    "bg": hex(bg), "fg": hex(fg), "unread": self.unread(a.id),
+                    "selected": a.id == self.settings.selected && !self.in_settings, "enabled": a.enabled,
+                    "loaded": self.views.contains_key(&a.id),
+                    "service": a.service,
+                    "mark": a.svc().mark,
+                    "mark_color": a.svc().color,
+                    "label": a.svc().label,
+                    "needs_login": self.views.get(&a.id).map(|v| v.status.needs_login).unwrap_or(false),
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "accounts": accounts,
+            "can_add": self.settings.accounts.len() < config::MAX_ACCOUNTS,
+            "settings_open": self.in_settings,
+            "colors": {
+                "win": hex(p.window), "panel": hex(p.panel), "surface": hex(p.surface), "hover": hex(p.surface_hover),
+                "active": hex(p.surface_active), "text": hex(p.text), "dim": hex(p.dim), "accent": hex(p.accent),
+                "on": hex(p.on_accent), "outline": hex(p.outline),
+            }
+        })
+        .to_string()
+    }
+
+    fn render_rail(&mut self) {
+        let st = self.state_json();
+        if st != self.rail_state {
+            let _ = self.rail.evaluate_script(&format!("render({st})"));
+            self.rail_state = st;
+        }
+        let total = self.total_unread();
+        let title = if total > 0 { format!("({total}) {}", config::APP_NAME) } else { config::APP_NAME.to_string() };
+        self.window.set_title(&title);
+        let sig = (
+            self.settings.accounts.iter().filter(|a| a.enabled).map(|a| (a.id, a.name.clone())).collect::<Vec<_>>(),
+            total,
+            self.settings.tray_unread_badge,
+        );
+        if sig != self.tray_sig {
+            if let Some(t) = &self.tray {
+                t.update(sig.0.clone(), sig.1, sig.2);
+            }
+            self.tray_sig = sig;
+        }
+    }
+
+    fn reload_settings(&mut self) {
+        let new = Settings::load();
+        if new != self.settings {
+            self.apply_settings(new, false);
+        }
+    }
+
+    fn start_tray(&mut self) {
+        if self.demo {
+            return;
+        }
+        let p = self.proxy.clone();
+        let wake: Waker = Arc::new(move || {
+            let _ = p.send_event(Ev::Wake);
+        });
+        let names = self.settings.accounts.iter().filter(|a| a.enabled).map(|a| (a.id, a.name.clone())).collect();
+        self.tray = Tray::start(self.tray_shared.clone(), wake, names, self.settings.tray_unread_badge);
+        self.tray_sig = (Vec::new(), u32::MAX, false);
+    }
+
+    fn quit(&mut self) {
+        self.save_window();
+        let ids: Vec<u32> = self.views.keys().copied().collect();
+        for id in ids {
+            if let Some(v) = self.views.get(&id) {
+                let mut st = v.status.clone();
+                st.pid = 0;
+                st.unread = 0;
+                if !self.demo {
+                    st.save(id);
+                }
+            }
+        }
+        if let Some(t) = self.tray.take() {
+            t.stop();
+        }
+        if !self.demo {
+            config::release_instance("main");
+        }
+    }
+
+    fn handle_key(&mut self, k: &str) {
+        if k == "," {
+            if self.in_settings {
+                self.close_settings();
+            } else {
+                self.open_settings_page("appearance");
+            }
+        } else if k == "q" {
+            let _ = self.proxy.send_event(Ev::Quit);
+        } else if k == "r" {
+            if let Some(v) = self.views.get(&self.settings.selected) {
+                let _ = v.webview.reload();
+            }
+        } else if let Ok(n) = k.parse::<usize>() {
+            if let Some(a) = self.settings.accounts.get(n.saturating_sub(1)).cloned() {
+                self.select(a.id);
+            }
+        }
+    }
+
+    fn open_phone(&mut self, raw: &str) {
+        let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+        if digits.len() < 6 {
+            return;
+        }
+        // Use the selected account if it's WhatsApp, otherwise the first WhatsApp account.
+        let sel = self.settings.account(self.settings.selected).filter(|a| a.is_whatsapp() && a.enabled).map(|a| a.id);
+        let Some(id) = sel.or_else(|| self.settings.accounts.iter().find(|a| a.is_whatsapp() && a.enabled).map(|a| a.id)) else { return };
+        self.select(id);
+        if let Some(v) = self.views.get(&id) {
+            let _ = v.webview.load_url(&format!("https://web.whatsapp.com/send?phone={digits}"));
+        }
+    }
+
+    /// Remembers the window's size for next time (without overwriting other changes).
+    fn save_window(&mut self) {
+        if self.demo {
+            return;
+        }
+        let max = self.window.is_maximized();
+        let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
+        let mut disk = Settings::load();
+        disk.window_maximized = max;
+        if !max && size.width > 300.0 && size.height > 300.0 {
+            disk.window_width = size.width;
+            disk.window_height = size.height;
+        }
+        disk.save();
+        self.settings.window_maximized = disk.window_maximized;
+        self.settings.window_width = disk.window_width;
+        self.settings.window_height = disk.window_height;
+        if let Ok(mut l) = self.live.write() {
+            *l = self.settings.clone();
+        }
+        self.settings_mtime = settings_mtime();
+    }
+
+    /// Commands from the settings window, the tray and a second start of the app.
+    /// Returns true when the app should quit.
+    fn poll(&mut self) -> bool {
+        if self.last_poll.elapsed() < Duration::from_millis(500) {
+            return false;
+        }
+        self.last_poll = Instant::now();
+        let now = Instant::now();
+        let due: Vec<u32> = self.views.iter().filter(|(_, v)| v.js_due.map(|t| now >= t).unwrap_or(false)).map(|(id, _)| *id).collect();
+        for id in due {
+            // Read the files fresh, so edits apply on the next reload without restarting.
+            let js = if self.settings.custom_js && !self.demo { web::custom_files(&self.settings, id, "js") } else { String::new() };
+            if let Some(v) = self.views.get_mut(&id) {
+                v.js_due = None;
+                v.custom_js = js;
+                if !v.custom_js.trim().is_empty() {
+                    let _ = v.webview.evaluate_script(&format!("try {{ {} \n}} catch (e) {{ console.error('custom script', e); }}", v.custom_js));
+                }
+            }
+        }
+        if self.demo {
+            return false;
+        }
+        let mut quit = false;
+        // Tray
+        let actions: Vec<TrayAction> = self.tray_shared.lock().map(|mut s| std::mem::take(&mut s.actions)).unwrap_or_default();
+        for a in actions {
+            match a {
+                TrayAction::Show => self.present(),
+                TrayAction::OpenAccount(id) => {
+                    self.select(id);
+                    self.present();
+                }
+                TrayAction::Quit => quit = true,
+            }
+        }
+        // Main-window commands
+        if let Some(cmd) = config::take_instance_command("main") {
+            match cmd.as_str() {
+                "quit" => quit = true,
+                _ => self.present(),
+            }
+        }
+        // Settings changed on disk
+        let m = settings_mtime();
+        if m != self.settings_mtime {
+            self.settings_mtime = m;
+            self.reload_settings();
+        }
+        // Per-account commands
+        for acc in self.settings.accounts.clone() {
+            let path = config::command_path(acc.id);
+            let Ok(cmd) = std::fs::read_to_string(&path) else { continue };
+            let _ = std::fs::remove_file(&path);
+            let cmd = cmd.trim();
+            if cmd == "show" {
+                self.select(acc.id);
+                self.present();
+            } else if cmd == "reload" {
+                if let Some(v) = self.views.get(&acc.id) {
+                    let _ = v.webview.reload();
+                }
+            } else if cmd == "quit" {
+                self.unload_account(acc.id);
+                self.render_rail();
+            } else if let Some(url) = cmd.strip_prefix("open ") {
+                self.select(acc.id);
+                if url.starts_with("https://web.whatsapp.com/") {
+                    if let Some(v) = self.views.get(&acc.id) {
+                        let _ = v.webview.load_url(url);
+                    }
+                }
+                self.present();
+            }
+        }
+        quit
+    }
+
+    fn take_screenshot(&mut self) {
+        use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+        let chat = if self.in_settings { self.settings_view.webview() } else { match self.views.get(&self.settings.selected) {
+            Some(v) => v.webview.webview(),
+            None => self.empty.webview(),
+        } };
+        let parts = self.shot_parts.clone();
+        self.rail.webview().snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |r| {
+            let mut p = parts.borrow_mut();
+            match r {
+                Ok(s) => p.0 = Some(s),
+                Err(e) => p.2 = Some(e.to_string()),
+            }
+        });
+        let parts = self.shot_parts.clone();
+        chat.snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |r| {
+            let mut p = parts.borrow_mut();
+            match r {
+                Ok(s) => p.1 = Some(s),
+                Err(e) => p.2 = Some(e.to_string()),
+            }
+        });
+    }
+
+    fn save_screenshot(&self, path: &PathBuf) -> Result<(), String> {
+        let parts = self.shot_parts.borrow();
+        let rail = cairo::ImageSurface::try_from(parts.0.clone().ok_or("no rail picture")?).map_err(|_| "rail picture isn't an image")?;
+        let chat = cairo::ImageSurface::try_from(parts.1.clone().ok_or("no chat picture")?).map_err(|_| "chat picture isn't an image")?;
+        let (rw, rh, cw, ch) = (rail.width(), rail.height(), chat.width(), chat.height());
+        let (w, h) = (rw + cw, rh.max(ch));
+        let mut out = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).map_err(|e| e.to_string())?;
+        {
+            let cr = cairo::Context::new(&out).map_err(|e| e.to_string())?;
+            let bg = self.pal.window;
+            cr.set_source_rgb(bg.r() as f64 / 255.0, bg.g() as f64 / 255.0, bg.b() as f64 / 255.0);
+            cr.paint().map_err(|e| e.to_string())?;
+            cr.set_source_surface(&rail, 0.0, 0.0).map_err(|e| e.to_string())?;
+            cr.paint().map_err(|e| e.to_string())?;
+            cr.set_source_surface(&chat, rw as f64, 0.0).map_err(|e| e.to_string())?;
+            cr.paint().map_err(|e| e.to_string())?;
+        }
+        out.flush();
+        let stride = out.stride() as usize;
+        let data = out.data().map_err(|e| e.to_string())?;
+        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let i = y * stride + x * 4;
+                let (b, g, r, a) = (data[i], data[i + 1], data[i + 2], data[i + 3]);
+                let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8 };
+                rgba.extend_from_slice(&[un(r), un(g), un(b), a]);
+            }
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        image::save_buffer(path, &rgba, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())
+    }
+}
+
+fn settings_mtime() -> Option<SystemTime> {
+    std::fs::metadata(config::config_dir().join("settings.json")).and_then(|m| m.modified()).ok()
+}
+
+pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let demo = screenshot.is_some();
+    if !demo && config::instance_running("main") {
+        // Already running: bring it forward (on the asked-for account) instead.
+        match select {
+            Some(id) => config::send_command(id, "show"),
+            None => config::send_instance("main", "present"),
+        }
+        return Ok(());
+    }
+    let (mut settings, demo_unread) = if demo {
+        demo_settings()
+    } else {
+        let s = Settings::load();
+        (s, HashMap::new())
+    };
+    if settings.accounts.is_empty() {
+        settings.accounts.push(Account::default());
+    }
+    if !demo && !config::config_dir().join("settings.json").exists() {
+        settings.save();
+    }
+    if let Some(id) = select {
+        if settings.account(id).is_some() {
+            settings.selected = id;
+        }
+    }
+    if settings.account(settings.selected).is_none() {
+        settings.selected = settings.accounts[0].id;
+    }
+    if !demo {
+        config::claim_instance("main");
+        web::apply_proxy(&settings);
+        let _ = std::fs::remove_file(config::instance_command_path("main"));
+    }
+    if !settings.hardware_acceleration {
+        // SAFETY: set before the browser engine starts.
+        unsafe { std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1") };
+    }
+    let pal = palette_for(&settings);
+
+    // The app's own name for the desktop (taskbar, window switcher) instead of the program file's.
+    gtk::glib::set_prgname(Some(config::APP_ID));
+    gtk::glib::set_application_name(config::APP_NAME);
+    let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let start_hidden = !demo && hidden && settings.tray_icon;
+    let (w, h) = if demo { (1280.0, 820.0) } else { (settings.window_width.clamp(560.0, 7680.0), settings.window_height.clamp(460.0, 4320.0)) };
+    let window = WindowBuilder::new()
+        .with_title(config::APP_NAME)
+        .with_inner_size(LogicalSize::new(w, h))
+        .with_maximized(!demo && settings.window_maximized)
+        .with_min_inner_size(LogicalSize::new(560.0, 460.0))
+        .with_focused(!demo)
+        .with_visible(!start_hidden)
+        .build(&event_loop)?;
+
+    let vbox = window.default_vbox().ok_or("no window box")?;
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    vbox.pack_start(&row, true, true, 0);
+    let rail_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    rail_box.set_size_request(RAIL_W, -1);
+    row.pack_start(&rail_box, false, false, 0);
+    let stack = gtk::Stack::new();
+    // Switching accounts and opening settings fade smoothly.
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(if demo { 0 } else { 200 });
+    let css = gtk::CssProvider::new();
+    let _ = css.load_from_data(popover_css(&pal).as_bytes());
+    if let Some(screen) = gtk::gdk::Screen::default() {
+        gtk::StyleContext::add_provider_for_screen(&screen, &css, gtk::STYLE_PROVIDER_PRIORITY_USER);
+    }
+    stack.set_hexpand(true);
+    stack.set_vexpand(true);
+    row.pack_start(&stack, true, true, 0);
+    row.show_all();
+
+    let bg = pal.window;
+    let p_rail = proxy.clone();
+    let rail = WebViewBuilder::new()
+        .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+        .with_html(rail_html("{\"accounts\":[],\"colors\":{}}"))
+        .with_ipc_handler(move |req| {
+            let _ = p_rail.send_event(Ev::Rail(req.body().clone()));
+        })
+        .build_gtk(&rail_box)?;
+    rail_box.show_all();
+
+    let empty_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    stack.add_named(&empty_box, "empty");
+    let empty = WebViewBuilder::new()
+        .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+        .with_html(placeholder_html(&pal, None, "", ""))
+        .build_gtk(&empty_box)?;
+    empty_box.show_all();
+
+    let settings_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    stack.add_named(&settings_box, "settings");
+    let p_set = proxy.clone();
+    let settings_view = WebViewBuilder::new()
+        .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+        .with_html(include_str!("settings.html"))
+        .with_ipc_handler(move |req| {
+            let _ = p_set.send_event(Ev::Settings(req.body().clone()));
+        })
+        .build_gtk(&settings_box)?;
+    let _ = settings_view.zoom(settings.scale.clamp(0.5, 3.0) as f64);
+    settings_box.show_all();
+    let live = Arc::new(RwLock::new(settings.clone()));
+
+    let mut shell = Shell {
+        settings,
+        pal,
+        window,
+        stack,
+        rail,
+        empty,
+        settings_view,
+        rail_box: rail_box.clone(),
+        in_settings: false,
+        css,
+        menu_y: 0,
+        live,
+        dicts: find_dictionaries(),
+        views: HashMap::new(),
+        proxy: proxy.clone(),
+        demo,
+        demo_unread,
+        tray: None,
+        tray_shared: SharedTray::default(),
+        tray_sig: (Vec::new(), u32::MAX, false),
+        settings_mtime: settings_mtime(),
+        last_poll: Instant::now(),
+        rail_state: String::new(),
+        shot: screenshot,
+        shot_parts: Rc::new(RefCell::new((None, None, None))),
+        shot_requested: false,
+        started: Instant::now(),
+    };
+    // Load the selected account first so its chats appear soonest, then the rest.
+    if let Some(acc) = shell.settings.account(shell.settings.selected).cloned() {
+        shell.load_account(&acc);
+    }
+    if shell.settings.open_on_start {
+        for acc in shell.settings.accounts.clone() {
+            shell.load_account(&acc);
+        }
+    }
+    if let Ok(p) = std::env::var("ZAPDARK_PAGE") {
+        if shell.demo {
+            shell.open_settings_page(&p);
+        }
+    }
+    if shell.settings.tray_icon {
+        shell.start_tray();
+    }
+    shell.apply_bar_size();
+    shell.show_selected();
+    // The account bar may finish loading after the first render; render again shortly.
+    let mut rerender_at = Some(Instant::now() + Duration::from_millis(700));
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(400));
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                if !shell.demo && shell.settings.close_behavior == CloseBehavior::Background && shell.tray.is_some() {
+                    shell.save_window();
+                    shell.window.set_visible(false);
+                } else {
+                    shell.quit();
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(Ev::Notify { id, nid, title, body }) => {
+                if let Some(acc) = shell.settings.account(id) {
+                    if acc.notifications {
+                        let name = acc.name.clone();
+                        if let Some(handle) = web::notify(&shell.settings, &name, &title, &body) {
+                            // Clicking the notification opens that account and the chat it is about.
+                            let p = shell.proxy.clone();
+                            std::thread::spawn(move || {
+                                handle.wait_for_action(|action| {
+                                    if action == "default" || action == "__default" {
+                                        let _ = p.send_event(Ev::NotifyClick { id, nid });
+                                    }
+                                });
+                            });
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(Ev::NotifyClick { id, nid }) => {
+                shell.select(id);
+                shell.present();
+                if let Some(v) = shell.views.get(&id) {
+                    let _ = v.webview.evaluate_script(&format!("window.__zdNotifyClick && window.__zdNotifyClick({nid})"));
+                }
+            }
+            Event::UserEvent(Ev::PageLoaded(id)) => {
+                if shell.settings.custom_js && !shell.demo {
+                    if let Some(v) = shell.views.get_mut(&id) {
+                        v.js_due = Some(Instant::now() + Duration::from_secs(3));
+                    }
+                }
+            }
+            Event::UserEvent(Ev::Title { id, title }) => {
+                if std::env::var("ZAPDARK_DEBUG").is_ok() {
+                    eprintln!("title[{id}]: {title}");
+                }
+                let demo = shell.demo;
+                if let Some(v) = shell.views.get_mut(&id) {
+                    v.status.unread = web::unread_from_title(&title);
+                    v.status.title = title;
+                    v.status.updated = config::now_secs();
+                    if !demo {
+                        v.status.save(id);
+                    }
+                }
+                shell.render_rail();
+            }
+            Event::UserEvent(Ev::DownloadDone(path, ok)) => {
+                if let (true, Some(p)) = (ok, path) {
+                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                    let is_img = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif");
+                    if (ext == "pdf" && shell.settings.open_pdfs) || (is_img && shell.settings.open_images) {
+                        config::open_external(&p.display().to_string());
+                    }
+                    let _ = notify_rust::Notification::new()
+                        .appname(config::APP_NAME)
+                        .summary("Download finished")
+                        .body(&p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                        .icon("folder-download")
+                        .show();
+                }
+            }
+            Event::UserEvent(Ev::Rail(body)) => {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
+                    match v["t"].as_str() {
+                        Some("select") => {
+                            if let Some(id) = v["id"].as_u64() {
+                                shell.select(id as u32);
+                            }
+                        }
+                        Some("ctx") => {
+                            if let Some(id) = v["id"].as_u64() {
+                                let y = v["y"].as_i64().unwrap_or(30) as i32;
+                                shell.account_menu(id as u32, y);
+                            }
+                        }
+                        Some("settings") => {
+                            let page = v["page"].as_str().unwrap_or("appearance").to_string();
+                            if shell.in_settings && page == "appearance" {
+                                shell.close_settings();
+                            } else {
+                                shell.open_settings_page(&page);
+                            }
+                        }
+                        Some("reload") => {
+                            if let Some(v) = shell.views.get(&shell.settings.selected) {
+                                if !shell.demo {
+                                    let _ = v.webview.reload();
+                                }
+                            }
+                        }
+                        Some("key") => {
+                            let k = v["k"].as_str().unwrap_or("").to_string();
+                            let _ = shell.proxy.send_event(Ev::Key(k));
+                        }
+                        Some("phone") => {
+                            shell.open_settings_page("chat");
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Event::UserEvent(Ev::Key(k)) => shell.handle_key(&k),
+            Event::UserEvent(Ev::Settings(body)) => shell.handle_settings_msg(&body),
+            Event::UserEvent(Ev::Menu(id, act)) => shell.menu_action(id, &act),
+            Event::UserEvent(Ev::Login { id, needed }) => {
+                let demo = shell.demo;
+                if let Some(v) = shell.views.get_mut(&id) {
+                    v.status.needs_login = needed;
+                    if !demo {
+                        v.status.save(id);
+                    }
+                }
+                shell.render_rail();
+                shell.push_settings_state();
+            }
+            Event::UserEvent(Ev::Quit) => {
+                shell.quit();
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(Ev::Restart) => {
+                shell.quit();
+                // Start again once this copy has let go of the account data.
+                {
+                    let exe = config::program_path();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        let _ = std::process::Command::new(exe).spawn();
+                    });
+                    std::thread::sleep(Duration::from_millis(1700));
+                }
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(Ev::Wake) => {
+                if shell.poll() {
+                    shell.quit();
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::NewEvents(_) => {
+                if rerender_at.map(|t| Instant::now() >= t).unwrap_or(false) {
+                    rerender_at = None;
+                    shell.rail_state.clear();
+                    shell.render_rail();
+                }
+                if shell.poll() {
+                    shell.quit();
+                    *control_flow = ControlFlow::Exit;
+                    return;
+                }
+                if let Some(path) = shell.shot.clone() {
+                    let t = shell.started.elapsed();
+                    if let Ok(js) = std::env::var("ZAPDARK_DEBUG_JS") {
+                        let at = std::env::var("ZAPDARK_SHOT_LIVE").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2500).saturating_sub(1500);
+                        static PROBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                        if !shell.shot_requested && t > Duration::from_millis(at) && !PROBED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                            if let (Ok(code), Some(v)) = (std::fs::read_to_string(js), shell.views.get(&shell.settings.selected)) {
+                                let _ = v.webview.evaluate_script(&code);
+                            }
+                        }
+                    }
+                    let wait = std::env::var("ZAPDARK_SHOT_LIVE").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2500);
+                    if !shell.shot_requested && t > Duration::from_millis(wait) {
+                        shell.shot_requested = true;
+                        shell.take_screenshot();
+                    }
+                    let (done, failed) = {
+                        let p = shell.shot_parts.borrow();
+                        (p.0.is_some() && p.1.is_some(), p.2.clone())
+                    };
+                    if done {
+                        match shell.save_screenshot(&path) {
+                            Ok(()) => {
+                                eprintln!("saved {}", path.display());
+                                std::process::exit(0);
+                            }
+                            Err(e) => {
+                                eprintln!("couldn't save screenshot: {e}");
+                                std::process::exit(1);
+                            }
+                        }
+                    }
+                    if let Some(e) = failed {
+                        eprintln!("couldn't take screenshot: {e}");
+                        std::process::exit(1);
+                    }
+                    if t > Duration::from_secs(90) {
+                        eprintln!("screenshot timed out");
+                        std::process::exit(1);
+                    }
+                    *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100));
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+fn find_dictionaries() -> Vec<String> {
+    let mut out = Vec::new();
+    for dir in ["/usr/share/hunspell", "/usr/share/myspell", "/usr/share/myspell/dicts"] {
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|e| e.to_str()) == Some("dic") {
+                    if let Some(st) = p.file_stem().and_then(|x| x.to_str()) {
+                        if !out.contains(&st.to_string()) {
+                            out.push(st.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
