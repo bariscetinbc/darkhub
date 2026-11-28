@@ -35,7 +35,15 @@ fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--screenshot" => {
-                screenshot = args.get(i + 1).map(PathBuf::from);
+                // Inside the AppImage the program starts from its own folder; relative names
+                // still mean the folder the person started it from.
+                screenshot = args.get(i + 1).map(|a| {
+                    let p = PathBuf::from(a);
+                    match std::env::var("ZAPDARK_CWD") {
+                        Ok(cwd) if p.is_relative() && !cwd.is_empty() => PathBuf::from(cwd).join(p),
+                        _ => p,
+                    }
+                });
                 i += 1;
             }
             "--webview" => {

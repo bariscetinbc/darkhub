@@ -17,6 +17,8 @@ export GST_REGISTRY_1_0="$GST_CACHE/gstreamer-registry.bin"
 if [ -d "$HERE/apprun-hooks" ]; then
   for hook in "$HERE"/apprun-hooks/*.sh; do [ -f "$hook" ] && . "$hook"; done
 fi
+# Remember where the person started us, so file names they pass stay relative to it.
+export ZAPDARK_CWD="$PWD"
 # The bundled browser engine finds its helper programs relative to this folder.
 cd "$HERE/usr" || exit 1
 exec "$HERE/usr/bin/zapdark" "$@"
