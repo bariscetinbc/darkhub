@@ -62,19 +62,33 @@ jobs:
             --deploy-deps-only "$APPDIR/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1" \
             --deploy-deps-only "$APPDIR/usr/lib/gio/modules" \
             --desktop-file packaging/zapdark.desktop --icon-file assets/icon.png \
-            --custom-apprun packaging/AppRun --plugin gtk --plugin gstreamer
+            --plugin gtk --plugin gstreamer
+          # Our own start script: it loads the plugins' settings, then starts from the folder the
+          # browser engine's helper programs are found relative to.
+          rm -f "$APPDIR/AppRun" "$APPDIR/AppRun.wrapped"
+          install -m 755 packaging/AppRun "$APPDIR/AppRun"
           gio-querymodules "$APPDIR/usr/lib/gio/modules" || true
           # Point the engine at its bundled helpers (same length: /usr -> ././, relative to AppRun's folder).
           find "$APPDIR" -name 'libwebkit2gtk-4.1.so*' -type f -exec sed -i -e 's|/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1|././/lib/x86_64-linux-gnu/webkit2gtk-4.1|g' {} \;
           ls "$APPDIR/usr/lib" | head -50
-          OUTPUT=ZapDark-x86_64.AppImage ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --appdir "$APPDIR" --output appimage
-          mv ZapDark-x86_64.AppImage dist/
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run "$APPDIR" dist/ZapDark-x86_64.AppImage
       - name: Check the AppImage can open a secure website
         run: |
           ./dist/ZapDark-x86_64.AppImage --appimage-extract >/dev/null
           ls squashfs-root/usr/lib/gio/modules
           test -f squashfs-root/usr/lib/gio/modules/libgiognutls.so
+          test -x squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
+          grep -q 'cd "$HERE/usr"' squashfs-root/AppRun
           ls squashfs-root/usr/lib/gstreamer-1.0 | head -5 || true
+      - name: Run the AppImage (it must start its browser engine and draw)
+        run: |
+          sudo apt-get install -y xvfb
+          rm -rf squashfs-root
+          xvfb-run -a timeout 120 ./dist/ZapDark-x86_64.AppImage --appimage-extract-and-run --screenshot shot-appimage.png 2>&1 | tee appimage-run.log || true
+          ! grep -q "Unable to spawn" appimage-run.log
+          test -s shot-appimage.png
       - name: Smoke test (draws a picture of the window)
         run: |
           sudo apt-get install -y xvfb

@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Starts ZapDark from inside the AppImage.
 HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
@@ -7,6 +7,13 @@ export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/sha
 # Use the bundled GLib modules (secure connections, proxy), not the system's: theirs are built
 # for a different GLib and fail to load, which leaves every https page blank.
 export GIO_MODULE_DIR="$HERE/usr/lib/gio/modules"
+# Always this AppImage's own folder (an inherited value may belong to another AppImage).
+export APPDIR="$HERE"
+# A plugin catalogue of our own, so the bundled GStreamer and the system's don't overwrite each other's.
+GST_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/zapdark"
+mkdir -p "$GST_CACHE" 2>/dev/null
+export GST_REGISTRY_1_0="$GST_CACHE/gstreamer-registry.bin"
+# Settings from the packaging plugins (GTK theme files, GStreamer plugins).
 if [ -d "$HERE/apprun-hooks" ]; then
   for hook in "$HERE"/apprun-hooks/*.sh; do [ -f "$hook" ] && . "$hook"; done
 fi
