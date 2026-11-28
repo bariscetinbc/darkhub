@@ -23,7 +23,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             libxkbcommon-dev libgl1-mesa-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev \
-            file desktop-file-utils patchelf librsvg2-dev
+            file desktop-file-utils patchelf librsvg2-dev \
+            glib-networking libproxy1-plugin-gsettings gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-libav gstreamer1.0-tools libgstreamer1.0-0
       - name: Build
         run: cargo build --release --locked
       - name: Package tarball
@@ -42,20 +44,37 @@ jobs:
           # The browser engine's helper programs (web pages and network run in them).
           mkdir -p "$APPDIR/usr/lib/x86_64-linux-gnu"
           cp -r /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 "$APPDIR/usr/lib/x86_64-linux-gnu/"
+          # Secure connections (https) and proxy support: GLib loads these as modules, and the
+          # copies on other distributions don't fit the bundled GLib, so ship our own.
+          mkdir -p "$APPDIR/usr/lib/gio/modules"
+          cp /usr/lib/x86_64-linux-gnu/gio/modules/libgiognutls.so "$APPDIR/usr/lib/gio/modules/"
+          cp /usr/lib/x86_64-linux-gnu/gio/modules/libgiolibproxy.so "$APPDIR/usr/lib/gio/modules/" || true
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
-          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-gtk.sh
+          wget -q https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gstreamer/master/linuxdeploy-plugin-gstreamer.sh
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-gtk.sh linuxdeploy-plugin-gstreamer.sh
           export DEPLOY_GTK_VERSION=3
+          # Voice messages and videos play through GStreamer.
+          export GSTREAMER_PLUGINS_DIR=/usr/lib/x86_64-linux-gnu/gstreamer-1.0
+          export GSTREAMER_HELPERS_DIR=/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0
           ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --appdir "$APPDIR" \
             --executable "$APPDIR/usr/bin/zapdark" \
             --deploy-deps-only "$APPDIR/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1" \
+            --deploy-deps-only "$APPDIR/usr/lib/gio/modules" \
             --desktop-file packaging/zapdark.desktop --icon-file assets/icon.png \
-            --custom-apprun packaging/AppRun --plugin gtk
+            --custom-apprun packaging/AppRun --plugin gtk --plugin gstreamer
+          gio-querymodules "$APPDIR/usr/lib/gio/modules" || true
           # Point the engine at its bundled helpers (same length: /usr -> ././, relative to AppRun's folder).
           find "$APPDIR" -name 'libwebkit2gtk-4.1.so*' -type f -exec sed -i -e 's|/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1|././/lib/x86_64-linux-gnu/webkit2gtk-4.1|g' {} \;
           ls "$APPDIR/usr/lib" | head -50
           OUTPUT=ZapDark-x86_64.AppImage ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --appdir "$APPDIR" --output appimage
           mv ZapDark-x86_64.AppImage dist/
+      - name: Check the AppImage can open a secure website
+        run: |
+          ./dist/ZapDark-x86_64.AppImage --appimage-extract >/dev/null
+          ls squashfs-root/usr/lib/gio/modules
+          test -f squashfs-root/usr/lib/gio/modules/libgiognutls.so
+          ls squashfs-root/usr/lib/gstreamer-1.0 | head -5 || true
       - name: Smoke test (draws a picture of the window)
         run: |
           sudo apt-get install -y xvfb

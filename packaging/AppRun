@@ -4,6 +4,9 @@ HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$HERE/usr/lib:$HERE/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+# Use the bundled GLib modules (secure connections, proxy), not the system's: theirs are built
+# for a different GLib and fail to load, which leaves every https page blank.
+export GIO_MODULE_DIR="$HERE/usr/lib/gio/modules"
 if [ -d "$HERE/apprun-hooks" ]; then
   for hook in "$HERE"/apprun-hooks/*.sh; do [ -f "$hook" ] && . "$hook"; done
 fi
