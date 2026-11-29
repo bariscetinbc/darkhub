@@ -1,6 +1,6 @@
 [package]
 name = "zapdark"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 description = "A darker desktop app for WhatsApp Web and other messengers, with several accounts, tray, notifications and AMOLED black"
 license = "GPL-2.0-or-later"

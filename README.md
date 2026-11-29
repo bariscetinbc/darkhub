@@ -14,6 +14,11 @@ Several accounts, tray, notifications and a true AMOLED black theme. Written in 
 - **Many accounts, many services** – WhatsApp, Telegram, Google Messages, Microsoft Teams, Slack,
   Discord, Facebook Messenger, Instagram, Google Chat and Element (Matrix). Each account keeps its
   own login on your computer; add the same service more than once.
+- **Native WhatsApp** – a "WhatsApp (native)" account uses [ZapFast](https://github.com/crmne/zapfast)'s own
+  WhatsApp connection instead of WhatsApp Web: link with a QR code or an 8-character phone code, chats kept
+  encrypted on your computer. It opens in ZapFast's window, coloured to match ZapDark's theme. The downloads
+  include ZapFast (MIT licence, see `LICENSE-ZapFast.txt`); on other installs ZapDark uses a `zapfast`
+  program found on your system.
 - **Darker look** – Midnight and AMOLED black themes that also recolour WhatsApp's chats, plus Dark,
   Light and System. Pick an accent colour.
 - **Everything in one window** – an account bar on the left (Small to Extra large), with unread badges,
@@ -66,7 +71,8 @@ of the window and exit).
 
 The feature set follows [ZapZap](https://github.com/rafatosta/zapzap) (GPL-3.0) and the dark look takes its
 inspiration and colour values from [ZapFast](https://github.com/crmne/zapfast) (MIT). ZapDark is an
-independent rewrite; no code from either project is included.
+independent rewrite; no code from either project is included in ZapDark itself. The release downloads ship
+the unmodified ZapFast program alongside it as the native WhatsApp engine, under ZapFast's MIT licence.
 
 Built with [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/tauri-apps/tao),
 [egui/eframe](https://github.com/emilk/egui), [ksni](https://github.com/iovxw/ksni) and

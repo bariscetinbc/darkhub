@@ -299,6 +299,34 @@ popover.zd separator {{ background-color: {outline}; margin: 2px 6px; }}",
     )
 }
 
+/// What the main window shows for a native WhatsApp account: its chats live in ZapFast's window.
+fn native_html(pal: &Palette, acc: &Account, found: bool) -> String {
+    let base = placeholder_html(
+        pal,
+        Some(acc),
+        &format!("{} · native WhatsApp", acc.name),
+        if found {
+            "These chats run in ZapFast's own window: native WhatsApp, no browser. It opens when you select this account."
+        } else {
+            "The native WhatsApp engine (ZapFast) isn't installed next to this app. Install ZapFast, or use the AppImage or Linux download, which include it."
+        },
+    );
+    let button = if found {
+        r#"<div style="margin-top:18px"><button id="open" style="border:none;border-radius:20px;padding:10px 22px;font:600 15px sans-serif;cursor:pointer;background:var(--acc);color:var(--on)">Open WhatsApp</button></div><p id="err" style="color:#f15c6d;margin-top:10px"></p>"#
+    } else {
+        ""
+    };
+    let script = r#"<script>
+const b = document.getElementById("open");
+if (b) b.onclick = () => { try { window.ipc.postMessage("native_open"); } catch (e) {} };
+window.zdNativeError = (m) => { const e = document.getElementById("err"); if (e) e.textContent = m; };
+</script>"#;
+    let style = format!(":root{{--acc:{};--on:{};}}", hex(pal.accent), hex(pal.on_accent));
+    base.replacen("<div class=\"bar\"><b></b></div>", button, 1)
+        .replacen("</style>", &format!("{style}</style>"), 1)
+        .replacen("</body>", &format!("{script}</body>"), 1)
+}
+
 fn demo_settings() -> (Settings, HashMap<u32, u32>) {
     let mut s = Settings::default();
     s.accounts = vec![
@@ -358,6 +386,10 @@ struct Shell {
 impl Shell {
     fn load_account(&mut self, acc: &Account) {
         if self.views.contains_key(&acc.id) || !acc.enabled {
+            return;
+        }
+        if acc.is_native() {
+            self.load_native(acc);
             return;
         }
         let id = acc.id;
@@ -634,6 +666,9 @@ impl Shell {
             self.refresh_styles(flip);
         }
         let _ = self.css.load_from_data(popover_css(&self.pal).as_bytes());
+        if !self.demo && (old.theme != s.theme || old.accent != s.accent) && s.accounts.iter().any(|a| a.is_native()) {
+            theme::sync_native_theme(&self.pal);
+        }
         if old.bar_size != s.bar_size {
             self.apply_bar_size();
         }
@@ -912,9 +947,10 @@ impl Shell {
         if self.settings.selected == id {
             self.settings.selected = new.accounts[0].id;
         }
+        let native = self.settings.account(id).map(|a| a.is_native()).unwrap_or(false);
         self.unload_account(id);
         self.apply_settings(new, true);
-        if !self.demo {
+        if !self.demo && !native {
             let dir = config::account_dir(id);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(2));
@@ -1007,6 +1043,25 @@ impl Shell {
         title.set_xalign(0.0);
         bx.pack_start(&title, false, false, 0);
         let loaded = self.views.contains_key(&id);
+        if acc.is_native() {
+            let mut items: Vec<(&str, &str, Option<&str>)> = vec![("native_open", "Open WhatsApp (ZapFast)", None)];
+            items.push(("toggle", if acc.enabled { "Turn off this account" } else { "Turn on this account" }, None));
+            items.push(("sep", "", None));
+            items.push(("edit", "Rename or change colour…", None));
+            items.push(("remove", "Remove from the bar…", Some("danger")));
+            for (act, label, class) in items {
+                if act == "sep" {
+                    bx.pack_start(&gtk::Separator::new(gtk::Orientation::Horizontal), false, false, 4);
+                    continue;
+                }
+                let b = self.menu_button(&pop, id, act, label, class);
+                bx.pack_start(&b, false, false, 0);
+            }
+            pop.add(&bx);
+            bx.show_all();
+            pop.popup();
+            return;
+        }
         let mut items: Vec<(&str, &str, Option<&str>)> = vec![("show", "Show chats", None)];
         if loaded {
             items.push(("reload", "Reload", None));
@@ -1059,6 +1114,7 @@ impl Shell {
         let name = self.settings.account(id).map(|a| a.name.clone()).unwrap_or_default();
         match act {
             "show" => self.select(id),
+            "native_open" => self.open_native(id),
             "reload" => {
                 if let Some(v) = self.views.get(&id) {
                     let _ = v.webview.reload();
@@ -1102,6 +1158,51 @@ impl Shell {
             ),
             "remove_yes" => self.remove_account(id),
             _ => {}
+        }
+    }
+
+    /// A native WhatsApp account: a small page here, the chats in ZapFast's window.
+    fn load_native(&mut self, acc: &Account) {
+        let id = acc.id;
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        container.set_hexpand(true);
+        container.set_vexpand(true);
+        self.stack.add_named(&container, &id.to_string());
+        container.show();
+        let mut context = Box::new(WebContext::new(None));
+        let p = self.proxy.clone();
+        let bg = self.pal.window;
+        let html = native_html(&self.pal, acc, config::native_engine_path().is_some());
+        let built = WebViewBuilder::new_with_web_context(&mut context)
+            .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+            .with_html(html)
+            .with_ipc_handler(move |req| {
+                if req.body() == "native_open" {
+                    let _ = p.send_event(Ev::Menu(id, "native_open".into()));
+                }
+            })
+            .build_gtk(&container);
+        let Ok(webview) = built else {
+            self.stack.remove(&container);
+            return;
+        };
+        container.show_all();
+        let status = AccountStatus::default();
+        self.views.insert(id, AccountView { webview, _context: context, container, status, custom_js: String::new(), js_due: None });
+        if !self.demo {
+            theme::sync_native_theme(&self.pal);
+        }
+    }
+
+    fn open_native(&mut self, id: u32) {
+        if self.demo {
+            return;
+        }
+        theme::sync_native_theme(&self.pal);
+        if let Err(e) = config::launch_native() {
+            if let Some(v) = self.views.get(&id) {
+                let _ = v.webview.evaluate_script(&format!("window.zdNativeError && window.zdNativeError({})", serde_json::json!(e)));
+            }
         }
     }
 
@@ -1152,6 +1253,9 @@ impl Shell {
         self.in_settings = false;
         if let Some(acc) = self.settings.account(id).cloned() {
             self.load_account(&acc);
+            if acc.is_native() && acc.enabled {
+                self.open_native(id);
+            }
         }
         self.show_selected();
         // Remember the choice for next time without overwriting other changes.

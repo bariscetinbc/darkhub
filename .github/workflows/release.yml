@@ -10,9 +10,40 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  ZAPFAST_TAG: v0.21.3
 
 jobs:
+  # The native WhatsApp engine: ZapFast (MIT, https://github.com/crmne/zapfast), built the way its
+  # own releases are (Debian 12, so it runs on most Linux systems).
+  zapfast-linux:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config \
+            libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev \
+            libpipewire-0.3-dev clang libclang-dev cmake perl
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Fetch ZapFast
+        run: curl -fsSL "https://github.com/crmne/zapfast/archive/refs/tags/${ZAPFAST_TAG}.tar.gz" | tar -xz && mv zapfast-* zapfast
+      - name: Build ZapFast
+        working-directory: zapfast
+        run: cargo build --locked --release
+      - name: Collect
+        run: |
+          mkdir out
+          cp zapfast/target/release/zapfast out/
+          cp zapfast/LICENSE out/LICENSE-ZapFast.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zapfast-linux
+          path: out/
+
   linux:
+    needs: zapfast-linux
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -28,10 +59,16 @@ jobs:
             gstreamer1.0-libav gstreamer1.0-tools libgstreamer1.0-0
       - name: Build
         run: cargo build --release --locked
+      - uses: actions/download-artifact@v4
+        with:
+          name: zapfast-linux
+          path: zapfast-bin
       - name: Package tarball
         run: |
+          chmod +x zapfast-bin/zapfast
           mkdir -p dist/zapdark
           cp target/release/zapdark LICENSE README.md assets/icon.png packaging/zapdark.desktop dist/zapdark/
+          cp zapfast-bin/zapfast zapfast-bin/LICENSE-ZapFast.txt dist/zapdark/
           tar -C dist -czf dist/zapdark-linux-x86_64.tar.gz zapdark
       - name: Package AppImage
         run: |
@@ -67,6 +104,10 @@ jobs:
           # browser engine's helper programs are found relative to.
           rm -f "$APPDIR/AppRun" "$APPDIR/AppRun.wrapped"
           install -m 755 packaging/AppRun "$APPDIR/AppRun"
+          # The native WhatsApp engine uses the system's sound and graphics libraries, so it is
+          # added after linuxdeploy (which would otherwise bundle older copies for it).
+          install -m 755 zapfast-bin/zapfast "$APPDIR/usr/bin/zapfast"
+          install -m 644 zapfast-bin/LICENSE-ZapFast.txt "$APPDIR/usr/share/LICENSE-ZapFast.txt"
           gio-querymodules "$APPDIR/usr/lib/gio/modules" || true
           # Point the engine at its bundled helpers (same length: /usr -> ././, relative to AppRun's folder).
           find "$APPDIR" -name 'libwebkit2gtk-4.1.so*' -type f -exec sed -i -e 's|/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1|././/lib/x86_64-linux-gnu/webkit2gtk-4.1|g' {} \;
@@ -80,6 +121,7 @@ jobs:
           ls squashfs-root/usr/lib/gio/modules
           test -f squashfs-root/usr/lib/gio/modules/libgiognutls.so
           test -x squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
+          test -x squashfs-root/usr/bin/zapfast
           grep -q 'cd "$HERE/usr"' squashfs-root/AppRun
           ls squashfs-root/usr/lib/gstreamer-1.0 | head -5 || true
       - name: Run the AppImage (it must start its browser engine and draw)
@@ -109,12 +151,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked
+      - name: Build the native WhatsApp engine (ZapFast)
+        continue-on-error: true
+        shell: bash
+        run: |
+          curl -fsSL "https://github.com/crmne/zapfast/archive/refs/tags/${ZAPFAST_TAG}.tar.gz" | tar -xz
+          mv zapfast-0* zapfast-src
+          cd zapfast-src && cargo build --locked --release
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/ZapDark | Out-Null
           Copy-Item target/release/zapdark.exe dist/ZapDark/ZapDark.exe
           Copy-Item LICENSE, README.md dist/ZapDark/
+          if (Test-Path zapfast-src/target/release/zapfast.exe) {
+            Copy-Item zapfast-src/target/release/zapfast.exe dist/ZapDark/zapfast.exe
+            Copy-Item zapfast-src/LICENSE dist/ZapDark/LICENSE-ZapFast.txt
+          }
           Compress-Archive -Path dist/ZapDark/* -DestinationPath dist/zapdark-windows-x86_64.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -133,6 +186,16 @@ jobs:
         run: |
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
+      - name: Build the native WhatsApp engine (ZapFast)
+        continue-on-error: true
+        run: |
+          curl -fsSL "https://github.com/crmne/zapfast/archive/refs/tags/${ZAPFAST_TAG}.tar.gz" | tar -xz
+          mv zapfast-0* zapfast-src
+          cd zapfast-src
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --locked --release --target aarch64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin
+          lipo -create -output zapfast target/aarch64-apple-darwin/release/zapfast target/x86_64-apple-darwin/release/zapfast
       - name: Package app and disk image
         run: |
           set -eux
@@ -142,6 +205,10 @@ jobs:
           lipo -create -output "$APP/Contents/MacOS/zapdark" \
             target/aarch64-apple-darwin/release/zapdark target/x86_64-apple-darwin/release/zapdark
           sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
+          if [ -f zapfast-src/zapfast ]; then
+            cp zapfast-src/zapfast "$APP/Contents/MacOS/zapfast"
+            cp zapfast-src/LICENSE "$APP/Contents/Resources/LICENSE-ZapFast.txt"
+          fi
           ICONSET=icon.iconset; mkdir -p $ICONSET
           for s in 16 32 64 128 256 512; do
             sips -z $s $s assets/icon.png --out $ICONSET/icon_${s}x${s}.png >/dev/null

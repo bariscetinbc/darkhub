@@ -288,7 +288,7 @@ function pAccounts(c) {
 
 let addSvc = "whatsapp", addColor = null, addName = "";
 function svcOf(id) { return (S.services || []).find(x => x.id === id) || (S.services || [{ id: "whatsapp", label: "WhatsApp", reset_label: "Log out and link again", steps: [], add_verb: "Add", placeholder: "Personal", color: "#1f8f5f", mark: "" }])[0]; }
-const SVC_ICON = { whatsapp: "chat", teams: "team", messages: "sms" };
+const SVC_ICON = { whatsapp: "chat", "whatsapp-native": "chat", teams: "team", messages: "sms" };
 function pAdd(c) {
   const n = S.settings.accounts.length;
   if (n >= S.max_accounts) { card(c, "Add account", "").appendChild(el("div", "note", `Account limit of ${S.max_accounts} reached. Remove one first.`)); return; }

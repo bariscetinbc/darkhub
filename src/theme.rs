@@ -278,3 +278,34 @@ pub fn remap_json(p: &Palette, s: &crate::config::Settings) -> serde_json::Value
         "out": hex(p.bubble_out),
     })
 }
+
+
+/// Keeps ZapFast (the native WhatsApp window) in this app's colours: it reads the palette from
+/// a `ZapDark.json` theme file and reloads it by itself when the file changes. The first time,
+/// when ZapFast has no settings yet, that theme is also chosen for it.
+pub fn sync_native_theme(p: &Palette) {
+    let Some(dir) = crate::config::native_config_dir() else { return };
+    let themes = dir.join("themes");
+    let _ = std::fs::create_dir_all(&themes);
+    let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+    let theme = serde_json::json!({
+        "base": if p.dark { "dark" } else { "light" },
+        "colors": {
+            "window": hex(p.window), "panel": hex(p.panel), "surface": hex(p.surface),
+            "surface_hover": hex(p.surface_hover), "surface_active": hex(p.surface_active),
+            "outline": hex(p.outline), "text": hex(p.text), "secondary": hex(p.secondary), "dim": hex(p.dim),
+            "accent": hex(p.accent), "accent_hover": hex(p.accent_hover), "on_accent": hex(p.on_accent),
+            "danger": hex(p.danger), "warning": hex(p.warning), "overlay": hex(p.panel),
+            "chat": hex(p.chat), "bubble_in": hex(p.surface), "bubble_out": hex(p.bubble_out),
+        }
+    });
+    let file = themes.join("ZapDark.json");
+    let text = serde_json::to_string_pretty(&theme).unwrap_or_default();
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
+        let _ = std::fs::write(&file, text);
+    }
+    let settings = dir.join("settings.json");
+    if !settings.exists() {
+        let _ = std::fs::write(settings, "{\n  \"custom_theme\": \"ZapDark.json\"\n}\n");
+    }
+}

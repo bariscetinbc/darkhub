@@ -204,6 +204,13 @@ impl ZapApp {
             return;
         }
         let Some(acc) = self.settings.account(id) else { return };
+        if acc.is_native() {
+            // Native WhatsApp runs in ZapFast's own window.
+            if let Err(e) = config::launch_native() {
+                self.toast(e);
+            }
+            return;
+        }
         if !acc.enabled {
             let msg = format!("{} is turned off. Turn it on in its settings first.", acc.name);
             self.toast(msg);
