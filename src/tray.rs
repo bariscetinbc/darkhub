@@ -141,17 +141,5 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-mod imp {
-    use super::*;
-    pub struct Tray;
-    impl Tray {
-        pub fn start(_: SharedTray, _: Waker, _: Vec<(u32, String)>, _: bool) -> Option<Self> {
-            None
-        }
-        pub fn update(&self, _: Vec<(u32, String)>, _: u32, _: bool) {}
-        pub fn stop(&self) {}
-    }
-}
 
 pub use imp::Tray;

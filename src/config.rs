@@ -74,6 +74,7 @@ impl Default for Account {
 pub const TEAMS_URL: &str = "https://teams.microsoft.com/v2/";
 
 /// One messaging service the app can hold as an account.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct Service {
     pub id: &'static str,
     pub label: &'static str,
@@ -226,6 +227,7 @@ pub fn service(id: &str) -> &'static Service {
 }
 
 /// The service list for the settings page.
+#[cfg(target_os = "linux")]
 pub fn services_json() -> serde_json::Value {
     serde_json::Value::Array(
         SERVICES
@@ -296,6 +298,7 @@ impl Account {
     pub fn home_url(&self) -> &'static str {
         self.svc().url
     }
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn service_label(&self) -> &'static str {
         self.svc().label
     }
@@ -337,11 +340,9 @@ pub struct Settings {
     pub tray_unread_badge: bool,
     // Notifications
     pub notifications: bool,
-    pub notify_photo: bool,
     pub notify_name: bool,
     pub notify_preview: bool,
     pub notify_sound: bool,
-    pub support_reminders: bool,
     // Network and privacy
     pub proxy_enabled: bool,
     pub proxy_type: String,
@@ -350,8 +351,7 @@ pub struct Settings {
     pub proxy_user: String,
     pub proxy_password: String,
     pub webrtc_protection: bool,
-    // Language and downloads
-    pub language: String,
+    // Downloads and spelling
     pub download_behavior: DownloadBehavior,
     pub download_dir: String,
     pub open_pdfs: bool,
@@ -377,11 +377,8 @@ pub struct Settings {
     pub bar_size: f64,
     pub close_behavior: CloseBehavior,
     pub confirm_quit: bool,
-    pub system_dialogs: bool,
     // Performance
     pub hardware_acceleration: bool,
-    pub persistent_cookies: bool,
-    pub cache_mib: u32,
     // Advanced customizations
     pub custom_css: bool,
     pub custom_js: bool,
@@ -400,11 +397,9 @@ impl Default for Settings {
             tray_icon: true,
             tray_unread_badge: true,
             notifications: true,
-            notify_photo: true,
             notify_name: true,
             notify_preview: true,
             notify_sound: true,
-            support_reminders: false,
             proxy_enabled: false,
             proxy_type: "HTTP".into(),
             proxy_host: String::new(),
@@ -412,7 +407,6 @@ impl Default for Settings {
             proxy_user: String::new(),
             proxy_password: String::new(),
             webrtc_protection: false,
-            language: "System".into(),
             download_behavior: DownloadBehavior::SaveToFolder,
             download_dir: String::new(),
             open_pdfs: false,
@@ -434,10 +428,7 @@ impl Default for Settings {
             bar_size: 1.2,
             close_behavior: CloseBehavior::Background,
             confirm_quit: true,
-            system_dialogs: true,
             hardware_acceleration: true,
-            persistent_cookies: true,
-            cache_mib: 0,
             custom_css: true,
             custom_js: false,
         }
@@ -545,6 +536,7 @@ impl AccountStatus {
     pub fn path(id: u32) -> PathBuf {
         account_dir(id).join("status.json")
     }
+    #[cfg(not(target_os = "linux"))]
     pub fn load(id: u32) -> Option<Self> {
         std::fs::read_to_string(Self::path(id))
             .ok()
@@ -668,23 +660,8 @@ pub fn take_instance_command(name: &str) -> Option<String> {
     Some(c.trim().to_string())
 }
 
-/// Shows the main window on `account`, starting it if it isn't running.
-pub fn show_in_main(account: Option<u32>) {
-    if instance_running("main") {
-        match account {
-            Some(id) => send_command(id, "show"),
-            None => send_instance("main", "present"),
-        }
-    } else if let Ok(exe) = std::env::current_exe() {
-        let mut c = std::process::Command::new(exe);
-        if let Some(id) = account {
-            c.arg("--select").arg(id.to_string());
-        }
-        let _ = c.spawn();
-    }
-}
-
 /// Opens the settings window on a page, or brings an open one to that page.
+#[cfg(not(target_os = "linux"))]
 #[allow(dead_code)]
 pub fn open_settings(page: &str) {
     if instance_running("settings") {

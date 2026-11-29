@@ -3,7 +3,9 @@
 //! Colours: a darker "Midnight" palette (the default), the classic dark one and a light one.
 
 use crate::config::ThemeChoice;
-use eframe::egui::{self, Color32, CornerRadius, Stroke, Visuals};
+pub use ecolor::Color32;
+#[cfg(not(target_os = "linux"))]
+use eframe::egui::{self, CornerRadius, Stroke, Visuals};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
@@ -22,6 +24,7 @@ pub struct Palette {
     pub danger: Color32,
     pub warning: Color32,
     pub chat: Color32,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub doodle: Color32,
     pub bubble_out: Color32,
     pub dark: bool,
@@ -45,14 +48,21 @@ pub const AVATARS: &[(Color32, Color32)] = &[
     (Color32::from_rgb(0x4d, 0x6b, 0x24), Color32::from_rgb(0xe0, 0xf5, 0xb5)),
 ];
 
+/// The palette when the system's light/dark preference comes from an egui window.
+#[cfg(not(target_os = "linux"))]
+pub fn palette_for(choice: ThemeChoice, accent: usize, ctx: &egui::Context) -> Palette {
+    palette(choice, accent, system_prefers_dark(ctx))
+}
+
+#[cfg(not(target_os = "linux"))]
 fn system_prefers_dark(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.raw.system_theme) != Some(egui::Theme::Light)
 }
 
-pub fn palette(choice: ThemeChoice, accent: usize, ctx: &egui::Context) -> Palette {
+pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette {
     let choice = match choice {
         ThemeChoice::Automatic => {
-            if system_prefers_dark(ctx) {
+            if system_dark {
                 ThemeChoice::Midnight
             } else {
                 ThemeChoice::Light
@@ -146,6 +156,7 @@ pub fn palette(choice: ThemeChoice, accent: usize, ctx: &egui::Context) -> Palet
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 pub fn apply(ctx: &egui::Context, p: &Palette, scale: f32) {
     let mut v = if p.dark { Visuals::dark() } else { Visuals::light() };
     v.panel_fill = p.panel;

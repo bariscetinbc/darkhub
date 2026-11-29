@@ -229,7 +229,7 @@ const PAGES = [
   { id: "appearance", icon: "palette", title: "Appearance", sub: "Theme, AMOLED black, accent, scale", render: pAppearance },
   { id: "notifications", icon: "bell", title: "Notifications", sub: "What notifications may show", render: pNotifications },
   { id: "network", icon: "lock", title: "Privacy and network", sub: "Proxy and WebRTC protection", render: pNetwork },
-  { id: "downloads", icon: "download", title: "Language and downloads", sub: "Download folder, spell checker", render: pDownloads },
+  { id: "downloads", icon: "download", title: "Downloads and spelling", sub: "Download folder, spell checker", render: pDownloads },
   { id: "permissions", icon: "mic", title: "Permissions", sub: "Microphone, camera, screen sharing", render: pPermissions },
   { id: "startup", icon: "power", title: "System and startup", sub: "Start with the system, closing", render: pStartup },
   { id: "performance", icon: "bolt", title: "Performance", sub: "Hardware acceleration and cache", render: pPerformance },
@@ -376,7 +376,7 @@ function pNotifications(c) {
   ];
   enable(rows, S.settings.notifications);
   b = card(c, "Privacy presets", "Quickly choose which details are visible.");
-  const preset = (n, p) => { set("notify_name", n); set("notify_preview", p); set("notify_photo", n); render(); toast("Preset applied"); };
+  const preset = (n, p) => { set("notify_name", n); set("notify_preview", p); render(); toast("Preset applied"); };
   b.appendChild(el("div", "wrap")).append(
     button("Show everything", "outline", () => preset(true, true)),
     button("Hide content", "outline", () => preset(true, false)),
@@ -407,9 +407,7 @@ function pNetwork(c) {
 }
 
 function pDownloads(c) {
-  let b = card(c, "Language", "");
-  select(b, "language", "Interface language", "Only English is available in this version.", ["System", "English"]);
-  b = card(c, "Downloads", "Choose where downloaded files are saved.");
+  let b = card(c, "Downloads", "Choose where downloaded files are saved.");
   seg(b, "download_behavior", "Download behaviour", "", [["SaveToFolder", "Save to folder"], ["Ask", "Let WhatsApp decide"]]);
   text(b, "download_dir", "Download folder", "Now: " + S.download_folder + ". Leave empty for your Downloads folder.", "Default Downloads folder", "text", 260);
   row(b, "", "", group(button("Open folder", "", () => post({ t: "open", what: "downloads" })), button("Restore default", "", () => { set("download_dir", ""); render(); })));

@@ -3,42 +3,52 @@
 // No console window on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-//! ZapDark: a darker desktop app for WhatsApp Web with several accounts, tray,
-//! notifications, downloads, spell checking and custom CSS/JavaScript.
+//! ZapDark: a darker desktop app for WhatsApp Web and other messengers, with several accounts,
+//! tray, notifications, downloads, spell checking and custom CSS/JavaScript.
 //!
 //! zapdark                       open the main window
 //! zapdark --hidden              start in the tray
-//! zapdark --screenshot out.png  draw ~120 frames, save a picture, exit
-//! zapdark --settings [page]     the settings and accounts window
-//! zapdark --select <id>         open the main window on an account
-//! zapdark --webview <id>        (other systems) one account's WhatsApp window
+//! zapdark --select <id>         open the main window on an account (Linux)
+//! zapdark --screenshot out.png  save a picture of the window and exit
+//! zapdark --settings [page]     the settings window (Windows and macOS)
+//! zapdark --webview <id>        one account's window (Windows and macOS)
 
 mod config;
+#[cfg(not(target_os = "linux"))]
 mod icons;
 #[cfg(target_os = "linux")]
 mod shell;
 mod theme;
+#[cfg(target_os = "linux")]
 mod tray;
+#[cfg(not(target_os = "linux"))]
 mod ui;
 mod web;
 
 use std::path::PathBuf;
 
-fn main() {
+#[derive(Default)]
+struct Args {
+    screenshot: Option<PathBuf>,
+    hidden: bool,
+    select: Option<u32>,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    settings_page: Option<String>,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    webview: Option<u32>,
+}
+
+fn parse_args() -> Args {
     let args: Vec<String> = std::env::args().collect();
-    let mut screenshot: Option<PathBuf> = None;
-    let mut webview: Option<u32> = None;
-    let mut hidden = false;
-    let mut settings_page: Option<String> = None;
-    let mut select: Option<u32> = None;
+    let mut a = Args::default();
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "--screenshot" => {
                 // Inside the AppImage the program starts from its own folder; relative names
                 // still mean the folder the person started it from.
-                screenshot = args.get(i + 1).map(|a| {
-                    let p = PathBuf::from(a);
+                a.screenshot = args.get(i + 1).map(|s| {
+                    let p = PathBuf::from(s);
                     match std::env::var("ZAPDARK_CWD") {
                         Ok(cwd) if p.is_relative() && !cwd.is_empty() => PathBuf::from(cwd).join(p),
                         _ => p,
@@ -47,93 +57,84 @@ fn main() {
                 i += 1;
             }
             "--webview" => {
-                webview = args.get(i + 1).and_then(|s| s.parse().ok());
+                a.webview = args.get(i + 1).and_then(|s| s.parse().ok());
                 i += 1;
             }
-            "--hidden" | "--background" => hidden = true,
+            "--hidden" | "--background" => a.hidden = true,
             "--settings" => {
-                let next = args.get(i + 1).filter(|a| !a.starts_with("--")).cloned();
+                let next = args.get(i + 1).filter(|s| !s.starts_with("--")).cloned();
                 if next.is_some() {
                     i += 1;
                 }
-                settings_page = Some(next.unwrap_or_else(|| "appearance".into()));
+                a.settings_page = Some(next.unwrap_or_else(|| "appearance".into()));
             }
             "--select" => {
-                select = args.get(i + 1).and_then(|s| s.parse().ok());
+                a.select = args.get(i + 1).and_then(|s| s.parse().ok());
                 i += 1;
             }
             "-h" | "--help" => {
                 println!("{} {}\n\nUsage: zapdark [--hidden] [--screenshot FILE.png]", config::APP_NAME, env!("CARGO_PKG_VERSION"));
-                return;
+                std::process::exit(0);
             }
             _ => {}
         }
         i += 1;
     }
+    a
+}
 
-    if let Some(id) = webview {
+fn fail(e: impl std::fmt::Display) -> ! {
+    eprintln!("{} couldn't start: {e}", config::APP_NAME);
+    std::process::exit(1);
+}
+
+/// Linux: one window with the account bar, the chats and the settings.
+#[cfg(target_os = "linux")]
+fn main() {
+    let a = parse_args();
+    let start_hidden = a.screenshot.is_none() && (a.hidden || config::Settings::load().start_hidden);
+    if let Err(e) = shell::run(a.select, a.screenshot, start_hidden) {
+        fail(e);
+    }
+}
+
+/// Windows and macOS: an egui main/settings window and a window per account.
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    let a = parse_args();
+    if let Some(id) = a.webview {
         if let Err(e) = web::run(id) {
-            eprintln!("Couldn't open WhatsApp for account {id}: {e}");
-            std::process::exit(1);
+            fail(format!("couldn't open account {id}: {e}"));
         }
         return;
     }
-
-    #[allow(unused_variables)]
-    let settings = if screenshot.is_some() { config::Settings::default() } else { config::Settings::load() };
-
-    // On Linux the main window holds the account bar and the chats together.
-    #[cfg(target_os = "linux")]
-    if settings_page.is_none() {
-        let hidden = screenshot.is_none() && (hidden || settings.start_hidden);
-        if let Err(e) = shell::run(select, screenshot, hidden) {
-            eprintln!("{} couldn't start: {e}", config::APP_NAME);
-            std::process::exit(1);
-        }
+    if a.screenshot.is_none() && a.settings_page.is_some() && config::instance_running("settings") {
+        config::send_instance("settings", &format!("show {}", a.settings_page.clone().unwrap_or_default()));
         return;
     }
-    let _ = select;
-
-    // The settings window (and, elsewhere, the main window with separate chat windows).
-    if screenshot.is_none() && settings_page.is_some() && config::instance_running("settings") {
-        config::send_instance("settings", &format!("show {}", settings_page.clone().unwrap_or_default()));
-        return;
-    }
-    let start_hidden = false;
-    let _ = hidden;
-
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title(config::APP_NAME)
         .with_app_id(config::APP_ID)
         .with_inner_size([1180.0, 760.0])
         .with_min_inner_size([760.0, 520.0]);
-    if screenshot.is_some() {
+    if a.screenshot.is_some() {
         viewport = viewport.with_active(false);
         #[cfg(target_os = "windows")]
         {
             viewport = viewport.with_window_level(eframe::egui::WindowLevel::AlwaysOnBottom);
         }
     }
-
+    #[allow(unused_mut)]
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };
-    if screenshot.is_some() {
-        options.run_and_return = false;
-        #[cfg(target_os = "macos")]
-        {
-            options.event_loop_builder = Some(Box::new(|b| {
-                use winit::platform::macos::EventLoopBuilderExtMacOS;
-                b.with_activate_ignoring_other_apps(false);
-            }));
-        }
+    #[cfg(target_os = "macos")]
+    if a.screenshot.is_some() {
+        options.event_loop_builder = Some(Box::new(|b| {
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            b.with_activate_ignoring_other_apps(false);
+        }));
     }
-
-    let shot = screenshot.clone();
-    if let Err(e) = eframe::run_native(
-        config::APP_NAME,
-        options,
-        Box::new(move |cc| Ok(Box::new(ui::ZapApp::new(cc, shot, start_hidden, settings_page)))),
-    ) {
-        eprintln!("{} couldn't start: {e}", config::APP_NAME);
-        std::process::exit(1);
+    let (shot, page) = (a.screenshot.clone(), a.settings_page.clone());
+    if let Err(e) = eframe::run_native(config::APP_NAME, options, Box::new(move |cc| Ok(Box::new(ui::ZapApp::new(cc, shot, page))))) {
+        fail(e);
     }
 }

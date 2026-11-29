@@ -4,20 +4,28 @@
 //! notifications, downloads, permissions and custom CSS/JavaScript.
 //! Runs as its own process (`zapdark --webview <id>`), started by the main window.
 
-use crate::config::{self, AccountStatus, DownloadBehavior, Settings};
+use crate::config::{self, Settings};
+#[cfg(not(target_os = "linux"))]
+use crate::config::{AccountStatus, DownloadBehavior};
 use crate::theme;
+#[cfg(not(target_os = "linux"))]
 use std::path::PathBuf;
+#[cfg(not(target_os = "linux"))]
 use std::time::{Duration, Instant};
+#[cfg(not(target_os = "linux"))]
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
     window::WindowBuilder,
 };
+#[cfg(not(target_os = "linux"))]
 use wry::{PermissionKind, PermissionResponse, WebContext, WebViewBuilder};
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) const WHATSAPP: &str = "https://web.whatsapp.com/";
 
+#[cfg(not(target_os = "linux"))]
 enum UserEvent {
     Notify { title: String, body: String },
     Title(String),
@@ -330,6 +338,8 @@ pub(crate) fn apply_proxy(settings: &Settings) {
     }
 }
 
+/// One account's WhatsApp window (Windows and macOS; Linux keeps every account in one window).
+#[cfg(not(target_os = "linux"))]
 pub fn run(id: u32) -> Result<(), Box<dyn std::error::Error>> {
     let settings = Settings::load();
     let account = settings.account(id).cloned().ok_or("no such account")?;
@@ -559,8 +569,7 @@ pub fn run(id: u32) -> Result<(), Box<dyn std::error::Error>> {
     });
 }
 
-/// The palette without an egui context (the browser window has none).
+/// The palette for web pages (they have no system theme signal here; Automatic is dark).
 pub(crate) fn theme_palette_static(choice: config::ThemeChoice, accent: usize) -> theme::Palette {
-    let ctx = eframe::egui::Context::default();
-    theme::palette(choice, accent, &ctx)
+    theme::palette(choice, accent, true)
 }

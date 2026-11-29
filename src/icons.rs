@@ -23,8 +23,6 @@ pub enum Icon {
     Back,
     Warning,
     File,
-    Up,
-    Down,
     Users,
     Lock,
     Mic,
@@ -33,7 +31,6 @@ pub enum Icon {
     Code,
     Keyboard,
     Info,
-    Plus,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
@@ -130,8 +127,6 @@ pub fn paint(p: &Painter, c: Pos2, icon: Icon, color: Color32, size: f32) {
             line(&[(-2.5, 1.0), (3.0, 1.0)]);
             line(&[(-2.5, 4.5), (3.0, 4.5)]);
         }
-        Icon::Up => line(&[(-5.0, 3.0), (0.0, -3.0), (5.0, 3.0)]),
-        Icon::Down => line(&[(-5.0, -3.0), (0.0, 3.0), (5.0, -3.0)]),
         Icon::Users => {
             p.circle_stroke(at(-2.5, -3.5), 3.2 * u, s);
             p.add(Shape::line(arc(at(-2.5, 8.0), 6.5 * u, PI, TAU), s));
@@ -173,10 +168,6 @@ pub fn paint(p: &Painter, c: Pos2, icon: Icon, color: Color32, size: f32) {
             p.circle_stroke(c, 8.0 * u, s);
             line(&[(0.0, -0.5), (0.0, 4.5)]);
             p.circle_filled(at(0.0, -3.5), 1.1 * u, color);
-        }
-        Icon::Plus => {
-            line(&[(-7.0, 0.0), (7.0, 0.0)]);
-            line(&[(0.0, -7.0), (0.0, 7.0)]);
         }
     }
 }

@@ -54,7 +54,7 @@ struct AccountView {
     js_due: Option<Instant>,
 }
 
-fn hex(c: eframe::egui::Color32) -> String {
+fn hex(c: theme::Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
 }
 
@@ -337,15 +337,6 @@ fn demo_settings() -> (Settings, HashMap<u32, u32>) {
         Account { id: 4, name: "Side project".into(), color: 3, enabled: false, ..Default::default() },
     ];
     s.selected = 1;
-    if let Ok(svc) = std::env::var("ZAPDARK_SHOT_SERVICE") {
-        s.accounts[0].service = svc;
-    }
-    if let Some(b) = std::env::var("ZAPDARK_BAR").ok().and_then(|v| v.parse::<f64>().ok()) {
-        s.bar_size = b;
-    }
-    if std::env::var("ZAPDARK_THEME").as_deref() == Ok("Amoled") {
-        s.theme = ThemeChoice::Amoled;
-    }
     let unread = HashMap::from([(2, 3), (3, 1)]);
     (s, unread)
 }
@@ -451,9 +442,6 @@ impl Shell {
                         Some("login") => {
                             let _ = p_ipc.send_event(Ev::Login { id, needed: v["needed"].as_bool().unwrap_or(false) });
                         }
-                        Some("dbg") => {
-                            eprintln!("debug[{id}]: {}", v["msg"].as_str().unwrap_or(""));
-                        }
                         _ => {}
                     }
                 }
@@ -523,7 +511,7 @@ impl Shell {
             .with_download_completed_handler(move |_url, path, ok| {
                 let _ = p_dl.send_event(Ev::DownloadDone(path, ok));
             });
-        let builder = if self.demo && std::env::var("ZAPDARK_SHOT_LIVE").is_err() {
+        let builder = if self.demo {
             builder.with_html(placeholder_html(
                 &self.pal,
                 Some(acc),
@@ -557,7 +545,7 @@ impl Shell {
                     ws.set_user_agent(Some(&ua));
                 }
             }
-            if !self.demo || std::env::var("ZAPDARK_SHOT_LIVE").is_ok() {
+            if !self.demo {
                 let _ = webview.load_url(home);
             }
             // Microsoft and Google keep you signed in with cookies set from their sign-in pages;
@@ -1790,11 +1778,6 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
             shell.load_account(&acc);
         }
     }
-    if let Ok(p) = std::env::var("ZAPDARK_PAGE") {
-        if shell.demo {
-            shell.open_settings_page(&p);
-        }
-    }
     if shell.settings.tray_icon {
         shell.start_tray();
     }
@@ -1871,9 +1854,6 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
             }
             Event::UserEvent(Ev::Title { id, title }) => {
-                if std::env::var("ZAPDARK_DEBUG").is_ok() {
-                    eprintln!("title[{id}]: {title}");
-                }
                 let demo = shell.demo;
                 if let Some(v) = shell.views.get_mut(&id) {
                     v.status.unread = web::unread_from_title(&title);
@@ -1973,17 +1953,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
                 if let Some(path) = shell.shot.clone() {
                     let t = shell.started.elapsed();
-                    if let Ok(js) = std::env::var("ZAPDARK_DEBUG_JS") {
-                        let at = std::env::var("ZAPDARK_SHOT_LIVE").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2500).saturating_sub(1500);
-                        static PROBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-                        if !shell.shot_requested && t > Duration::from_millis(at) && !PROBED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                            if let (Ok(code), Some(v)) = (std::fs::read_to_string(js), shell.views.get(&shell.settings.selected)) {
-                                let _ = v.webview.evaluate_script(&code);
-                            }
-                        }
-                    }
-                    let wait = std::env::var("ZAPDARK_SHOT_LIVE").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2500);
-                    if !shell.shot_requested && t > Duration::from_millis(wait) {
+                    if !shell.shot_requested && t > Duration::from_millis(2500) {
                         shell.shot_requested = true;
                         shell.take_screenshot();
                     }
@@ -2007,7 +1977,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                         eprintln!("couldn't take screenshot: {e}");
                         std::process::exit(1);
                     }
-                    if t > Duration::from_secs(90) {
+                    if t > Duration::from_secs(30) {
                         eprintln!("screenshot timed out");
                         std::process::exit(1);
                     }

@@ -5,7 +5,6 @@
 use crate::config::{self, Account, AccountStatus, CloseBehavior, DownloadBehavior, Settings, ThemeChoice};
 use crate::theme::{self, Palette, ACCENTS, AVATARS};
 use crate::icons::{self, Icon};
-use crate::tray::{SharedTray, Tray, TrayAction};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, Layout, Margin, Pos2, Rect, RichText,
     Sense, Stroke, StrokeKind, Vec2,
@@ -31,10 +30,10 @@ pub enum Page {
 
 const PAGES: &[(Page, Icon, &str, &str)] = &[
     (Page::Accounts, Icon::Users, "Accounts", "Add, rename and remove accounts"),
-    (Page::Appearance, Icon::Palette, "Appearance", "Theme, accent colour, scale, tray"),
+    (Page::Appearance, Icon::Palette, "Appearance", "Theme, accent colour, scale"),
     (Page::Notifications, Icon::Bell, "Notifications", "What notifications may show"),
     (Page::Network, Icon::Lock, "Privacy and network", "Proxy and WebRTC protection"),
-    (Page::Downloads, Icon::Download, "Language and downloads", "Download folder, spell checker"),
+    (Page::Downloads, Icon::Download, "Downloads and spelling", "Download folder, spell checker"),
     (Page::Permissions, Icon::Mic, "Permissions", "Microphone, camera, screen sharing"),
     (Page::Startup, Icon::Power, "System and startup", "Start with the system, closing"),
     (Page::Performance, Icon::Bolt, "Performance", "Hardware acceleration and cache"),
@@ -88,12 +87,8 @@ pub struct ZapApp {
     confirm_remove: Option<u32>,
     confirm_quit: bool,
     quitting: bool,
-    tray: Option<Tray>,
-    tray_shared: SharedTray,
-    tray_sig: (Vec<(u32, String)>, u32, bool),
     toast: Option<(String, f64)>,
     needs_reopen: bool,
-    hidden: bool,
     screenshot: Option<PathBuf>,
     frames: u32,
     shot_requested: bool,
@@ -107,7 +102,7 @@ pub struct ZapApp {
 }
 
 impl ZapApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, start_hidden: bool, page: Option<String>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, page: Option<String>) -> Self {
         let demo = screenshot.is_some();
         let mut settings = if demo { Settings::default() } else { Settings::load() };
         let mut status = HashMap::new();
@@ -127,24 +122,17 @@ impl ZapApp {
         if settings.account(settings.selected).is_none() {
             settings.selected = settings.accounts[0].id;
         }
-        let pal = theme::palette(settings.theme, settings.accent, &cc.egui_ctx);
+        let pal = theme::palette_for(settings.theme, settings.accent, &cc.egui_ctx);
         theme::apply(&cc.egui_ctx, &pal, settings.scale);
-        // The tray icon belongs to the main window; this is the settings window.
-        let tray_shared = SharedTray::default();
-        let tray: Option<Tray> = None;
-        let hidden = start_hidden && tray.is_some();
         if !demo {
             config::claim_instance("settings");
             let _ = std::fs::remove_file(config::instance_command_path("settings"));
-        }
-        if hidden {
-            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         Self {
             saved: settings.clone(),
             settings,
             demo,
-            view: match page.as_deref().or(std::env::var("ZAPDARK_PAGE").ok().filter(|_| demo).as_deref()).and_then(page_from_name) {
+            view: match page.as_deref().and_then(page_from_name) {
                 Some(p) => View::Settings(p),
                 None => View::Account,
             },
@@ -159,12 +147,8 @@ impl ZapApp {
             confirm_remove: None,
             confirm_quit: false,
             quitting: false,
-            tray,
-            tray_shared,
-            tray_sig: (Vec::new(), 0, false),
             toast: None,
             needs_reopen: false,
-            hidden,
             screenshot,
             frames: 0,
             shot_requested: false,
@@ -191,9 +175,6 @@ impl ZapApp {
         if self.is_open(id) { self.status.get(&id).map(|s| s.unread).unwrap_or(0) } else { 0 }
     }
 
-    fn total_unread(&self) -> u32 {
-        self.settings.accounts.iter().map(|a| self.unread(a.id)).sum()
-    }
 
     fn open_account(&mut self, id: u32) {
         if self.demo {
@@ -205,7 +186,8 @@ impl ZapApp {
         }
         let Some(acc) = self.settings.account(id) else { return };
         if acc.is_native() {
-            // Native WhatsApp runs in ZapFast's own window.
+            // Native WhatsApp runs in ZapFast's own window, in this app's colours.
+            theme::sync_native_theme(&self.pal);
             if let Err(e) = config::launch_native() {
                 self.toast(e);
             }
@@ -218,12 +200,6 @@ impl ZapApp {
         }
         self.settings.save();
         self.saved = self.settings.clone();
-        #[cfg(target_os = "linux")]
-        {
-            config::show_in_main(Some(id));
-            return;
-        }
-        #[allow(unreachable_code)]
         match std::env::current_exe()
             .and_then(|exe| std::process::Command::new(exe).arg("--webview").arg(id.to_string()).spawn())
         {
@@ -278,9 +254,6 @@ impl ZapApp {
         }
         if !self.demo {
             self.settings.save();
-        }
-        if let Some(t) = &self.tray {
-            t.stop();
         }
         if !self.demo {
             config::send_instance("main", "quit");
@@ -354,18 +327,6 @@ impl ZapApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        if !self.settings.tray_icon {
-            if let Some(tr) = self.tray.take() {
-                tr.stop();
-            }
-        }
-        let sig = (account_names(&self.settings), self.total_unread(), self.settings.tray_unread_badge);
-        if sig != self.tray_sig {
-            if let Some(tr) = &self.tray {
-                tr.update(sig.0.clone(), sig.1, sig.2);
-            }
-            self.tray_sig = sig;
-        }
         // Save settings when they changed.
         if self.settings != self.saved {
             let reopen = needs_reopen(&self.saved, &self.settings);
@@ -380,60 +341,10 @@ impl ZapApp {
         }
     }
 
-    fn handle_tray(&mut self, ctx: &egui::Context) {
-        let actions: Vec<TrayAction> = match self.tray_shared.lock() {
-            Ok(mut s) => std::mem::take(&mut s.actions),
-            Err(_) => Vec::new(),
-        };
-        for a in actions {
-            match a {
-                TrayAction::Show => {
-                    self.hidden = false;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                }
-                TrayAction::OpenAccount(id) => {
-                    self.settings.selected = id;
-                    self.open_account(id);
-                }
-                TrayAction::Quit => self.quit_all(ctx),
-            }
-        }
-    }
-
     fn handle_close(&mut self, ctx: &egui::Context) {
         // This is the settings window: closing it just closes it.
         if ctx.input(|i| i.viewport().close_requested()) && !self.demo {
             config::release_instance("settings");
-        }
-        if !self.quitting {
-            return;
-        }
-        if self.quitting || !ctx.input(|i| i.viewport().close_requested()) {
-            return;
-        }
-        if self.demo {
-            return;
-        }
-        match self.settings.close_behavior {
-            CloseBehavior::Background => {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                if self.tray.is_some() {
-                    self.hidden = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                } else {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                }
-            }
-            CloseBehavior::Quit => {
-                if self.settings.confirm_quit {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                    self.confirm_quit = true;
-                } else {
-                    self.quit_all(ctx);
-                }
-            }
         }
     }
 
@@ -516,9 +427,6 @@ impl ZapApp {
     }
 }
 
-fn account_names(s: &Settings) -> Vec<(u32, String)> {
-    s.accounts.iter().map(|a| (a.id, a.name.clone())).collect()
-}
 
 fn needs_reopen(a: &Settings, b: &Settings) -> bool {
     a.theme != b.theme
@@ -800,12 +708,7 @@ fn short_path(p: &std::path::Path) -> String {
 
 impl eframe::App for ZapApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.handle_tray(ctx);
         self.handle_close(ctx);
-        if self.hidden {
-            self.poll(ctx);
-            ctx.request_repaint_after(std::time::Duration::from_secs(1));
-        }
     }
 
     fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {
@@ -814,7 +717,7 @@ impl eframe::App for ZapApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let pal = theme::palette(self.settings.theme, self.settings.accent, &ctx);
+        let pal = theme::palette_for(self.settings.theme, self.settings.accent, &ctx);
         theme::apply(&ctx, &pal, self.settings.scale);
         self.pal = pal;
 
@@ -1455,11 +1358,6 @@ impl ZapApp {
                 );
             });
         });
-        card(ui, pal, "Tray", "The icon next to your clock.", |ui| {
-            switch_row(ui, pal, "Tray icon", "Keep running in the tray and open accounts from its menu.", &mut s.tray_icon);
-            divider(ui, pal);
-            switch_row(ui, pal, "Unread badge", "Put a dot on the tray icon when there are unread chats.", &mut s.tray_unread_badge);
-        });
     }
 
     fn page_notifications(&mut self, ui: &mut egui::Ui, pal: &Palette) {
@@ -1468,8 +1366,6 @@ impl ZapApp {
             switch_row(ui, pal, "Desktop notifications", "Show new messages as desktop notifications.", &mut s.notifications);
             divider(ui, pal);
             ui.add_enabled_ui(s.notifications, |ui| {
-                switch_row(ui, pal, "Contact photo", "Show the sender's photo when available.", &mut s.notify_photo);
-                divider(ui, pal);
                 switch_row(ui, pal, "Contact name", "Show the sender or group name.", &mut s.notify_name);
                 divider(ui, pal);
                 switch_row(ui, pal, "Message preview", "Show the content of the received message.", &mut s.notify_preview);
@@ -1480,17 +1376,14 @@ impl ZapApp {
         card(ui, pal, "Privacy presets", "Quickly choose which notification details are visible.", |ui| {
             ui.horizontal_wrapped(|ui| {
                 if pill_button(ui, pal, " Show everything ", false).clicked() {
-                    s.notify_photo = true;
                     s.notify_name = true;
                     s.notify_preview = true;
                 }
                 if pill_button(ui, pal, " Hide content ", false).clicked() {
-                    s.notify_photo = true;
                     s.notify_name = true;
                     s.notify_preview = false;
                 }
                 if pill_button(ui, pal, " Maximum privacy ", false).clicked() {
-                    s.notify_photo = false;
                     s.notify_name = false;
                     s.notify_preview = false;
                 }
@@ -1504,9 +1397,6 @@ impl ZapApp {
                 let name = a.name.clone();
                 switch_row(ui, pal, &name, "", &mut a.notifications);
             }
-        });
-        card(ui, pal, "App messages", "Occasional messages from this app itself.", |ui| {
-            switch_row(ui, pal, "Support reminders", "A rare reminder about supporting open-source apps.", &mut s.support_reminders);
         });
     }
 
@@ -1555,15 +1445,6 @@ impl ZapApp {
     fn page_downloads(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         let dicts = self.dictionaries.clone();
         let s = &mut self.settings;
-        card(ui, pal, "Language", "Choose the interface language.", |ui| {
-            row(ui, pal, "Interface language", "Only English is available in this version.", |ui| {
-                egui::ComboBox::from_id_salt("lang").selected_text(s.language.clone()).width(140.0).show_ui(ui, |ui| {
-                    for l in ["System", "English"] {
-                        ui.selectable_value(&mut s.language, l.to_string(), l);
-                    }
-                });
-            });
-        });
         card(ui, pal, "Downloads", "Choose where downloaded files are saved.", |ui| {
             row(ui, pal, "Download behaviour", "Choose what happens when a download starts.", |ui| {
                 segmented(ui, pal, &mut s.download_behavior, &[
@@ -1663,8 +1544,6 @@ impl ZapApp {
         card(ui, pal, "Startup", "How the app behaves when your session starts.", |ui| {
             switch_row(ui, pal, "Start with the system", "Open automatically when you log in.", &mut s.autostart);
             divider(ui, pal);
-            switch_row(ui, pal, "Start in the background", "Start in the tray without showing this window.", &mut s.start_hidden);
-            divider(ui, pal);
             switch_row(ui, pal, "Open WhatsApp on start", "Load every account's chats as soon as the app starts.", &mut s.open_on_start);
         });
         card(ui, pal, "Window", "What happens when this window is closed.", |ui| {
@@ -1675,9 +1554,6 @@ impl ZapApp {
             ui.add_enabled_ui(s.close_behavior == CloseBehavior::Quit, |ui| {
                 switch_row(ui, pal, "Confirm before quitting", "Ask before closing everything.", &mut s.confirm_quit);
             });
-        });
-        card(ui, pal, "Linux integration", "Settings related to your desktop.", |ui| {
-            switch_row(ui, pal, "System file dialogs", "Use your desktop's own file picker.", &mut s.system_dialogs);
         });
     }
 
@@ -1696,12 +1572,6 @@ impl ZapApp {
             switch_row(ui, pal, "Hardware acceleration", "Turn off if WhatsApp shows a blank or flickering window.", &mut s.hardware_acceleration);
         });
         card(ui, pal, "Cache", "Control the web cache and cookies.", |ui| {
-            switch_row(ui, pal, "Persistent cookies", "Stay logged in between restarts.", &mut s.persistent_cookies);
-            divider(ui, pal);
-            row(ui, pal, "Maximum cache size", "0 lets the browser engine decide.", |ui| {
-                ui.add(egui::Slider::new(&mut s.cache_mib, 0..=2048).suffix(" MiB"));
-            });
-            divider(ui, pal);
             row(ui, pal, "Clear cache", "Removes cached files of every account (you stay logged in).", |ui| {
                 if ui.button("Clear").clicked() {
                     for a in &s.accounts {
@@ -1927,7 +1797,7 @@ impl ZapApp {
         let mut close = false;
         let mut commit = false;
         if let Some(ed) = &mut self.edit {
-            egui::Modal::new(Id::new("edit_account")).show(ctx, |ui| {
+            egui::Modal::new(Id::unique("edit_account")).show(ctx, |ui| {
                 ui.set_width(400.0);
                 ui.label(RichText::new(if ed.id.is_some() { "Edit account" } else { "Add account" }).size(19.0).strong());
                 ui.add_space(8.0);
@@ -2016,7 +1886,7 @@ impl ZapApp {
             let name = self.settings.account(id).map(|a| a.name.clone()).unwrap_or_default();
             let mut done = false;
             let mut remove = false;
-            egui::Modal::new(Id::new("remove_account")).show(ctx, |ui| {
+            egui::Modal::new(Id::unique("remove_account")).show(ctx, |ui| {
                 ui.set_width(360.0);
                 ui.label(RichText::new(format!("Remove {name}?")).size(18.0).strong());
                 ui.label(
@@ -2059,7 +1929,7 @@ impl ZapApp {
         if self.confirm_quit {
             let mut cancel = false;
             let mut quit = false;
-            egui::Modal::new(Id::new("confirm_quit")).show(ctx, |ui| {
+            egui::Modal::new(Id::unique("confirm_quit")).show(ctx, |ui| {
                 ui.set_width(340.0);
                 ui.label(RichText::new("Quit everything?").size(18.0).strong());
                 ui.label(RichText::new("All WhatsApp windows close and you won't get notifications.").color(pal.secondary));
@@ -2098,7 +1968,7 @@ impl ZapApp {
             self.toast = None;
             return;
         }
-        egui::Area::new(Id::new("toast"))
+        egui::Area::new(Id::unique("toast"))
             .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -110.0))
             .show(ctx, |ui| {
                 egui::Frame::new()
