@@ -332,6 +332,9 @@ struct Shell {
     settings_view: WebView,
     rail_box: gtk::Box,
     in_settings: bool,
+    pending_load: Vec<(u32, Instant)>,
+    exit_at: Option<Instant>,
+    restart: bool,
     css: gtk::CssProvider,
     menu_y: i32,
     live: Arc<RwLock<Settings>>,
@@ -368,7 +371,7 @@ impl Shell {
         let mut context = Box::new(if self.demo {
             WebContext::new(None)
         } else {
-            let profile = config::account_dir(id).join("profile");
+            let profile = profile_dir(id);
             let _ = std::fs::create_dir_all(&profile);
             WebContext::new(Some(profile))
         });
@@ -512,7 +515,7 @@ impl Shell {
             }
         };
         {
-            use webkit2gtk::{SettingsExt, WebContextExt, WebViewExt};
+            use webkit2gtk::{CookieManagerExt, SettingsExt, WebContextExt, WebViewExt, WebsiteDataManagerExt};
             // The browser engine normally tells WhatsApp it is Safari on a Mac. Switch that off and
             // use the account's chosen identity (Chrome on Windows unless changed).
             let ua = s.user_agent_for(acc);
@@ -524,6 +527,11 @@ impl Shell {
             }
             if !self.demo || std::env::var("ZAPDARK_SHOT_LIVE").is_ok() {
                 let _ = webview.load_url(home);
+            }
+            // Microsoft and Google keep you signed in with cookies set from their sign-in pages;
+            // the engine blocks those by default, which signs Teams and Google accounts out.
+            if let Some(cm) = webview.webview().website_data_manager().and_then(|dm| dm.cookie_manager()) {
+                cm.set_accept_policy(webkit2gtk::CookieAcceptPolicy::Always);
             }
             if let Some(ctx) = webview.webview().context() {
                 ctx.set_spell_checking_enabled(s.spellcheck);
@@ -616,8 +624,9 @@ impl Shell {
             let rebuild = old.account(acc.id).map(|o| o.user_agent != acc.user_agent || o.service != acc.service).unwrap_or(false)
                 || old.webrtc_protection != s.webrtc_protection;
             if rebuild && self.views.contains_key(&acc.id) {
+                // Let the old page release the account's data before a new one opens it.
                 self.unload_account(acc.id);
-                self.load_account(acc);
+                self.pending_load.push((acc.id, Instant::now() + Duration::from_millis(1500)));
             }
         }
         let flip = matches!(old.theme, ThemeChoice::Light) != matches!(s.theme, ThemeChoice::Light);
@@ -866,7 +875,7 @@ impl Shell {
             }
             "clear_cache" => {
                 for a in &self.settings.accounts {
-                    let prof = config::account_dir(a.id).join("profile");
+                    let prof = profile_dir(a.id);
                     let _ = std::fs::remove_dir_all(prof.join("WebKitCache"));
                     let _ = std::fs::remove_dir_all(prof.join("CacheStorage"));
                 }
@@ -937,7 +946,7 @@ impl Shell {
                 let _ = v.webview.load_url(home);
             }
         } else {
-            let _ = std::fs::remove_dir_all(config::account_dir(id).join("profile"));
+            let _ = std::fs::remove_dir_all(profile_dir(id));
         }
         self.render_rail();
     }
@@ -1271,6 +1280,25 @@ impl Shell {
         }
     }
 
+    /// Closes every page first and gives the browser engine a moment to finish saving
+    /// (logins live in its databases), then exits. Exiting at once could lose a fresh login.
+    fn begin_exit(&mut self, restart: bool) {
+        if self.exit_at.is_some() {
+            return;
+        }
+        self.quit();
+        self.window.set_visible(false);
+        let ids: Vec<u32> = self.views.keys().copied().collect();
+        for id in ids {
+            if let Some(v) = self.views.remove(&id) {
+                self.stack.remove(&v.container);
+                drop(v);
+            }
+        }
+        self.restart = restart;
+        self.exit_at = Some(Instant::now() + Duration::from_millis(if self.demo { 0 } else { 1200 }));
+    }
+
     fn handle_key(&mut self, k: &str) {
         if k == "," {
             if self.in_settings {
@@ -1350,6 +1378,16 @@ impl Shell {
         }
         if self.demo {
             return false;
+        }
+        let due: Vec<u32> = self.pending_load.iter().filter(|(_, t)| Instant::now() >= *t).map(|(id, _)| *id).collect();
+        if !due.is_empty() {
+            self.pending_load.retain(|(id, _)| !due.contains(id));
+            for id in due {
+                if let Some(acc) = self.settings.account(id).cloned() {
+                    self.load_account(&acc);
+                }
+            }
+            self.show_selected();
         }
         let mut quit = false;
         // Tray
@@ -1463,6 +1501,33 @@ impl Shell {
             let _ = std::fs::create_dir_all(parent);
         }
         image::save_buffer(path, &rgba, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())
+    }
+}
+
+/// The browser engine's version as one number (2.54 -> 2054).
+fn engine_version() -> u32 {
+    // SAFETY: plain getters with no arguments.
+    unsafe { webkit2gtk::ffi::webkit_get_major_version() * 1000 + webkit2gtk::ffi::webkit_get_minor_version() }
+}
+
+/// An account's browser profile. The regular build and the AppImage carry different versions
+/// of the browser engine; an older engine opening data a newer one wrote can lose the login,
+/// so an older engine gets a folder of its own instead of touching the newer one's.
+fn profile_dir(id: u32) -> PathBuf {
+    let base = config::account_dir(id);
+    let main = base.join("profile");
+    let marker = main.join(".engine-version");
+    let current = engine_version();
+    let written = std::fs::read_to_string(&marker).ok().and_then(|t| t.trim().parse::<u32>().ok());
+    match written {
+        Some(w) if w > current => base.join(format!("profile-webkit-{}.{}", current / 1000, current % 1000)),
+        _ => {
+            let _ = std::fs::create_dir_all(&main);
+            if written.map(|w| w < current).unwrap_or(true) {
+                let _ = std::fs::write(&marker, current.to_string());
+            }
+            main
+        }
     }
 }
 
@@ -1590,6 +1655,9 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
         settings_view,
         rail_box: rail_box.clone(),
         in_settings: false,
+        pending_load: Vec::new(),
+        exit_at: None,
+        restart: false,
         css,
         menu_y: 0,
         live,
@@ -1631,16 +1699,39 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     // The account bar may finish loading after the first render; render again shortly.
     let mut rerender_at = Some(Instant::now() + Duration::from_millis(700));
 
+    // The desktop asks programs to quit (logging off, shutting down): save logins first.
+    {
+        let p = proxy.clone();
+        if let Ok(mut signals) = signal_hook::iterator::Signals::new([signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT, signal_hook::consts::SIGHUP]) {
+            std::thread::spawn(move || {
+                if signals.forever().next().is_some() {
+                    let _ = p.send_event(Ev::Quit);
+                }
+            });
+        }
+    }
+
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(400));
+        if let Some(at) = shell.exit_at {
+            if Instant::now() >= at {
+                if shell.restart {
+                    // Start the new copy once this one has fully gone.
+                    let exe = config::program_path();
+                    let _ = std::process::Command::new("sh").arg("-c").arg("sleep 1; exec \"$0\"").arg(exe).spawn();
+                }
+                *control_flow = ControlFlow::Exit;
+                return;
+            }
+            *control_flow = ControlFlow::WaitUntil(at);
+        }
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 if !shell.demo && shell.settings.close_behavior == CloseBehavior::Background && shell.tray.is_some() {
                     shell.save_window();
                     shell.window.set_visible(false);
                 } else {
-                    shell.quit();
-                    *control_flow = ControlFlow::Exit;
+                    shell.begin_exit(false);
                 }
             }
             Event::UserEvent(Ev::Notify { id, nid, title, body }) => {
@@ -1759,27 +1850,11 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 shell.render_rail();
                 shell.push_settings_state();
             }
-            Event::UserEvent(Ev::Quit) => {
-                shell.quit();
-                *control_flow = ControlFlow::Exit;
-            }
-            Event::UserEvent(Ev::Restart) => {
-                shell.quit();
-                // Start again once this copy has let go of the account data.
-                {
-                    let exe = config::program_path();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(1500));
-                        let _ = std::process::Command::new(exe).spawn();
-                    });
-                    std::thread::sleep(Duration::from_millis(1700));
-                }
-                *control_flow = ControlFlow::Exit;
-            }
+            Event::UserEvent(Ev::Quit) => shell.begin_exit(false),
+            Event::UserEvent(Ev::Restart) => shell.begin_exit(true),
             Event::UserEvent(Ev::Wake) => {
                 if shell.poll() {
-                    shell.quit();
-                    *control_flow = ControlFlow::Exit;
+                    shell.begin_exit(false);
                 }
             }
             Event::NewEvents(_) => {
@@ -1789,8 +1864,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     shell.render_rail();
                 }
                 if shell.poll() {
-                    shell.quit();
-                    *control_flow = ControlFlow::Exit;
+                    shell.begin_exit(false);
                     return;
                 }
                 if let Some(path) = shell.shot.clone() {

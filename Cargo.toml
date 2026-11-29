@@ -1,6 +1,6 @@
 [package]
 name = "zapdark"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "A darker desktop app for WhatsApp Web and other messengers, with several accounts, tray, notifications and AMOLED black"
 license = "GPL-2.0-or-later"
@@ -22,6 +22,7 @@ wry = "0.58.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 ksni = { version = "0.3.8", features = ["blocking"] }
+signal-hook = "0.3"
 webkit2gtk = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]

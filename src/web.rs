@@ -39,6 +39,19 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
     localStorage.setItem("theme", JSON.stringify("{theme}"));
     localStorage.setItem("system-theme-mode", JSON.stringify(false));
   }} catch (e) {{}}
+  // ---- Storage: Chrome always has navigator.storage; this engine lacks it. Sites that think
+  // they're in Chrome check it to decide whether their saved data (the login) will be kept.
+  try {{
+    if (!navigator.storage) {{
+      const storage = {{
+        estimate: () => Promise.resolve({{ quota: 20 * 1024 * 1024 * 1024, usage: 0, usageDetails: {{}} }}),
+        persisted: () => Promise.resolve(true),
+        persist: () => Promise.resolve(true),
+      }};
+      Object.defineProperty(Navigator.prototype, "storage", {{ get: () => storage, configurable: true }});
+    }}
+  }} catch (e) {{}}
+
   // ---- Browser identity: look like the chosen browser all the way through, not just its name.
   (function(id) {{
     if (!id) return;
