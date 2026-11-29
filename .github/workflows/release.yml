@@ -10,11 +10,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  ZAPFAST_TAG: v0.21.3
 
 jobs:
-  # The native WhatsApp engine: ZapFast (MIT, https://github.com/crmne/zapfast), built the way its
-  # own releases are (Debian 12, so it runs on most Linux systems).
+  # The native WhatsApp engine: ZapFast (MIT, https://github.com/crmne/zapfast), included in
+  # vendor/zapfast and built the way its own releases are (Debian 12, so it runs on most Linux systems).
   zapfast-linux:
     runs-on: ubuntu-latest
     container: debian:12
@@ -26,17 +25,15 @@ jobs:
             ca-certificates curl git build-essential pkg-config \
             libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev \
             libpipewire-0.3-dev clang libclang-dev cmake perl
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Fetch ZapFast
-        run: curl -fsSL "https://github.com/crmne/zapfast/archive/refs/tags/${ZAPFAST_TAG}.tar.gz" | tar -xz && mv zapfast-* zapfast
       - name: Build ZapFast
-        working-directory: zapfast
-        run: cargo build --locked --release
+        run: cargo build --locked --release --manifest-path vendor/zapfast/Cargo.toml --target-dir native-target
       - name: Collect
         run: |
           mkdir out
-          cp zapfast/target/release/zapfast out/
-          cp zapfast/LICENSE out/LICENSE-ZapFast.txt
+          cp native-target/release/zapfast out/
+          cp vendor/zapfast/LICENSE out/LICENSE-ZapFast.txt
       - uses: actions/upload-artifact@v4
         with:
           name: zapfast-linux
@@ -58,6 +55,9 @@ jobs:
             glib-networking libproxy1-plugin-gsettings gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-libav gstreamer1.0-tools libgstreamer1.0-0
       - name: Build
+        # ZapFast for Linux comes from the Debian 12 job above.
+        env:
+          ZAPDARK_SKIP_NATIVE: "1"
         run: cargo build --release --locked
       - uses: actions/download-artifact@v4
         with:
@@ -151,26 +151,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked
-      - name: Build the native WhatsApp engine (ZapFast)
-        continue-on-error: true
-        # PowerShell, so the OpenSSL build finds Strawberry Perl (Git's Perl lacks modules it needs).
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/crmne/zapfast/archive/refs/tags/$env:ZAPFAST_TAG.zip" -OutFile zapfast.zip
-          Expand-Archive zapfast.zip -DestinationPath zapfast-unpacked
-          Move-Item (Get-ChildItem zapfast-unpacked -Directory | Select-Object -First 1).FullName zapfast-src
-          Set-Location zapfast-src
-          cargo build --locked --release
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/ZapDark | Out-Null
           Copy-Item target/release/zapdark.exe dist/ZapDark/ZapDark.exe
           Copy-Item LICENSE, README.md dist/ZapDark/
-          if (Test-Path zapfast-src/target/release/zapfast.exe) {
-            Copy-Item zapfast-src/target/release/zapfast.exe dist/ZapDark/zapfast.exe
-            Copy-Item zapfast-src/LICENSE dist/ZapDark/LICENSE-ZapFast.txt
-          }
+          # build.rs builds the native WhatsApp engine (ZapFast) next to ZapDark.
+          if (Test-Path target/release/zapfast.exe) {
+            Copy-Item target/release/zapfast.exe dist/ZapDark/zapfast.exe
+            Copy-Item vendor/zapfast/LICENSE dist/ZapDark/LICENSE-ZapFast.txt
+          } else { Write-Warning "native WhatsApp engine missing" }
           Compress-Archive -Path dist/ZapDark/* -DestinationPath dist/zapdark-windows-x86_64.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -189,16 +180,6 @@ jobs:
         run: |
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
-      - name: Build the native WhatsApp engine (ZapFast)
-        continue-on-error: true
-        run: |
-          curl -fsSL "https://github.com/crmne/zapfast/archive/refs/tags/${ZAPFAST_TAG}.tar.gz" | tar -xz
-          mv zapfast-0* zapfast-src
-          cd zapfast-src
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          cargo build --locked --release --target aarch64-apple-darwin
-          cargo build --locked --release --target x86_64-apple-darwin
-          lipo -create -output zapfast target/aarch64-apple-darwin/release/zapfast target/x86_64-apple-darwin/release/zapfast
       - name: Package app and disk image
         run: |
           set -eux
@@ -208,9 +189,11 @@ jobs:
           lipo -create -output "$APP/Contents/MacOS/zapdark" \
             target/aarch64-apple-darwin/release/zapdark target/x86_64-apple-darwin/release/zapdark
           sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
-          if [ -f zapfast-src/zapfast ]; then
-            cp zapfast-src/zapfast "$APP/Contents/MacOS/zapfast"
-            cp zapfast-src/LICENSE "$APP/Contents/Resources/LICENSE-ZapFast.txt"
+          # build.rs built the native WhatsApp engine (ZapFast) next to ZapDark for each architecture.
+          if [ -f target/aarch64-apple-darwin/release/zapfast ] && [ -f target/x86_64-apple-darwin/release/zapfast ]; then
+            lipo -create -output "$APP/Contents/MacOS/zapfast" \
+              target/aarch64-apple-darwin/release/zapfast target/x86_64-apple-darwin/release/zapfast
+            cp vendor/zapfast/LICENSE "$APP/Contents/Resources/LICENSE-ZapFast.txt"
           fi
           ICONSET=icon.iconset; mkdir -p $ICONSET
           for s in 16 32 64 128 256 512; do
