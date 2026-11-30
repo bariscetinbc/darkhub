@@ -1,5 +1,13 @@
 # Changelog
 
+## Next
+
+- Web accounts can use the microphone and camera (for example, recording voice messages in WhatsApp Web),
+  subject to Settings → Permissions; the browser engine had them switched off.
+- Teams: the repeating "You can't receive or make calls right now" box is closed and replaced by a short
+  note with an "Open in browser" button. Calls can't run inside ZapDark on Linux because the system's
+  browser engine (WebKitGTK) is built without calling support (WebRTC); chats are unaffected.
+
 ## 1.1.0 (2026-11-30)
 
 - **Native WhatsApp inside ZapDark (Linux)**: a "WhatsApp (native)" account now links and chats right

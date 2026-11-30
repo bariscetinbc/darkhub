@@ -540,11 +540,23 @@ impl Shell {
             // The browser engine normally tells WhatsApp it is Safari on a Mac. Switch that off and
             // use the account's chosen identity (Chrome on Windows unless changed).
             let ua = s.user_agent_for(acc);
-            if let Some(ws) = WebViewExt::settings(&webview.webview())
-                && !ua.is_empty() {
+            if let Some(ws) = WebViewExt::settings(&webview.webview()) {
+                if !ua.is_empty() {
                     ws.set_enable_site_specific_quirks(false);
                     ws.set_user_agent(Some(&ua));
                 }
+                // Calls: the engine ships with WebRTC and microphone/camera access switched off,
+                // which makes Teams say "You can't receive or make calls right now" and hides
+                // WhatsApp's call buttons. Whether a site may then use the microphone, camera or
+                // screen is still decided per permission in Settings → Permissions.
+                ws.set_enable_webrtc(true);
+                ws.set_enable_media_stream(true);
+                ws.set_enable_mediasource(true);
+                ws.set_enable_media_capabilities(true);
+                ws.set_enable_encrypted_media(true);
+                ws.set_enable_webaudio(true);
+                ws.set_media_playback_requires_user_gesture(false);
+            }
             if !self.demo {
                 let _ = webview.load_url(home);
             }
@@ -1978,12 +1990,32 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
             }
             Event::UserEvent(Ev::PageLoaded(id)) => {
+                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_PROBE").is_some() {
+                    // Development check: which calling features does the page see?
+                    if let Some(v) = shell.views.get(&id) {
+                        let _ = v.webview.evaluate_script(r#"setTimeout(async () => { const r = { rtc: typeof RTCPeerConnection, gum: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+                          gdm: !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia), enum: !!(navigator.mediaDevices && navigator.mediaDevices.enumerateDevices),
+                          ms: typeof MediaSource, ac: typeof AudioContext, aw: typeof AudioWorkletNode, st: typeof RTCRtpScriptTransform, ua: navigator.userAgent.slice(0, 60) };
+                          try { const pc = new RTCPeerConnection(); pc.addTransceiver("audio"); pc.addTransceiver("video"); const o = await pc.createOffer(); r.offer = o.sdp.length; r.codecs = (o.sdp.match(/a=rtpmap:\d+ ([A-Za-z0-9]+)/g) || []).map((x) => x.split(" ")[1]).filter((v, i, a) => a.indexOf(v) === i).join(","); pc.close(); } catch (e) { r.offerErr = String(e); }
+                          try { const d = await navigator.mediaDevices.enumerateDevices(); r.devices = d.map((x) => x.kind).join(","); } catch (e) { r.devErr = String(e); }
+                          document.title = "PROBE " + JSON.stringify(r);
+                          const d = document.createElement("div"); d.setAttribute("role", "dialog");
+                          d.innerHTML = "<h2>Something went wrong</h2><p>You can't receive or make calls right now. Please try again by restarting the app.</p><button>Cancel</button><button>Restart</button>";
+                          let cancelled = false; d.querySelector("button").onclick = () => { cancelled = true; d.remove(); };
+                          document.body.appendChild(d);
+                          setTimeout(() => { document.title = "PROBE " + JSON.stringify({ dialogGone: !document.body.contains(d), cancelled, note: !!document.getElementById("zd-calls-note") }); }, 1500);
+                          }, 500)"#);
+                    }
+                }
                 if shell.settings.custom_js && !shell.demo
                     && let Some(v) = shell.views.get_mut(&id) {
                         v.js_due = Some(Instant::now() + Duration::from_secs(3));
                     }
             }
             Event::UserEvent(Ev::Title { id, title }) => {
+                if cfg!(debug_assertions) && title.starts_with("PROBE ") {
+                    eprintln!("probe {id}: {title}");
+                }
                 let demo = shell.demo;
                 if let Some(v) = shell.views.get_mut(&id) {
                     v.status.unread = web::unread_from_title(&title);

@@ -247,6 +247,55 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
       ServiceWorkerRegistration.prototype.showNotification = function(title, options) {{ new ZapNotification(title, options); return Promise.resolve(); }};
   }} catch (e) {{}}
 
+  // Teams: the Linux browser engine has no calling engine (WebRTC), so Teams shows "You can't receive
+  // or make calls right now… restarting the app" again and again. Close that box and say why once,
+  // with a way to take a call in the web browser.
+  if (/(^|\.)(teams\.microsoft\.com|teams\.live\.com|teams\.cloud\.microsoft|microsoftonline\.com)$/.test(location.hostname)) {{
+    const NOTE_KEY = "zapdark-calls-note";
+    const explain = () => {{
+      if (sessionStorage.getItem(NOTE_KEY) || document.getElementById("zd-calls-note")) return;
+      sessionStorage.setItem(NOTE_KEY, "1");
+      const n = document.createElement("div");
+      n.id = "zd-calls-note";
+      n.setAttribute("role", "status");
+      n.style.cssText = "position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483647;max-width:560px;" +
+        "background:#1f1f1f;color:#f0f0f0;border:1px solid #444;border-radius:10px;padding:14px 16px;font:14px/1.45 'Segoe UI',sans-serif;" +
+        "box-shadow:0 8px 28px rgba(0,0,0,.5);display:flex;gap:12px;align-items:center";
+      const t = document.createElement("div");
+      t.style.flex = "1";
+      t.textContent = "Calls can't run inside ZapDark on Linux: the system's browser engine has no calling support. " +
+        "Chats work as usual. For calls and meetings, open Teams in your web browser.";
+      const open = document.createElement("a");
+      open.textContent = "Open in browser";
+      open.href = location.hostname.endsWith("live.com") ? "https://teams.live.com/" : "https://teams.microsoft.com/";
+      open.target = "_blank"; open.rel = "noopener";
+      open.style.cssText = "color:#fff;background:#5b5fc7;border-radius:6px;padding:7px 12px;text-decoration:none;font-weight:600;white-space:nowrap";
+      const close = document.createElement("button");
+      close.textContent = "✕"; close.title = "Close";
+      close.style.cssText = "background:none;border:none;color:#bbb;font-size:16px;cursor:pointer";
+      close.onclick = () => n.remove();
+      n.append(t, open, close);
+      (document.body || document.documentElement).appendChild(n);
+    }};
+    const CALLS = /can.t receive or make calls right now/i;
+    const sweep = () => {{
+      for (const d of document.querySelectorAll('[role="dialog"],[role="alertdialog"]')) {{
+        if (!CALLS.test(d.textContent || "")) continue;
+        const cancel = [...d.querySelectorAll("button")].find((b) => /^(cancel|close|dismiss)$/i.test((b.textContent || b.getAttribute("aria-label") || "").trim()))
+          || d.querySelector('button[aria-label*="lose" i]');
+        if (cancel) cancel.click(); else d.remove();
+        explain();
+      }}
+    }};
+    let queued = false;
+    const watch = () => new MutationObserver(() => {{
+      if (queued) return;
+      queued = true;
+      setTimeout(() => {{ queued = false; sweep(); }}, 300);
+    }}).observe(document.documentElement, {{ childList: true, subtree: true }});
+    if (document.documentElement) watch(); else document.addEventListener("DOMContentLoaded", watch);
+  }}
+
   if ({webrtc}) {{
     try {{
       const Orig = window.RTCPeerConnection;
