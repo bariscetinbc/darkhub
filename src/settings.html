@@ -274,8 +274,13 @@ function pAccounts(c) {
     ua.title = "Browser identity: change only if WhatsApp refuses to load";
     ua.onchange = () => post({ t: "acct_update", id: a.id, field: "user_agent", value: ua.value });
     const lab = (t) => { const s = el("small", null, t); s.style.color = "var(--dim)"; return s; };
-    const reset = confirmButton(svcOf(a.service).reset_label, "Click again to log out", () => post({ t: "acct_reset", id: a.id }));
-    reset.title = "Wipes this account's login on this computer and shows a new code. Fixes a page stuck after logging out.";
+    const reset = a.service === "whatsapp-native"
+      ? button("Open ZapFast", "", () => post({ t: "acct_reset", id: a.id }))
+      : confirmButton(svcOf(a.service).reset_label, "Click again to log out", () => post({ t: "acct_reset", id: a.id }));
+    const native = a.service === "whatsapp-native";
+    reset.title = native ? "Native WhatsApp signs in and out in ZapFast's window."
+      : "Wipes this account's login on this computer and shows a new code. Fixes a page stuck after logging out.";
+    if (native) ua.style.display = "none";   // no web page, so no browser identity
     r2.append(lab("On"), on, lab("Notifications"), nt, el("div", "grow"), reset, ua);
     box.appendChild(r2);
   });

@@ -44,6 +44,10 @@ Grab the latest build from the [Releases](https://github.com/bariscetinbc/zapdar
 On Linux everything lives in one window. On Windows and macOS this first version opens each account
 in its own window, managed from the main window.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md), including the known limitations.
+
 ## Build from source
 
 ```sh

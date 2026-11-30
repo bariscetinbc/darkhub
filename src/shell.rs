@@ -654,6 +654,16 @@ impl Shell {
             self.refresh_styles(flip);
         }
         let _ = self.css.load_from_data(popover_css(&self.pal).as_bytes());
+        // Native accounts show a small page of their own: redraw it when its look or name changes.
+        let engine_found = config::native_engine_path().is_some();
+        for acc in s.accounts.iter().filter(|a| a.is_native()) {
+            let changed = old.account(acc.id).map(|o| o.name != acc.name || o.color != acc.color).unwrap_or(false)
+                || old.theme != s.theme
+                || old.accent != s.accent;
+            if let (true, Some(v)) = (changed, self.views.get(&acc.id)) {
+                let _ = v.webview.load_html(&native_html(&self.pal, acc, engine_found));
+            }
+        }
         if !self.demo && (old.theme != s.theme || old.accent != s.accent) && s.accounts.iter().any(|a| a.is_native()) {
             theme::sync_native_theme(&self.pal);
         }
@@ -811,8 +821,11 @@ impl Shell {
             }
             "acct_reset" => {
                 if let Some(id) = v["id"].as_u64() {
+                    let native = self.settings.account(id as u32).map(|a| a.is_native()).unwrap_or(false);
                     self.reset_account(id as u32);
-                    let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Logged out. Scan the new code to link again.')");
+                    if !native {
+                        let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Logged out. Scan the new code to link again.')");
+                    }
                 }
             }
             "acct_move" => {
@@ -951,6 +964,11 @@ impl Shell {
     /// shows a fresh code to link it again. Fixes a page stuck after logging out.
     fn reset_account(&mut self, id: u32) {
         if self.demo {
+            return;
+        }
+        // A native account's login lives in ZapFast: log out there.
+        if self.settings.account(id).map(|a| a.is_native()).unwrap_or(false) {
+            self.open_native(id);
             return;
         }
         if let Some(v) = self.views.get_mut(&id) {
@@ -1108,7 +1126,7 @@ impl Shell {
                     let _ = v.webview.reload();
                 }
             }
-            "reload_fresh" => {
+            "reload_fresh" if !self.settings.account(id).map(|a| a.is_native()).unwrap_or(false) => {
                 let home = self.settings.account(id).map(|a| a.home_url()).unwrap_or(web::WHATSAPP);
                 if let Some(v) = self.views.get(&id) {
                     let _ = v.webview.load_url(home);
