@@ -18,10 +18,17 @@
 - ZapFast is no longer included or started; the download is smaller and builds faster.
 - Pictures taken with `--screenshot` no longer come out empty when the window is in the background.
 
+- **Native WhatsApp, much more of it** (features from ZapFast): pictures and stickers inside the chat;
+  videos, voice messages and documents open with one click or save to Downloads; send pictures and files
+  (button, drag and drop, or paste); replies with quotes; reactions; edit and delete your own messages;
+  delivery and read ticks; chats you read here show as read on your phone (and the other way round);
+  "typing…"; *bold*, _italic_, ~strike~, `code` and clickable links; an emoji picker; "Load older
+  messages" from the phone; and "Save chat as text file".
+
 ### Known limitations
 
-- Native WhatsApp shows text; photos, voice messages and other media appear as a label
-  ("📷 Photo") and are read on the phone. Use a regular WhatsApp account for media and calls.
+- Native WhatsApp: voice messages and videos open in your system's player rather than inside the chat;
+  no calls, polls or voice recording yet. Use a regular WhatsApp account for those.
 - Native WhatsApp is Linux-only for now; Windows and macOS ask you to use a regular WhatsApp account.
 
 ## 1.0.0

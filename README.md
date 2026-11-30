@@ -15,8 +15,8 @@ Several accounts, tray, notifications and a true AMOLED black theme. Written in 
   Discord, Facebook Messenger, Instagram, Google Chat and Element (Matrix). Each account keeps its
   own login on your computer; add the same service more than once.
 - **Native WhatsApp (Linux)** – a "WhatsApp (native)" account talks to WhatsApp directly, with no browser,
-  right in ZapDark's window: link with a QR code or an 8-character phone code, then read and send text
-  messages, with unread badges and notifications. Built on [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) (MIT).
+  right in ZapDark's window: link with a QR code or an 8-character phone code, then chat with pictures, files,
+  replies, reactions, edits, read ticks, typing indicators and notifications. Built on [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) (MIT).
 - **Darker look** – Midnight and AMOLED black themes that also recolour WhatsApp's chats, plus Dark,
   Light and System. Pick an accent colour.
 - **Everything in one window** – an account bar on the left (Small to Extra large), with unread badges,

@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
-use whatsapp_rust::{AppStateResyncMode, WAPatchName};
+use whatsapp_rust::{AppStateResyncMode, ChatActivity, RevokeType, WAPatchName};
+use whatsapp_rust::wacore::types::presence::ReceiptType;
 
 /// What a session tells the main window.
 pub enum Update {
@@ -38,7 +39,23 @@ pub enum Cmd {
     /// The page has loaded: send it everything.
     Ready,
     Open(String),
-    Send { chat: String, text: String },
+    /// Send text, optionally as a reply to message `reply`.
+    Send { chat: String, text: String, reply: Option<String> },
+    /// The person is looking at the chat: tell the phone it has been read.
+    Seen(String),
+    /// Show a picture or sticker (download it when needed).
+    Media { chat: String, id: String },
+    /// Open a file, video or voice message with the system's app, or save it to Downloads.
+    File { chat: String, id: String, save: bool },
+    SendFile { chat: String, name: String, mime: String, data: String, caption: String },
+    React { chat: String, id: String, emoji: String },
+    Edit { chat: String, id: String, text: String },
+    Delete { chat: String, id: String },
+    Typing { chat: String, on: bool },
+    /// Ask the phone for older messages of a chat.
+    Older(String),
+    /// Save the chat as a text file in Downloads.
+    Export(String),
     PairPhone(String),
     UseQr,
     Logout,
@@ -48,9 +65,21 @@ pub enum Cmd {
 }
 
 /// Messages kept per chat on this computer.
-const KEEP_PER_CHAT: usize = 300;
+const KEEP_PER_CHAT: usize = 2000;
+/// Pictures bigger than this open in the system's viewer instead of inside the chat.
+const INLINE_MAX: usize = 25 << 20;
+
+/// The message a reply quotes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Quote {
+    id: String,
+    sender: String,
+    text: String,
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Msg {
     id: String,
     from_me: bool,
@@ -58,8 +87,60 @@ struct Msg {
     text: String,
     ts: i64,
     /// People @mentioned in the text (their addresses), shown by name.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     mentions: Vec<String>,
+    /// image, sticker, video, audio or document; empty for text.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    kind: String,
+    /// The media's download reference (the protocol message, base64), for kinds above.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    media: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    file: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    mime: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quote: Option<Quote>,
+    /// Reactions by sender (`me` for this account).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    reactions: std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    edited: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    deleted: bool,
+    /// Own messages: 1 sent, 2 delivered, 3 read.
+    #[serde(skip_serializing_if = "is_zero")]
+    status: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn unb64(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(text.trim()).ok()
+}
+
+/// What the chat list and notifications say about a message.
+fn label(m: &Msg) -> String {
+    if m.deleted {
+        return "🚫 This message was deleted".into();
+    }
+    let with = |icon: &str, what: &str| if m.text.trim().is_empty() { format!("{icon} {what}") } else { format!("{icon} {}", m.text) };
+    match m.kind.as_str() {
+        "image" => with("📷", "Photo"),
+        "video" => with("🎥", "Video"),
+        "audio" => "🎤 Voice message".into(),
+        "sticker" => "Sticker".into(),
+        "document" => format!("📄 {}", if m.file.is_empty() { "Document" } else { &m.file }),
+        _ => m.text.clone(),
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -87,6 +168,9 @@ struct Store {
     /// The address book has been fetched once for this link.
     #[serde(default)]
     contacts_synced: bool,
+    /// This account's own addresses (phone number and hidden id).
+    #[serde(default)]
+    me: Vec<String>,
 }
 
 /// An address without its device part: `4915…:12@s.whatsapp.net` → `4915…@s.whatsapp.net`.
@@ -257,7 +341,7 @@ impl Store {
                     let last = c.messages.last();
                     serde_json::json!({
                         "id": c.id, "name": self.display_name(&c.id), "group": c.group, "ts": c.ts, "unread": c.unread,
-                        "last": last.map(|m| self.render_text(m)).unwrap_or_default(),
+                        "last": last.map(|m| { let mut l = m.clone(); l.text = self.render_text(m); label(&l) }).unwrap_or_default(),
                         "last_me": last.map(|m| m.from_me).unwrap_or(false),
                     })
                 })
@@ -272,7 +356,39 @@ impl Store {
 
     fn msg_json(&self, group: bool, m: &Msg) -> serde_json::Value {
         let sender = if group && !m.from_me { self.display_name(&m.sender) } else { String::new() };
-        serde_json::json!({ "id": m.id, "me": m.from_me, "text": self.render_text(m), "ts": m.ts, "sender": sender })
+        let quote = m.quote.as_ref().map(|q| {
+            let who = if q.sender.is_empty() || self.is_me(&q.sender) { "You".to_string() } else { self.display_name(&q.sender) };
+            serde_json::json!({ "id": q.id, "name": who, "text": q.text })
+        });
+        let mut counts: Vec<(String, u32, bool)> = Vec::new();
+        for (who, e) in &m.reactions {
+            match counts.iter_mut().find(|c| &c.0 == e) {
+                Some(c) => {
+                    c.1 += 1;
+                    c.2 |= who == "me";
+                }
+                None => counts.push((e.clone(), 1, who == "me")),
+            }
+        }
+        serde_json::json!({
+            "id": m.id, "me": m.from_me, "text": if m.deleted { String::new() } else { self.render_text(m) }, "ts": m.ts,
+            "sender": sender, "kind": m.kind, "file": m.file, "mime": m.mime, "quote": quote, "edited": m.edited,
+            "deleted": m.deleted, "status": m.status,
+            "reactions": counts.iter().map(|(e, n, mine)| serde_json::json!({ "e": e, "n": n, "mine": mine })).collect::<Vec<_>>(),
+        })
+    }
+
+    fn is_me(&self, id: &str) -> bool {
+        let id = bare(id);
+        !self.me.is_empty() && self.me.iter().any(|m| *m == id)
+    }
+
+    fn find(&self, chat: &str, id: &str) -> Option<&Msg> {
+        self.chats.get(chat)?.messages.iter().rev().find(|m| m.id == id)
+    }
+
+    fn find_mut(&mut self, chat: &str, id: &str) -> Option<&mut Msg> {
+        self.chats.get_mut(chat)?.messages.iter_mut().rev().find(|m| m.id == id)
     }
 
     /// The message text with "@4915…" mentions turned into "@Maya".
@@ -318,6 +434,107 @@ impl Store {
 /// The addresses of the people a message @mentions.
 fn mentions(m: &wa::Message) -> Vec<String> {
     m.get_base_message().context_info().map(|c| c.mentioned_jid.clone()).unwrap_or_default()
+}
+
+/// A message's content: text, or a picture/file with its download reference, and the message
+/// it replies to. None for messages that aren't shown (reactions, edits, deletions, system).
+fn content(m: &wa::Message) -> Option<Msg> {
+    use whatsapp_rust::buffa::Message as _;
+    let m = m.get_base_message();
+    let mut out = Msg { mentions: mentions(m), ..Default::default() };
+    if let Some(ci) = m.context_info() {
+        if let Some(id) = ci.stanza_id.clone().filter(|s| !s.is_empty()) {
+            let text = ci.quoted_message.as_option().and_then(|q| content(q)).map(|q| label(&q)).unwrap_or_default();
+            out.quote = Some(Quote { id, sender: ci.participant.clone().unwrap_or_default(), text });
+        }
+    }
+    let text = |c: &Option<String>| c.clone().unwrap_or_default();
+    if let Some(i) = m.image_message.as_option() {
+        (out.kind, out.media, out.mime, out.text) = ("image".into(), b64(&i.encode_to_vec()), text(&i.mimetype), text(&i.caption));
+    } else if let Some(v) = m.video_message.as_option() {
+        (out.kind, out.media, out.mime, out.text) = ("video".into(), b64(&v.encode_to_vec()), text(&v.mimetype), text(&v.caption));
+    } else if let Some(a) = m.audio_message.as_option() {
+        (out.kind, out.media, out.mime) = ("audio".into(), b64(&a.encode_to_vec()), text(&a.mimetype));
+    } else if let Some(d) = m.document_message.as_option() {
+        (out.kind, out.media, out.mime, out.text) = ("document".into(), b64(&d.encode_to_vec()), text(&d.mimetype), text(&d.caption));
+        out.file = d.file_name.clone().or_else(|| d.title.clone()).unwrap_or_else(|| "Document".into());
+    } else if let Some(st) = m.sticker_message.as_option() {
+        (out.kind, out.media, out.mime) = ("sticker".into(), b64(&st.encode_to_vec()), text(&st.mimetype));
+    } else {
+        out.text = describe(m)?;
+    }
+    Some(out)
+}
+
+/// Downloads a message's picture or file.
+async fn fetch_media(client: &Client, m: &Msg) -> Result<Vec<u8>, String> {
+    use whatsapp_rust::buffa::Message as _;
+    let bytes = unb64(&m.media).ok_or("This message has no file.")?;
+    let limits = whatsapp_rust::download::DownloadLimits::default();
+    let bad = |e: whatsapp_rust::buffa::DecodeError| e.to_string();
+    let got = match m.kind.as_str() {
+        "image" => client.download(&wa::message::ImageMessage::decode_from_slice(&bytes).map_err(bad)?, limits).await,
+        "video" => client.download(&wa::message::VideoMessage::decode_from_slice(&bytes).map_err(bad)?, limits).await,
+        "audio" => client.download(&wa::message::AudioMessage::decode_from_slice(&bytes).map_err(bad)?, limits).await,
+        "document" => client.download(&wa::message::DocumentMessage::decode_from_slice(&bytes).map_err(bad)?, limits).await,
+        "sticker" => client.download(&wa::message::StickerMessage::decode_from_slice(&bytes).map_err(bad)?, limits).await,
+        _ => return Err("This message has no file.".into()),
+    };
+    got.map_err(|e| format!("Couldn't download it: {e}"))
+}
+
+fn ext_for(m: &Msg) -> String {
+    if let Some((_, e)) = m.file.rsplit_once('.').filter(|(a, e)| !a.is_empty() && e.len() <= 5) {
+        return e.to_ascii_lowercase();
+    }
+    let mime = m.mime.split(';').next().unwrap_or("");
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "video/mp4" => "mp4",
+        "audio/ogg" => "ogg",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" => "m4a",
+        "application/pdf" => "pdf",
+        _ => match m.kind.as_str() {
+            "image" => "jpg",
+            "sticker" => "webp",
+            "video" => "mp4",
+            "audio" => "ogg",
+            _ => "bin",
+        },
+    }
+    .into()
+}
+
+/// A file name that is safe on any system.
+fn safe_name(name: &str) -> String {
+    let n: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let n = n.trim().trim_start_matches('.').to_string();
+    if n.is_empty() { "file".into() } else { n.chars().take(120).collect() }
+}
+
+/// The message's file in this account's media folder, downloaded the first time.
+async fn media_file(client: &Client, dir: &Path, m: &Msg) -> Result<PathBuf, String> {
+    let folder = dir.join("media");
+    let path = folder.join(format!("{}.{}", safe_name(&m.id), ext_for(m)));
+    if path.is_file() {
+        return Ok(path);
+    }
+    let data = fetch_media(client, m).await?;
+    let _ = std::fs::create_dir_all(&folder);
+    write_private(&path, &data).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let tmp = path.with_extension("part");
+    std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?.write_all(data)?;
+    std::fs::rename(tmp, path)
 }
 
 /// Text for a message, or a short label for the kinds this view doesn't draw.
@@ -374,6 +591,18 @@ enum BotEv {
     CheckContacts,
     /// A message's sender seen under both a hidden id and a phone number.
     SeenAs(String, String),
+    /// Someone reacted to a message (an empty emoji takes the reaction back).
+    Reaction { chat: String, target: String, sender: String, emoji: String },
+    Edited { chat: String, target: String, text: String },
+    Deleted { chat: String, target: String },
+    /// Own messages delivered (2) or read (3).
+    Receipt { chat: String, ids: Vec<String>, level: u8 },
+    /// The chat was read on another of this account's devices.
+    ReadElsewhere(String),
+    Typing { chat: String, sender: String, on: bool },
+    /// Something this computer sent (a file), to add to the chat.
+    Sent { chat: String, msg: Msg },
+    Toast(String),
 }
 
 fn history_from(hs: &wa::HistorySync) -> BotEv {
@@ -395,9 +624,19 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
                 names.push((sender.clone(), p.clone()));
             }
             let Some(inner) = w.message.as_option() else { continue };
-            let Some(text) = describe(inner) else { continue };
-            let ts = w.message_timestamp.unwrap_or(0) as i64;
-            chat.messages.push(Msg { id: key.id.clone().unwrap_or_default(), from_me, sender, text, ts, mentions: mentions(inner) });
+            let Some(mut msg) = content(inner) else { continue };
+            msg.id = key.id.clone().unwrap_or_default();
+            msg.from_me = from_me;
+            msg.sender = sender;
+            msg.ts = w.message_timestamp.unwrap_or(0) as i64;
+            msg.status = if from_me { 2 } else { 0 };
+            for r in &w.reactions {
+                if let (Some(k), Some(e)) = (r.key.as_option(), r.text.clone().filter(|e| !e.is_empty())) {
+                    let who = if k.from_me.unwrap_or(false) { "me".to_string() } else { bare(&k.participant.clone().or_else(|| k.remote_jid.clone()).unwrap_or_default()) };
+                    msg.reactions.insert(who, e);
+                }
+            }
+            chat.messages.push(msg);
         }
         chat.messages.sort_by_key(|m| m.ts);
         chat.ts = chat.messages.last().map(|m| m.ts).unwrap_or(conv.conversation_timestamp.unwrap_or(0) as i64);
@@ -472,6 +711,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
     let mut status = serde_json::json!({ "state": "connecting" });
     let mut dirty_since: Option<Instant> = None;
     let mut next_note: u64 = 1;
+    // Messages that arrived in the open chat and haven't been seen yet, per chat.
+    let mut unseen: HashMap<String, usize> = HashMap::new();
 
     loop {
         let (etx, mut erx) = unbounded_channel::<BotEv>();
@@ -519,28 +760,63 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         let _ = t5.send(BotEv::SeenAs(a.to_string(), b.to_string()));
                     }
                 }
-                let ev = describe(&ctx.message).map(|text| BotEv::Message {
-                    chat: info.source.chat.to_string(),
-                    group: info.source.is_group,
-                    push: info.push_name.to_string(),
-                    msg: Msg {
-                        id: info.id.to_string(),
-                        from_me: info.source.is_from_me,
-                        sender: info.source.sender.to_string(),
-                        text,
-                        ts: info.timestamp.timestamp(),
-                        mentions: mentions(&ctx.message),
-                    },
-                });
+                let chat = info.source.chat.to_string();
+                let base = ctx.message.get_base_message();
+                let me = info.source.is_from_me;
+                let sender = if me { "me".to_string() } else { bare(&info.source.sender.to_string()) };
+                let ev = if let Some(r) = base.reaction_message.as_option() {
+                    r.key.as_option().and_then(|k| k.id.clone()).map(|target| BotEv::Reaction { chat, target, sender, emoji: r.text.clone().unwrap_or_default() })
+                } else if let Some(pm) = base.protocol_message.as_option() {
+                    let target = pm.key.as_option().and_then(|k| k.id.clone()).unwrap_or_default();
+                    if let Some(new) = pm.edited_message.as_option() {
+                        content(new).map(|c| BotEv::Edited { chat, target, text: c.text })
+                    } else if pm.r#type == Some(wa::message::protocol_message::Type::REVOKE) && !target.is_empty() {
+                        Some(BotEv::Deleted { chat, target })
+                    } else {
+                        None
+                    }
+                } else {
+                    content(&ctx.message).map(|mut msg| {
+                        msg.id = info.id.to_string();
+                        msg.from_me = me;
+                        msg.sender = info.source.sender.to_string();
+                        msg.ts = info.timestamp.timestamp();
+                        msg.status = if me { 1 } else { 0 };
+                        BotEv::Message { chat, group: info.source.is_group, push: info.push_name.to_string(), msg }
+                    })
+                };
                 if let Some(ev) = ev {
                     let _ = t5.send(ev);
                 }
                 async {}
             })
             .on_event_for(
-                &[EventKind::HistorySync, EventKind::Disconnected, EventKind::PairError, EventKind::PairingCodeError, EventKind::ContactUpdate],
+                &[
+                    EventKind::HistorySync,
+                    EventKind::Disconnected,
+                    EventKind::PairError,
+                    EventKind::PairingCodeError,
+                    EventKind::ContactUpdate,
+                    EventKind::Receipt,
+                    EventKind::ChatPresence,
+                ],
                 move |event, _client| {
                     let ev = match &*event {
+                        Event::Receipt(r) => {
+                            let chat = r.source.chat.to_string();
+                            let ids = r.message_ids.iter().map(|i| i.to_string()).collect();
+                            match r.r#type {
+                                ReceiptType::Delivered => Some(BotEv::Receipt { chat, ids, level: 2 }),
+                                ReceiptType::Read | ReceiptType::Played => Some(BotEv::Receipt { chat, ids, level: 3 }),
+                                ReceiptType::ReadSelf => Some(BotEv::ReadElsewhere(chat)),
+                                _ => None,
+                            }
+                        }
+                        Event::ChatPresence(p) => Some(BotEv::Typing {
+                            chat: p.source.chat.to_string(),
+                            sender: p.source.sender.to_string(),
+                            on: !matches!(p.state, ChatActivity::Idle),
+                        }),
                         Event::HistorySync(h) => h.get().map(history_from),
                         Event::ContactUpdate(c) => {
                             let a = &c.action;
@@ -599,6 +875,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         Cmd::Open(chat) => {
                             let chat = store.canonical(&chat);
+                            let waiting = store.chats.get(&chat).map(|c| c.unread as usize).unwrap_or(0) + unseen.remove(&chat).unwrap_or(0);
+                            send_read(&client, &store, &chat, waiting);
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 c.unread = 0;
                             }
@@ -608,13 +886,169 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             sink(Update::Unread(store.unread_total()));
                             dirty_since.get_or_insert_with(Instant::now);
                         }
-                        Cmd::Send { chat, text } => {
+                        Cmd::Seen(chat) => {
+                            let chat = store.canonical(&chat);
+                            if let Some(n) = unseen.remove(&chat) {
+                                send_read(&client, &store, &chat, n);
+                            }
+                        }
+                        Cmd::Media { chat, id } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &id).cloned() else { continue };
+                            let (c, sink, dir) = (client.clone(), sink.clone(), dir.clone());
+                            tokio::spawn(async move {
+                                match media_file(&c, &dir, &m).await {
+                                    Ok(path) => match std::fs::read(&path) {
+                                        Ok(data) if data.len() <= INLINE_MAX => {
+                                            let mime = if m.mime.is_empty() { format!("image/{}", ext_for(&m).replace("jpg", "jpeg")) } else { m.mime.split(';').next().unwrap_or("").to_string() };
+                                            js(&sink, "media", serde_json::json!({ "chat": chat, "id": m.id, "src": format!("data:{mime};base64,{}", b64(&data)) }));
+                                        }
+                                        _ => js(&sink, "media", serde_json::json!({ "chat": chat, "id": m.id, "error": "Too big to show here: click to open it." })),
+                                    },
+                                    Err(e) => js(&sink, "media", serde_json::json!({ "chat": chat, "id": m.id, "error": e })),
+                                }
+                            });
+                        }
+                        Cmd::File { chat, id, save } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &id).cloned() else { continue };
+                            let (c, sink, dir) = (client.clone(), sink.clone(), dir.clone());
+                            tokio::spawn(async move {
+                                match media_file(&c, &dir, &m).await {
+                                    Ok(path) if save => {
+                                        let folder = crate::config::Settings::load().download_folder();
+                                        let _ = std::fs::create_dir_all(&folder);
+                                        let name = if m.file.is_empty() { format!("WhatsApp {} {}.{}", m.kind, m.ts, ext_for(&m)) } else { m.file.clone() };
+                                        let target = unique_path(&folder, &safe_name(&name));
+                                        match std::fs::copy(&path, &target) {
+                                            Ok(_) => js(&sink, "toast", serde_json::json!(format!("Saved to {}", target.display()))),
+                                            Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't save it: {e}"))),
+                                        }
+                                    }
+                                    Ok(path) => crate::config::open_external(&path.display().to_string()),
+                                    Err(e) => js(&sink, "toast", serde_json::json!(e)),
+                                }
+                            });
+                        }
+                        Cmd::SendFile { chat, name, mime, data, caption } => {
+                            let chat = store.canonical(&chat);
+                            let Some(bytes) = unb64(&data) else { continue };
+                            js(&sink, "toast", serde_json::json!(format!("Sending {}…", name)));
+                            let (c, tx, dir) = (client.clone(), side.clone(), dir.clone());
+                            tokio::spawn(async move {
+                                match send_file(&c, &dir, &chat, &name, &mime, bytes, &caption).await {
+                                    Ok(msg) => { let _ = tx.send(BotEv::Sent { chat, msg }); }
+                                    Err(e) => { let _ = tx.send(BotEv::Toast(e)); }
+                                }
+                            });
+                        }
+                        Cmd::React { chat, id, emoji } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &id).cloned() else { continue };
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let mine = m.reactions.get("me").cloned().unwrap_or_default();
+                            // Choosing your current reaction again takes it back.
+                            let emoji = if mine == emoji { String::new() } else { emoji };
+                            let mut key = wa::MessageKey::default();
+                            key.remote_jid = Some(chat.clone());
+                            key.from_me = Some(m.from_me);
+                            key.id = Some(m.id.clone());
+                            if chat.ends_with("@g.us") && !m.from_me {
+                                key.participant = Some(m.sender.clone());
+                            }
+                            match client.send_reaction_raw(jid, key, &emoji).await {
+                                Ok(_) => {
+                                    if let Some(t) = store.find_mut(&chat, &id) {
+                                        if emoji.is_empty() { t.reactions.remove("me"); } else { t.reactions.insert("me".into(), emoji); }
+                                    }
+                                    update_msg(&sink, &store, &chat, &id);
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't react: {e}"))),
+                            }
+                        }
+                        Cmd::Edit { chat, id, text } => {
+                            let chat = store.canonical(&chat);
+                            let text = text.trim().to_string();
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            if text.is_empty() || !store.find(&chat, &id).map(|m| m.from_me && m.kind.is_empty()).unwrap_or(false) { continue; }
+                            match client.edit_message_raw(jid, id.clone(), wa::Message::text(text.clone()), EditOptions::default()).await {
+                                Ok(_) => {
+                                    if let Some(t) = store.find_mut(&chat, &id) { t.text = text; t.edited = true; }
+                                    update_msg(&sink, &store, &chat, &id);
+                                    js(&sink, "chats", store.list_json());
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't edit it: {e}"))),
+                            }
+                        }
+                        Cmd::Delete { chat, id } => {
+                            let chat = store.canonical(&chat);
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            if !store.find(&chat, &id).map(|m| m.from_me).unwrap_or(false) { continue; }
+                            match client.revoke_message_raw(jid, id.clone(), RevokeType::Sender).await {
+                                Ok(_) => {
+                                    mark_deleted(&mut store, &chat, &id);
+                                    update_msg(&sink, &store, &chat, &id);
+                                    js(&sink, "chats", store.list_json());
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't delete it: {e}"))),
+                            }
+                        }
+                        Cmd::Typing { chat, on } => {
+                            let chat = store.canonical(&chat);
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let c = client.clone();
+                            tokio::spawn(async move {
+                                let _ = if on { c.chatstate().send_composing(&jid).await } else { c.chatstate().send_paused(&jid).await };
+                            });
+                        }
+                        Cmd::Older(chat) => {
+                            let chat = store.canonical(&chat);
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let Some(first) = store.chats.get(&chat).and_then(|c| c.messages.first()).cloned() else {
+                                js(&sink, "toast", serde_json::json!("No messages to start from yet."));
+                                continue;
+                            };
+                            let (c, sink) = (client.clone(), sink.clone());
+                            tokio::spawn(async move {
+                                let asked = c.fetch_message_history(&jid, &first.id, first.from_me, first.ts * 1000, 50).await;
+                                let text = match asked {
+                                    Ok(_) => "Asked your phone for older messages: they appear in a moment (the phone must be online).".to_string(),
+                                    Err(e) => format!("Couldn't ask for older messages: {e}"),
+                                };
+                                js(&sink, "toast", serde_json::json!(text));
+                            });
+                        }
+                        Cmd::Export(chat) => {
+                            let chat = store.canonical(&chat);
+                            let text = export_text(&store, &chat);
+                            let folder = crate::config::Settings::load().download_folder();
+                            let _ = std::fs::create_dir_all(&folder);
+                            let target = unique_path(&folder, &safe_name(&format!("WhatsApp chat - {}.txt", store.display_name(&chat))));
+                            match write_private(&target, text.as_bytes()) {
+                                Ok(()) => js(&sink, "toast", serde_json::json!(format!("Chat saved to {}", target.display()))),
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't save the chat: {e}"))),
+                            }
+                        }
+                        Cmd::Send { chat, text, reply } => {
+                            let chat = store.canonical(&chat);
                             let text = text.trim().to_string();
                             if text.is_empty() { continue; }
                             let Ok(jid) = chat.parse::<Jid>() else { continue };
-                            match client.send_message(jid, wa::Message::text(text.clone())).await {
+                            let quoted = reply.and_then(|r| store.find(&chat, &r).cloned());
+                            let message = match &quoted {
+                                Some(q) => {
+                                    let who = if q.from_me { store.me.first().cloned().unwrap_or_default() } else if chat.ends_with("@g.us") { bare(&q.sender) } else { chat.clone() };
+                                    reply_message(&text, q, who)
+                                }
+                                None => wa::Message::text(text.clone()),
+                            };
+                            match client.send_message(jid, message).await {
                                 Ok(sent) => {
-                                    let msg = Msg { id: format!("{:?}", sent), from_me: true, sender: String::new(), text, ts: chrono_now(), mentions: Vec::new() };
+                                    let quote = quoted.map(|q| Quote { id: q.id.clone(), sender: if q.from_me { String::new() } else { q.sender.clone() }, text: label(&q) });
+                                    let msg = Msg { id: sent.message_id.to_string(), from_me: true, text, ts: chrono_now(), status: 1, quote, ..Default::default() };
                                     let group = chat.ends_with("@g.us");
                                     store.add(&chat, group, msg.clone(), false);
                                     js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
@@ -675,6 +1109,11 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             js(&sink, "toast", serde_json::json!(format!("Linking failed: {text}")));
                         }
                         BotEv::Connected => {
+                            let mine: Vec<String> = [client.pn(), client.lid()].into_iter().flatten().map(|j| bare(&j.to_string())).collect();
+                            if !mine.is_empty() && mine != store.me {
+                                store.me = mine;
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
                             status = serde_json::json!({ "state": "ready" });
                             phone = None;
                             js(&sink, "status", status.clone());
@@ -729,6 +1168,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 if let Some(e) = store.chats.get_mut(&id) { e.ts = e.ts.max(c.ts); }
                             }
                             store.merge_links();
+                            if let Some(o) = &open {
+                                js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o), "keep": true }));
+                            }
                             let (c, tx, lids) = (client.clone(), side.clone(), store.unlinked_lids());
                             if !lids.is_empty() {
                                 tokio::spawn(async move {
@@ -797,19 +1239,92 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             store.contacts_synced = true;
                             dirty_since.get_or_insert_with(Instant::now);
                         }
+                        BotEv::Reaction { chat, target, sender, emoji } => {
+                            let chat = store.canonical(&chat);
+                            let who = if sender == "me" || store.is_me(&sender) { "me".to_string() } else { store.canonical(&sender) };
+                            if let Some(t) = store.find_mut(&chat, &target) {
+                                if emoji.is_empty() { t.reactions.remove(&who); } else { t.reactions.insert(who, emoji); }
+                                update_msg(&sink, &store, &chat, &target);
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::Edited { chat, target, text } => {
+                            let chat = store.canonical(&chat);
+                            if let Some(t) = store.find_mut(&chat, &target) {
+                                t.text = text;
+                                t.edited = true;
+                                update_msg(&sink, &store, &chat, &target);
+                                js(&sink, "chats", store.list_json());
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::Deleted { chat, target } => {
+                            let chat = store.canonical(&chat);
+                            if mark_deleted(&mut store, &chat, &target) {
+                                update_msg(&sink, &store, &chat, &target);
+                                js(&sink, "chats", store.list_json());
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::Receipt { chat, ids, level } => {
+                            let chat = store.canonical(&chat);
+                            let mut changed = Vec::new();
+                            if let Some(c) = store.chats.get_mut(&chat) {
+                                for m in c.messages.iter_mut().rev().take(400) {
+                                    if m.from_me && m.status < level && ids.contains(&m.id) {
+                                        m.status = level;
+                                        changed.push(m.id.clone());
+                                    }
+                                }
+                            }
+                            if !changed.is_empty() {
+                                js(&sink, "ticks", serde_json::json!({ "chat": chat, "ids": changed, "level": level }));
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::ReadElsewhere(chat) => {
+                            let chat = store.canonical(&chat);
+                            unseen.remove(&chat);
+                            if let Some(c) = store.chats.get_mut(&chat).filter(|c| c.unread > 0) {
+                                c.unread = 0;
+                                js(&sink, "chats", store.list_json());
+                                sink(Update::Unread(store.unread_total()));
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::Typing { chat, sender, on } => {
+                            if !store.is_me(&sender) {
+                                let chat = store.canonical(&chat);
+                                let name = if chat.ends_with("@g.us") { store.display_name(&sender).trim_start_matches("~ ").to_string() } else { String::new() };
+                                js(&sink, "typing", serde_json::json!({ "chat": chat, "name": name, "on": on }));
+                            }
+                        }
+                        BotEv::Sent { chat, msg } => {
+                            let group = chat.ends_with("@g.us");
+                            store.add(&chat, group, msg.clone(), false);
+                            js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
+                            js(&sink, "chats", store.list_json());
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        BotEv::Toast(t) => js(&sink, "toast", serde_json::json!(t)),
                         BotEv::Message { chat, group, push, msg } => {
                             let chat = store.canonical(&chat);
                             if !msg.from_me && !push.is_empty() {
                                 store.names.insert(bare(&msg.sender), push.clone());
                             }
                             let viewing = open.as_deref() == Some(chat.as_str());
+                            if viewing && !msg.from_me {
+                                *unseen.entry(chat.clone()).or_default() += 1;
+                            }
                             if store.add(&chat, group, msg.clone(), !viewing) {
                                 js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
                                 js(&sink, "chats", store.list_json());
                                 sink(Update::Unread(store.unread_total()));
                                 if !msg.from_me {
                                     let title = store.display_name(&chat);
-                                    let body = if group && !push.is_empty() { format!("{push}: {}", msg.text) } else { msg.text.clone() };
+                                    let mut shown = msg.clone();
+                                    shown.text = store.render_text(&msg);
+                                    let body = if group && !push.is_empty() { format!("{push}: {}", label(&shown)) } else { label(&shown) };
                                     let nid = next_note;
                                     next_note += 1;
                                     js(&sink, "note", serde_json::json!([nid, chat]));
@@ -826,7 +1341,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         js(&sink, "chats", store.list_json());
                         if let Some(o) = &open {
                             let o = store.canonical(o);
-                            js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(&o), "messages": store.messages_json(&o) }));
+                            js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(&o), "messages": store.messages_json(&o), "keep": true }));
                             open = Some(o);
                         }
                     }
@@ -855,6 +1370,152 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         js(&sink, "status", status.clone());
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+/// Redraws one message in the page.
+fn update_msg(sink: &Sink, store: &Store, chat: &str, id: &str) {
+    if let Some(m) = store.find(chat, id) {
+        js(sink, "update", serde_json::json!({ "chat": chat, "message": store.msg_json(chat.ends_with("@g.us"), m) }));
+    }
+}
+
+fn mark_deleted(store: &mut Store, chat: &str, id: &str) -> bool {
+    let Some(t) = store.find_mut(chat, id) else { return false };
+    t.deleted = true;
+    t.text.clear();
+    t.kind.clear();
+    t.media.clear();
+    t.quote = None;
+    t.reactions.clear();
+    true
+}
+
+/// Tells the phone the newest `count` incoming messages of a chat have been read (blue ticks).
+fn send_read(client: &Arc<Client>, store: &Store, chat: &str, count: usize) {
+    let Some(c) = store.chats.get(chat) else { return };
+    if count == 0 {
+        return;
+    }
+    let mut by_sender: HashMap<String, Vec<String>> = HashMap::new();
+    for m in c.messages.iter().rev().filter(|m| !m.from_me && !m.id.is_empty()).take(count.min(100)) {
+        let who = if c.group { m.sender.clone() } else { String::new() };
+        by_sender.entry(who).or_default().push(m.id.clone());
+    }
+    let (client, chat) = (client.clone(), chat.to_string());
+    tokio::spawn(async move {
+        let Ok(jid) = chat.parse::<Jid>() else { return };
+        for (sender, ids) in by_sender {
+            let sender: Option<Jid> = if sender.is_empty() { None } else { sender.parse().ok() };
+            let ids: Vec<&str> = ids.iter().map(|s| s.as_str()).collect();
+            let _ = client.mark_as_read(&jid, sender.as_ref(), &ids).await;
+        }
+    });
+}
+
+/// A text message that replies to (quotes) `q`.
+fn reply_message(text: &str, q: &Msg, quoted_sender: String) -> wa::Message {
+    let mut ci = wa::ContextInfo::default();
+    ci.stanza_id = Some(q.id.clone());
+    ci.participant = Some(quoted_sender);
+    ci.quoted_message = MessageField::some(wa::Message::text(label(q)));
+    let mut et = wa::message::ExtendedTextMessage::default();
+    et.text = Some(text.to_string());
+    et.context_info = MessageField::some(ci);
+    let mut m = wa::Message::default();
+    m.extended_text_message = MessageField::some(et);
+    m
+}
+
+/// Uploads a picture (sent as a photo) or any other file (sent as a document) and sends it.
+async fn send_file(client: &Client, dir: &Path, chat: &str, name: &str, mime: &str, data: Vec<u8>, caption: &str) -> Result<Msg, String> {
+    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::download::MediaType;
+    if data.len() > 100 << 20 {
+        return Err("Files up to 100 MB can be sent from here.".into());
+    }
+    let jid: Jid = chat.parse().map_err(|_| "Unknown chat".to_string())?;
+    let photo = matches!(mime, "image/jpeg" | "image/png" | "image/webp");
+    let kind = if photo { MediaType::Image } else { MediaType::Document };
+    let up = client.upload(data.clone(), kind, whatsapp_rust::UploadOptions::default()).await.map_err(|e| format!("Couldn't upload {name}: {e}"))?;
+    let caption = Some(caption.trim().to_string()).filter(|c| !c.is_empty());
+    let mut message = wa::Message::default();
+    let mut out = Msg { from_me: true, ts: chrono_now(), status: 1, mime: mime.to_string(), text: caption.clone().unwrap_or_default(), ..Default::default() };
+    if photo {
+        let mut im = wa::message::ImageMessage::default();
+        im.url = Some(up.url.clone());
+        im.direct_path = Some(up.direct_path.clone());
+        im.media_key = Some(up.media_key.to_vec());
+        im.file_enc_sha256 = Some(up.file_enc_sha256.to_vec());
+        im.file_sha256 = Some(up.file_sha256.to_vec());
+        im.file_length = Some(up.file_length);
+        im.media_key_timestamp = Some(up.media_key_timestamp);
+        im.mimetype = Some(mime.to_string());
+        im.caption = caption;
+        if let Ok(img) = image::load_from_memory(&data) {
+            im.width = Some(img.width());
+            im.height = Some(img.height());
+        }
+        out.kind = "image".into();
+        out.media = b64(&im.encode_to_vec());
+        message.image_message = MessageField::some(im);
+    } else {
+        let mut d = wa::message::DocumentMessage::default();
+        d.url = Some(up.url.clone());
+        d.direct_path = Some(up.direct_path.clone());
+        d.media_key = Some(up.media_key.to_vec());
+        d.file_enc_sha256 = Some(up.file_enc_sha256.to_vec());
+        d.file_sha256 = Some(up.file_sha256.to_vec());
+        d.file_length = Some(up.file_length);
+        d.media_key_timestamp = Some(up.media_key_timestamp);
+        d.mimetype = Some(if mime.is_empty() { "application/octet-stream".into() } else { mime.to_string() });
+        d.file_name = Some(name.to_string());
+        d.title = Some(name.to_string());
+        d.caption = caption;
+        out.kind = "document".into();
+        out.file = name.to_string();
+        out.media = b64(&d.encode_to_vec());
+        message.document_message = MessageField::some(d);
+    }
+    let sent = client.send_message(jid, message).await.map_err(|e| format!("Couldn't send {name}: {e}"))?;
+    out.id = sent.message_id.to_string();
+    // Keep our own copy so it shows without downloading it again.
+    let path = dir.join("media").join(format!("{}.{}", safe_name(&out.id), ext_for(&out)));
+    let _ = std::fs::create_dir_all(dir.join("media"));
+    let _ = write_private(&path, &data);
+    Ok(out)
+}
+
+/// A free file name in `folder` ("name (2).txt" when "name.txt" exists).
+fn unique_path(folder: &Path, name: &str) -> PathBuf {
+    let base = Path::new(name);
+    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_string();
+    let ext = base.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    let mut target = folder.join(name);
+    let mut n = 2;
+    while target.exists() {
+        target = folder.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    target
+}
+
+/// The chat as plain text, one message per line, like WhatsApp's own export.
+fn export_text(store: &Store, chat: &str) -> String {
+    use chrono::TimeZone;
+    let Some(c) = store.chats.get(chat) else { return String::new() };
+    let mut out = format!("{}\n\n", store.display_name(chat));
+    for m in &c.messages {
+        let when = chrono::Local.timestamp_opt(m.ts, 0).single().map(|t| t.format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+        let who = if m.from_me { "You".to_string() } else if c.group { store.display_name(&m.sender) } else { store.display_name(chat) };
+        let mut shown = m.clone();
+        shown.text = store.render_text(m);
+        let mut line = label(&shown);
+        if m.edited {
+            line.push_str(" (edited)");
+        }
+        out.push_str(&format!("[{when}] {who}: {line}\n"));
+    }
+    out
 }
 
 /// Asks the library which phone number belongs to each hidden id (it learns them as it goes).
@@ -893,7 +1554,7 @@ mod tests {
     use super::*;
 
     fn msg(id: &str, ts: i64) -> Msg {
-        Msg { id: id.into(), from_me: false, sender: String::new(), text: "hi".into(), ts, mentions: Vec::new() }
+        Msg { id: id.into(), text: "hi".into(), ts, ..Default::default() }
     }
 
     #[test]
@@ -925,5 +1586,65 @@ mod tests {
         assert_eq!(s.render_text(&m), "hey @Maya Weber and @4930123, mail me@x.de");
         m.mentions = vec!["4930123@s.whatsapp.net".into()];
         assert_eq!(s.render_text(&m), "hey @Maya Weber and @+4930123, mail me@x.de");
+    }
+
+    #[test]
+    fn pictures_replies_and_labels() {
+        use whatsapp_rust::buffa::Message as _;
+        let mut im = wa::message::ImageMessage::default();
+        im.caption = Some("Sunset".into());
+        im.mimetype = Some("image/jpeg".into());
+        im.direct_path = Some("/v/t62/abc".into());
+        let mut ci = wa::ContextInfo::default();
+        ci.stanza_id = Some("Q1".into());
+        ci.participant = Some("4915550001@s.whatsapp.net".into());
+        ci.quoted_message = MessageField::some(wa::Message::text("where are you?"));
+        im.context_info = MessageField::some(ci);
+        let mut m = wa::Message::default();
+        m.image_message = MessageField::some(im);
+        let c = content(&m).expect("a picture is shown");
+        assert_eq!((c.kind.as_str(), c.text.as_str(), ext_for(&c).as_str()), ("image", "Sunset", "jpg"));
+        assert_eq!(label(&c), "📷 Sunset");
+        let q = c.quote.clone().expect("it quotes a message");
+        assert_eq!((q.id.as_str(), q.text.as_str()), ("Q1", "where are you?"));
+        // The download reference survives the trip through chats.json.
+        let back = wa::message::ImageMessage::decode_from_slice(&unb64(&c.media).unwrap()).unwrap();
+        assert_eq!(back.direct_path.as_deref(), Some("/v/t62/abc"));
+        // A reply quotes the message it answers.
+        let mut c = c;
+        c.id = "P1".into();
+        let r = reply_message("on my way", &c, "4915550001@s.whatsapp.net".into());
+        let et = r.extended_text_message.as_option().unwrap();
+        assert_eq!(et.text.as_deref(), Some("on my way"));
+        assert_eq!(et.context_info.as_option().and_then(|c| c.stanza_id.clone()).as_deref(), Some("P1"));
+    }
+
+    #[test]
+    fn export_and_deletions() {
+        let mut s = Store::default();
+        let mut a = msg("x", 1_700_000_000);
+        a.text = "hello".into();
+        s.add("4930123@s.whatsapp.net", false, a, false);
+        let mut b = msg("y", 1_700_000_100);
+        b.from_me = true;
+        b.text = "bye".into();
+        s.add("4930123@s.whatsapp.net", false, b, false);
+        assert!(mark_deleted(&mut s, "4930123@s.whatsapp.net", "y"));
+        let text = export_text(&s, "4930123@s.whatsapp.net");
+        assert!(text.contains("+4930123: hello"), "{text}");
+        assert!(text.contains("You: 🚫 This message was deleted"), "{text}");
+        assert_eq!(safe_name("a/b:c?.txt"), "a_b_c_.txt");
+    }
+
+    /// `ZD_STORE=/path/chats.json cargo test -- --ignored loads_saved_chats`: an existing store still loads.
+    #[test]
+    #[ignore]
+    fn loads_saved_chats() {
+        let path = std::env::var("ZD_STORE").expect("ZD_STORE");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let s: Store = serde_json::from_str(&text).expect("the saved chats load");
+        assert!(!s.chats.is_empty());
+        let list = s.list_json();
+        assert!(list.as_array().map(|a| !a.is_empty()).unwrap_or(false));
     }
 }

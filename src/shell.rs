@@ -1248,7 +1248,17 @@ impl Shell {
         let cmd = match (v["t"].as_str(), v["a"].as_str()) {
             (Some("ready"), _) => native::Cmd::Ready,
             (_, Some("open")) => native::Cmd::Open(s("chat")),
-            (_, Some("send")) => native::Cmd::Send { chat: s("chat"), text: s("text") },
+            (_, Some("send")) => native::Cmd::Send { chat: s("chat"), text: s("text"), reply: v["reply"].as_str().map(String::from) },
+            (_, Some("seen")) => native::Cmd::Seen(s("chat")),
+            (_, Some("media")) => native::Cmd::Media { chat: s("chat"), id: s("id") },
+            (_, Some("file")) => native::Cmd::File { chat: s("chat"), id: s("id"), save: v["save"].as_bool().unwrap_or(false) },
+            (_, Some("sendfile")) => native::Cmd::SendFile { chat: s("chat"), name: s("name"), mime: s("mime"), data: s("data"), caption: s("caption") },
+            (_, Some("react")) => native::Cmd::React { chat: s("chat"), id: s("id"), emoji: s("emoji") },
+            (_, Some("edit")) => native::Cmd::Edit { chat: s("chat"), id: s("id"), text: s("text") },
+            (_, Some("delete")) => native::Cmd::Delete { chat: s("chat"), id: s("id") },
+            (_, Some("typing")) => native::Cmd::Typing { chat: s("chat"), on: v["on"].as_bool().unwrap_or(false) },
+            (_, Some("older")) => native::Cmd::Older(s("chat")),
+            (_, Some("export")) => native::Cmd::Export(s("chat")),
             (_, Some("phone")) => native::Cmd::PairPhone(s("phone")),
             (_, Some("qr")) => native::Cmd::UseQr,
             _ => return,
@@ -1271,12 +1281,15 @@ impl Shell {
             {"id":"3@s.whatsapp.net","name":"Jonas","ts":now-90000,"unread":0,"last":"Thanks!","last_me":false},
         ]);
         let msgs = serde_json::json!({"chat":"1@s.whatsapp.net","name":"Maya","messages":[
-            {"id":"a","me":false,"text":"Hey! Are we still on for dinner?","ts":now-600,"sender":""},
-            {"id":"b","me":true,"text":"Yes, the place by the river","ts":now-500,"sender":""},
-            {"id":"c","me":false,"text":"See you at seven?","ts":now-120,"sender":""},
+            {"id":"a","me":false,"text":"Hey! Are we still on for *dinner* tonight?","ts":now-600,"sender":"","reactions":[{"e":"👍","n":1,"mine":true}]},
+            {"id":"b","me":true,"text":"Yes, the place by the river: https://example.org/menu","ts":now-500,"sender":"","status":3,
+             "quote":{"id":"a","name":"Maya","text":"Hey! Are we still on for dinner tonight?"}},
+            {"id":"d","me":false,"text":"","kind":"document","file":"Menu.pdf","ts":now-300,"sender":""},
+            {"id":"c","me":false,"text":"See you at seven?","ts":now-120,"sender":"","edited":true},
+            {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
         let _ = v.webview.evaluate_script(&format!(
-            "zdNative.status({{state:'ready'}});zdNative.chats({chats});document.querySelector('.chat').click();zdNative.messages({msgs})"
+            "zdNative.status({{state:'ready'}});zdNative.chats({chats});document.querySelector('.chat').click();zdNative.messages({msgs});zdNative.typing({{chat:'1@s.whatsapp.net',on:true,name:''}})"
         ));
     }
 

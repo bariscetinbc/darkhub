@@ -97,6 +97,66 @@ input, textarea { font: inherit; color: var(--text); }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 30px); opacity: 0; background: var(--surface-active);
   padding: 10px 18px; border-radius: 10px; transition: all .3s; z-index: 9; pointer-events: none; }
 #toast.show { transform: translate(-50%, 0); opacity: 1; }
+#convo { position: relative; }
+#convo header .grow { flex: 1; min-width: 0; }
+#typing { font-size: 12.5px; color: var(--accent); min-height: 0; }
+.body a { color: var(--accent); }
+.body code { font-family: ui-monospace, "DejaVu Sans Mono", monospace; background: rgba(0,0,0,.25); border-radius: 4px; padding: 0 4px; font-size: 13.5px; }
+.msg .quote { border-left: 4px solid var(--accent); background: rgba(0,0,0,.18); border-radius: 6px; padding: 5px 8px; margin: 0 0 5px;
+  font-size: 13px; cursor: pointer; white-space: normal; max-height: 72px; overflow: hidden; color: var(--secondary); }
+.msg .quote b { display: block; color: var(--accent); font-size: 12.5px; }
+.msg .pic { margin: -3px -6px 5px; border-radius: 8px; overflow: hidden; min-width: 240px; min-height: 160px; background: rgba(0,0,0,.25);
+  cursor: zoom-in; display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 13px; }
+.msg .pic img { max-width: 100%; max-height: 420px; display: block; }
+.msg.sticker { background: transparent !important; padding: 0; }
+.msg.sticker .pic { background: transparent; min-width: 160px; min-height: 160px; margin: 0; }
+.msg.sticker .pic img { width: 160px; height: 160px; object-fit: contain; }
+.msg.sticker .t { background: rgba(0,0,0,.45); border-radius: 8px; padding: 0 6px; color: #fff; }
+.filecard { display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,.2); border-radius: 8px; padding: 10px; margin: 0 0 5px; min-width: 250px; white-space: normal; }
+.filecard .ic { font-size: 26px; }
+.filecard .fn { flex: 1; font-weight: 600; overflow-wrap: anywhere; font-size: 14px; }
+.filecard button { color: var(--accent); font-weight: 600; padding: 4px 8px; border-radius: 8px; font-size: 13px; }
+.filecard button:hover { background: var(--surface-hover); }
+.msg .t .ed { margin-right: 4px; font-style: italic; }
+.tick { margin-left: 3px; letter-spacing: -4px; padding-right: 4px; }
+.tick.read { color: #53bdeb; }
+.msg.deleted .body { color: var(--dim); font-style: italic; }
+.reacts { display: flex; gap: 4px; margin: 5px 0 -2px; flex-wrap: wrap; white-space: normal; }
+.reacts span { background: var(--surface-active); border-radius: 12px; padding: 1px 7px; font-size: 13px; cursor: pointer; transition: transform .15s; }
+.reacts span:hover { transform: scale(1.08); }
+.reacts span.mine { outline: 1px solid var(--accent); }
+.acts { position: absolute; top: -15px; display: none; gap: 1px; background: var(--panel); border: 1px solid var(--outline); border-radius: 16px;
+  padding: 2px 4px; z-index: 3; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.msg:not(.me) .acts { right: -10px; }
+.msg.me .acts { left: -10px; }
+.msg:hover .acts { display: flex; }
+.acts button { padding: 2px 6px; border-radius: 12px; font-size: 14px; color: var(--secondary); }
+.acts button:hover { background: var(--surface-hover); color: var(--text); }
+#pop { position: fixed; background: var(--panel); border: 1px solid var(--outline); border-radius: 12px; padding: 6px; z-index: 20;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); display: none; max-width: 340px; }
+#pop.show { display: block; animation: rise .15s ease-out; }
+#pop .quick { display: flex; gap: 2px; padding-bottom: 4px; border-bottom: 1px solid var(--outline); margin-bottom: 4px; }
+#pop .emo { display: grid; grid-template-columns: repeat(8, 38px); gap: 2px; max-height: 230px; overflow-y: auto; scrollbar-width: thin; }
+#pop .emo button, #pop .quick button { font-size: 22px; height: 38px; width: 38px; border-radius: 8px; transition: transform .1s; }
+#pop .emo button:hover, #pop .quick button:hover { background: var(--surface-hover); transform: scale(1.12); }
+#pop .menu button { display: block; width: 100%; text-align: left; padding: 9px 14px; border-radius: 8px; font-size: 14px; }
+#pop .menu button:hover { background: var(--surface-hover); }
+#pop .menu button.danger { color: var(--danger); }
+#bar { display: none; align-items: center; gap: 10px; padding: 8px 16px 0; background: var(--panel); }
+#bar.show { display: flex; animation: rise .2s ease-out; }
+#bar .q { flex: 1; border-left: 4px solid var(--accent); background: var(--surface); border-radius: 8px; padding: 6px 10px; font-size: 13px;
+  color: var(--secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#bar .q b { color: var(--accent); display: block; }
+.iconbtn { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--secondary);
+  flex: 0 0 auto; font-size: 20px; transition: background-color .15s; }
+.iconbtn:hover { background: var(--surface-hover); color: var(--text); }
+#older { align-self: center; color: var(--accent); font-size: 13px; padding: 6px 14px; border-radius: 14px; margin-bottom: 8px; }
+#older:hover { background: var(--surface); }
+#drop { position: absolute; inset: 0; background: rgba(0,168,132,.14); border: 3px dashed var(--accent); display: none; align-items: center;
+  justify-content: center; font-size: 20px; font-weight: 600; z-index: 8; pointer-events: none; }
+#convo.dragging #drop { display: flex; }
+.hl { animation: hl 1.4s ease; }
+@keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
 
 <div id="link">
@@ -142,9 +202,15 @@ input, textarea { font: inherit; color: var(--text); }
       <p>Pick a chat on the left. Messages you send here go straight from this computer.</p>
     </div>
     <div id="convo" class="hidden">
-      <header><div class="av" id="cav"></div><div id="title"></div></header>
+      <header><div class="av" id="cav"></div><div class="grow"><div id="title"></div><div id="typing"></div></div>
+        <button class="iconbtn" id="moreBtn" title="More"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg></button></header>
       <div id="msgs"></div>
+      <div id="drop">Drop files to send them</div>
+      <div id="bar"><div class="q" id="barQ"></div><button class="iconbtn" id="barX" title="Cancel">✕</button></div>
       <div id="composer">
+        <button class="iconbtn" id="emojiBtn" title="Emoji">😊</button>
+        <button class="iconbtn" id="attach" title="Send pictures or files"><svg width="22" height="22" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M20 11.5 12.4 19a5 5 0 0 1-7-7l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.4-7.3"/></svg></button>
+        <input type="file" id="fileIn" multiple hidden>
         <textarea id="text" rows="1" placeholder="Type a message"></textarea>
         <button id="send" title="Send"><svg width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10.2 15 12 3.4 13.8z"/></svg></button>
       </div>
@@ -152,6 +218,7 @@ input, textarea { font: inherit; color: var(--text); }
   </main>
 </div>
 <div id="toast"></div>
+<div id="pop"></div>
 
 <script>
 (() => {
@@ -216,11 +283,13 @@ function renderList() {
 $("search").oninput = renderList;
 $("list").onclick = (e) => { const el = e.target.closest(".chat"); if (el) openChat(el.dataset.id); };
 
+let msgs = {}, cache = {}, asked = new Set(), replyTo = null, editing = null, typingOff = null, lastTyping = 0;
 function openChat(id) {
-  open = id;
+  if (open && open !== id) stopTyping();
+  open = id; msgs = {}; cache = {}; asked = new Set(); cancelBar();
   const c = chats.find((x) => x.id === id);
   $("welcome").classList.add("hidden"); $("convo").classList.remove("hidden");
-  $("title").textContent = c ? c.name : id;
+  $("title").textContent = c ? c.name : id; $("typing").textContent = "";
   $("cav").textContent = initial(c ? c.name : id); $("cav").style.background = colorFor(id);
   $("msgs").innerHTML = "";
   renderList();
@@ -228,31 +297,191 @@ function openChat(id) {
   $("text").focus();
 }
 
+// *bold* _italic_ ~strike~ `code` ```code``` and links, like WhatsApp.
+function fmt(t) {
+  let h = esc(t);
+  h = h.replace(/```([\s\S]+?)```/g, (m, c) => `<code>${c}</code>`);
+  h = h.replace(/(^|[\s(>])`([^`\n]+)`/g, "$1<code>$2</code>");
+  h = h.replace(/(^|[\s(>])\*([^*\n]*[^*\s])\*(?=$|[\s).,!?:;<])/g, "$1<b>$2</b>");
+  h = h.replace(/(^|[\s(>])_([^_\n]*[^_\s])_(?=$|[\s).,!?:;<])/g, "$1<i>$2</i>");
+  h = h.replace(/(^|[\s(>])~([^~\n]*[^~\s])~(?=$|[\s).,!?:;<])/g, "$1<s>$2</s>");
+  h = h.replace(/(^|[\s(>])((?:https?:\/\/|www\.)[^\s<]*[^\s<.,;:!?)"'])/g, (m, pre, u) =>
+    `${pre}<a href="${u.startsWith("www.") ? "https://" + u : u}" target="_blank" rel="noopener">${u}</a>`);
+  return h;
+}
+function tick(st) {
+  if (!st) return "";
+  return st >= 3 ? '<span class="tick read">✓✓</span>' : st === 2 ? '<span class="tick">✓✓</span>' : '<span class="tick">✓</span>';
+}
+const FILE_ICON = { video: "🎥", audio: "🎤", document: "📄" };
+const FILE_NAME = { video: "Video", audio: "Voice message", document: "Document" };
+function inner(m, showWho) {
+  let h = "";
+  if (showWho && m.sender && !m.me) h += `<div class="who" style="color:${colorFor(m.sender)}">${esc(m.sender)}</div>`;
+  if (m.quote) h += `<div class="quote" data-q="${esc(m.quote.id)}"><b>${esc(m.quote.name)}</b>${esc(m.quote.text)}</div>`;
+  if (m.kind === "image" || m.kind === "sticker") {
+    h += `<div class="pic" title="Open">${cache[m.id] ? `<img src="${cache[m.id]}">` : (m.kind === "sticker" ? "" : "Photo")}</div>`;
+  } else if (FILE_ICON[m.kind]) {
+    h += `<div class="filecard"><span class="ic">${FILE_ICON[m.kind]}</span><span class="fn">${esc(m.file || FILE_NAME[m.kind])}</span>`
+      + `<button data-f="open">${m.kind === "document" ? "Open" : "Play"}</button><button data-f="save">Save</button></div>`;
+  }
+  const time = `<span class="t">${m.edited ? '<span class="ed">edited</span>' : ""}${hhmm(m.ts)}${m.me ? tick(m.status) : ""}</span>`;
+  const text = m.deleted ? (m.me ? "🚫 You deleted this message" : "🚫 This message was deleted") : m.text;
+  h += `<div class="body">${time}${m.deleted ? esc(text) : fmt(text)}</div>`;
+  if (m.reactions && m.reactions.length)
+    h += `<div class="reacts">${m.reactions.map((r) => `<span class="${r.mine ? "mine" : ""}" data-e="${esc(r.e)}">${esc(r.e)}${r.n > 1 ? " " + r.n : ""}</span>`).join("")}</div>`;
+  if (!m.deleted)
+    h += `<div class="acts"><button data-act="reply" title="Reply">↩</button><button data-act="react" title="React">☺</button><button data-act="more" title="More">⋯</button></div>`;
+  return h;
+}
+
 let lastDay = "", lastWho = null;
 function bubble(m) {
+  msgs[m.id] = m;
   const d = dayLabel(m.ts), frag = document.createDocumentFragment();
   if (d !== lastDay) { const s = document.createElement("div"); s.className = "day"; s.textContent = d; frag.appendChild(s); lastDay = d; lastWho = null; }
   const who = m.me ? "me" : (m.sender || "them");
   const b = document.createElement("div");
-  b.className = "msg" + (m.me ? " me" : "") + (who !== lastWho ? " first" : "");
-  b.innerHTML = (m.sender && !m.me && who !== lastWho ? `<div class="who" style="color:${colorFor(m.sender)}">${esc(m.sender)}</div>` : "")
-    + `<span class="t">${hhmm(m.ts)}</span>${esc(m.text)}`;
+  b.dataset.id = m.id;
+  b.dataset.who = who !== lastWho ? "1" : "";
+  b.className = "msg" + (m.me ? " me" : "") + (who !== lastWho ? " first" : "") + (m.kind === "sticker" ? " sticker" : "") + (m.deleted ? " deleted" : "");
+  b.innerHTML = inner(m, who !== lastWho);
   lastWho = who;
   frag.appendChild(b);
+  watch(b);
   return frag;
 }
-function nearBottom() { const el = $("msgs"); return el.scrollHeight - el.scrollTop - el.clientHeight < 120; }
+function bubbleEl(id) { return [...$("msgs").querySelectorAll(".msg")].find((b) => b.dataset.id === id); }
+function nearBottom() { const el = $("msgs"); return el.scrollHeight - el.scrollTop - el.clientHeight < 160; }
+
+// Pictures load when they scroll into view.
+const seenPics = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    const b = e.target.closest(".msg"), id = b && b.dataset.id;
+    seenPics.unobserve(e.target);
+    if (id && !cache[id] && !asked.has(id)) { asked.add(id); post({ t: "native", a: "media", chat: open, id }); }
+  }
+}, { root: null, rootMargin: "300px" });
+function watch(b) { const p = b.querySelector(".pic"); if (p && !p.querySelector("img")) seenPics.observe(p); }
+
+function cancelBar() { replyTo = null; editing = null; $("bar").classList.remove("show"); }
+function showBar(title, text) { $("barQ").innerHTML = `<b>${esc(title)}</b>${esc(text)}`; $("bar").classList.add("show"); $("text").focus(); }
+$("barX").onclick = () => { if (editing) { $("text").value = ""; grow(); } cancelBar(); };
+function preview(m) { return m.deleted ? "" : (m.text || (m.kind === "image" ? "📷 Photo" : m.kind === "sticker" ? "Sticker" : (FILE_ICON[m.kind] || "") + " " + (m.file || FILE_NAME[m.kind] || ""))); }
 
 function send() {
   const t = $("text").value;
   if (!t.trim() || !open) return;
-  post({ t: "native", a: "send", chat: open, text: t });
-  $("text").value = ""; grow();
+  if (editing) post({ t: "native", a: "edit", chat: open, id: editing, text: t });
+  else post({ t: "native", a: "send", chat: open, text: t, reply: replyTo });
+  $("text").value = ""; grow(); cancelBar(); stopTyping();
 }
 $("send").onclick = send;
-$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === "Escape" && (replyTo || editing)) { e.stopPropagation(); if (editing) { $("text").value = ""; grow(); } cancelBar(); }
+});
 function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
-$("text").addEventListener("input", grow);
+$("text").addEventListener("input", () => {
+  grow();
+  if (!open) return;
+  const now = Date.now();
+  if (now - lastTyping > 4000) { lastTyping = now; post({ t: "native", a: "typing", chat: open, on: true }); }
+  clearTimeout(typingOff); typingOff = setTimeout(stopTyping, 5000);
+});
+function stopTyping() { if (lastTyping && open) post({ t: "native", a: "typing", chat: open, on: false }); lastTyping = 0; clearTimeout(typingOff); }
+
+// Pictures and files: the button, drag and drop, and pasting.
+function sendFiles(files) {
+  if (!open) return;
+  for (const f of files) {
+    if (f.size > 100 * 1024 * 1024) { toast(`${f.name} is too big (up to 100 MB).`); continue; }
+    const r = new FileReader(), chat = open;
+    r.onload = () => post({ t: "native", a: "sendfile", chat, name: f.name || "file", mime: f.type || "", data: String(r.result).split(",")[1] || "", caption: "" });
+    r.readAsDataURL(f);
+  }
+}
+$("attach").onclick = () => $("fileIn").click();
+$("fileIn").onchange = () => { sendFiles($("fileIn").files); $("fileIn").value = ""; };
+$("convo").addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("convo").classList.add("dragging"); } });
+$("convo").addEventListener("dragleave", (e) => { if (e.target === $("convo") || !$("convo").contains(e.relatedTarget)) $("convo").classList.remove("dragging"); });
+$("convo").addEventListener("drop", (e) => { e.preventDefault(); $("convo").classList.remove("dragging"); if (e.dataTransfer.files.length) sendFiles(e.dataTransfer.files); });
+$("text").addEventListener("paste", (e) => { const f = e.clipboardData && e.clipboardData.files; if (f && f.length) { e.preventDefault(); sendFiles(f); } });
+
+// Pop-ups: emoji picker, reactions and menus.
+const EMOJI = "😀😃😄😁😆😅😂🤣😊😇🙂🙃😉😌😍🥰😘😗😙😚😋😛😝😜🤪🤨🧐🤓😎🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤯😳🥵🥶😱😨😰😥😓🤗🤔🤭🤫🤥😶😐😑😬🙄😯😦😧😮😲🥱😴🤤😪😵🤐🥴🤢🤮🤧😷🤒🤕🤑🤠😈👿👹👺🤡💩👻💀👽🤖🎃😺😸😹😻😼😽🙀😿😾👋🤚🖐✋🖖👌🤌🤏✌🤞🤟🤘🤙👈👉👆👇☝👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏✍💪🦾❤🧡💛💚💙💜🖤🤍🤎💔❣💕💞💓💗💖💘💝💯💢💥💫💦💨🕳💬🗨💭💤🔥⭐🌟✨⚡🎉🎊🎁🎂🍰☕🍺🍻🥂🍷🍕🍔🍟🌮🍣🍎🍓🍉⚽🏀🎮🎵🎶📷📞💻📱💡📌✅❌❓❗⚠🚀🚗✈🏠🌍🌈☀🌙⛅❄🌹🌻🍀🐶🐱🐭🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🙈🙉🙊🐔🐧🐦🦋🐢";
+const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const pop = $("pop");
+function closePop() { pop.classList.remove("show"); pop.innerHTML = ""; }
+function showPop(anchor, html, below) {
+  pop.innerHTML = html; pop.classList.add("show");
+  const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
+  let y = below ? r.bottom + 6 : r.top - h - 6;
+  if (y < 8) y = r.bottom + 6;
+  if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
+  pop.style.left = x + "px"; pop.style.top = y + "px";
+}
+const emojiGrid = () => `<div class="emo">${[...EMOJI].filter((c) => c.trim()).map((c) => `<button data-emo="${c}">${c}</button>`).join("")}</div>`;
+let popFor = null;
+$("emojiBtn").onclick = (e) => { e.stopPropagation(); popFor = { insert: true }; showPop($("emojiBtn"), emojiGrid()); };
+pop.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const b = e.target.closest("button"); if (!b || !popFor) return;
+  if (b.dataset.emo) {
+    if (popFor.insert) {
+      const t = $("text"), at = t.selectionStart ?? t.value.length;
+      t.value = t.value.slice(0, at) + b.dataset.emo + t.value.slice(t.selectionEnd ?? at); t.focus();
+      t.selectionStart = t.selectionEnd = at + b.dataset.emo.length; grow();
+      return;
+    }
+    post({ t: "native", a: "react", chat: open, id: popFor.id, emoji: b.dataset.emo }); closePop(); return;
+  }
+  if (b.dataset.more === "grid") { pop.innerHTML = emojiGrid(); return; }
+  const m = msgs[popFor.id], act = b.dataset.menu; closePop();
+  if (!act) return;
+  if (act === "copy" && m) navigator.clipboard.writeText(m.text || "").then(() => toast("Copied"), () => {});
+  if (act === "edit" && m) { editing = m.id; replyTo = null; $("text").value = m.text; grow(); showBar("Edit message", m.text); }
+  if (act === "delete" && m) post({ t: "native", a: "delete", chat: open, id: m.id });
+  if (act === "save" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: true });
+  if (act === "older") post({ t: "native", a: "older", chat: open });
+  if (act === "export") post({ t: "native", a: "export", chat: open });
+});
+document.addEventListener("click", (e) => { if (!pop.contains(e.target)) closePop(); });
+$("moreBtn").onclick = (e) => {
+  e.stopPropagation(); popFor = {};
+  showPop($("moreBtn"), `<div class="menu"><button data-menu="older">Load older messages</button><button data-menu="export">Save chat as text file</button></div>`, true);
+};
+
+$("msgs").addEventListener("click", (e) => {
+  const b = e.target.closest(".msg"); if (!b) { if (e.target.id === "older") post({ t: "native", a: "older", chat: open }); return; }
+  const id = b.dataset.id, m = msgs[id];
+  const q = e.target.closest(".quote");
+  if (q) { const t = bubbleEl(q.dataset.q); if (t) { t.scrollIntoView({ behavior: "smooth", block: "center" }); t.classList.remove("hl"); void t.offsetWidth; t.classList.add("hl"); } else toast("That message isn't on this computer."); return; }
+  if (e.target.closest(".pic")) { post({ t: "native", a: "file", chat: open, id, save: false }); return; }
+  const f = e.target.closest("[data-f]");
+  if (f) { post({ t: "native", a: "file", chat: open, id, save: f.dataset.f === "save" }); if (f.dataset.f === "open") toast("Opening…"); return; }
+  const r = e.target.closest(".reacts span");
+  if (r) { post({ t: "native", a: "react", chat: open, id, emoji: r.dataset.e }); return; }
+  const a = e.target.closest("[data-act]"); if (!a || !m) return;
+  e.stopPropagation();
+  if (a.dataset.act === "reply") { replyTo = id; editing = null; showBar(m.me ? "You" : (m.sender || $("title").textContent), preview(m)); }
+  if (a.dataset.act === "react") {
+    popFor = { id };
+    showPop(a, `<div class="quick">${QUICK.map((c) => `<button data-emo="${c}">${c}</button>`).join("")}<button data-more="grid" title="More">＋</button></div>`);
+  }
+  if (a.dataset.act === "more") {
+    popFor = { id };
+    let h = '<div class="menu">';
+    if (m.text) h += '<button data-menu="copy">Copy text</button>';
+    if (m.kind) h += '<button data-menu="save">Save to Downloads</button>';
+    if (m.me && !m.kind && m.text) h += '<button data-menu="edit">Edit</button>';
+    if (m.me) h += '<button data-menu="delete" class="danger">Delete for everyone</button>';
+    showPop(a, h + "</div>");
+  }
+});
+window.addEventListener("focus", () => { if (open) post({ t: "native", a: "seen", chat: open }); });
 
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3500); }
 
@@ -276,14 +505,17 @@ window.zdNative = {
   chats(list) { chats = list || []; renderList(); if (open) { const c = chats.find((x) => x.id === open); if (c) $("title").textContent = c.name; } },
   messages(d) {
     if (d.chat !== open) return;
-    lastDay = ""; lastWho = null;
-    const el = $("msgs"); el.innerHTML = "";
+    lastDay = ""; lastWho = null; msgs = {};
+    const el = $("msgs"), fromBottom = el.scrollHeight - el.scrollTop;
+    el.innerHTML = "";
     const frag = document.createDocumentFragment();
+    const more = document.createElement("button"); more.id = "older"; more.textContent = "Load older messages from your phone";
+    frag.appendChild(more);
     for (const m of d.messages) frag.appendChild(bubble(m));
     el.appendChild(frag);
-    if (!d.messages.length) el.innerHTML = '<div class="empty">No messages on this computer yet. New ones appear here.</div>';
+    if (!d.messages.length) el.insertAdjacentHTML("beforeend", '<div class="empty">No messages on this computer yet. New ones appear here.</div>');
     el.querySelectorAll(".msg").forEach((m) => (m.style.animation = "none"));
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = d.keep ? el.scrollHeight - fromBottom : el.scrollHeight;
   },
   append(d) {
     if (d.chat !== open) return;
@@ -291,6 +523,39 @@ window.zdNative = {
     const e = el.querySelector(".empty"); if (e) e.remove();
     el.appendChild(bubble(d.message));
     if (stick) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (!d.message.me && document.hasFocus()) post({ t: "native", a: "seen", chat: open });
+  },
+  update(d) {
+    if (d.chat !== open) return;
+    const b = bubbleEl(d.message.id); if (!b) return;
+    msgs[d.message.id] = d.message;
+    b.className = "msg" + (d.message.me ? " me" : "") + (b.dataset.who ? " first" : "") + (d.message.kind === "sticker" ? " sticker" : "") + (d.message.deleted ? " deleted" : "");
+    b.style.animation = "none";
+    b.innerHTML = inner(d.message, !!b.dataset.who);
+    watch(b);
+  },
+  media(d) {
+    if (d.chat !== open) return;
+    const b = bubbleEl(d.id), p = b && b.querySelector(".pic"); if (!p) return;
+    if (d.error) { p.textContent = d.error; return; }
+    cache[d.id] = d.src;
+    const stick = nearBottom(), img = new Image();
+    img.onload = () => { if (stick) $("msgs").scrollTop = $("msgs").scrollHeight; };
+    img.src = d.src; p.innerHTML = ""; p.appendChild(img);
+  },
+  ticks(d) {
+    if (d.chat !== open) return;
+    for (const id of d.ids) {
+      const m = msgs[id]; if (m) m.status = d.level;
+      const t = bubbleEl(id); const sp = t && t.querySelector(".t");
+      if (sp) { const old = sp.querySelector(".tick"); if (old) old.outerHTML = tick(d.level); }
+    }
+  },
+  typing(d) {
+    if (d.chat !== open) return;
+    const el = $("typing");
+    el.textContent = d.on ? (d.name ? `${d.name} is typing…` : "typing…") : "";
+    clearTimeout(el._t); if (d.on) el._t = setTimeout(() => (el.textContent = ""), 12000);
   },
   sendFailed(d) { toast(d.text); },
   offline(on) { $("offline").classList.toggle("hidden", !on); },
@@ -302,7 +567,9 @@ window.zdNative = {
 window.__zdNotifyClick = (nid) => { const c = notes[nid]; if (c) { $("link").classList.add("gone"); openChat(c); } };
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && /^[1-9,qQrR]$/.test(e.key)) { e.preventDefault(); post({ t: "key", k: e.key.toLowerCase() }); }
+  if (e.key === "Escape" && pop.classList.contains("show")) { closePop(); return; }
   if (e.key === "Escape" && open && document.activeElement !== $("search")) {
+    stopTyping(); cancelBar();
     open = null; $("convo").classList.add("hidden"); $("welcome").classList.remove("hidden"); renderList();
   }
 });
