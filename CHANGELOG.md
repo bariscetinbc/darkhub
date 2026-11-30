@@ -7,6 +7,10 @@
   8-character code typed on your phone; the phone lists it under *Linked devices* by ZapDark's name.
   Chat list with search, conversations, sending text, unread badges and notifications (click one to
   open the chat). Built on the [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) library (MIT).
+- Native WhatsApp shows contact names: names saved in your phone's contacts first, then group names,
+  then the name people gave themselves (marked "~"), then the phone number. Chats WhatsApp keeps under a
+  hidden id are matched to the phone number and joined with that person's other chat. Accounts linked
+  earlier fetch their contact names once, by themselves.
 - "Log out and link again" and "Remove" on a native account also remove it from the phone's list.
 - ZapFast is no longer included or started; the download is smaller and builds faster.
 - Pictures taken with `--screenshot` no longer come out empty when the window is in the background.

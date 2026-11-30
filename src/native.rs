@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::{AppStateResyncMode, WAPatchName};
 
 /// What a session tells the main window.
 pub enum Update {
@@ -71,8 +72,30 @@ struct Chat {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Store {
     chats: HashMap<String, Chat>,
-    /// Contact names (push names) by address.
+    /// The names people gave themselves in WhatsApp (push names), by address.
     names: HashMap<String, String>,
+    /// Names saved in the phone's address book, by address.
+    #[serde(default)]
+    contacts: HashMap<String, String>,
+    /// WhatsApp's hidden ids (`…@lid`) and phone numbers (`…@s.whatsapp.net`) of the same person,
+    /// both ways round.
+    #[serde(default)]
+    links: HashMap<String, String>,
+    /// The address book has been fetched once for this link.
+    #[serde(default)]
+    contacts_synced: bool,
+}
+
+/// An address without its device part: `4915…:12@s.whatsapp.net` → `4915…@s.whatsapp.net`.
+fn bare(id: &str) -> String {
+    match id.split_once('@') {
+        Some((user, server)) => {
+            let user = user.split(':').next().unwrap_or(user);
+            let server = if server == "c.us" { "s.whatsapp.net" } else { server };
+            format!("{user}@{server}")
+        }
+        None => id.to_string(),
+    }
 }
 
 impl Store {
@@ -100,20 +123,89 @@ impl Store {
         }
     }
 
+    /// The phone-number address for a hidden id, when known (else the address itself).
+    fn canonical(&self, id: &str) -> String {
+        let id = bare(id);
+        if id.ends_with("@lid") {
+            if let Some(pn) = self.links.get(&id) {
+                return pn.clone();
+            }
+        }
+        id
+    }
+
+    /// Remembers that a hidden id and a phone number are the same person. True when it's new.
+    fn link(&mut self, a: &str, b: &str) -> bool {
+        let (a, b) = (bare(a), bare(b));
+        let (lid, pn) = match (a.ends_with("@lid"), b.ends_with("@s.whatsapp.net")) {
+            (true, true) => (a, b),
+            _ if b.ends_with("@lid") && a.ends_with("@s.whatsapp.net") => (b, a),
+            _ => return false,
+        };
+        if self.links.get(&lid) == Some(&pn) {
+            return false;
+        }
+        self.links.insert(lid.clone(), pn.clone());
+        self.links.insert(pn, lid);
+        true
+    }
+
+    /// Joins a person's chat under a hidden id into their chat under their phone number.
+    fn merge_links(&mut self) {
+        let lids: Vec<String> = self.chats.keys().filter(|k| k.ends_with("@lid") && self.links.contains_key(*k)).cloned().collect();
+        for lid in lids {
+            let pn = self.links[&lid].clone();
+            let Some(old) = self.chats.remove(&lid) else { continue };
+            let unread = old.unread;
+            let name = old.name.clone();
+            for m in old.messages {
+                self.add(&pn, false, m, false);
+            }
+            let c = self.chats.entry(pn.clone()).or_insert_with(|| Chat { id: pn.clone(), ..Default::default() });
+            c.unread = c.unread.max(unread);
+            c.ts = c.ts.max(old.ts);
+            if c.name.is_empty() {
+                c.name = name;
+            }
+        }
+    }
+
     fn display_name(&self, id: &str) -> String {
-        if let Some(c) = self.chats.get(id).filter(|c| !c.name.is_empty()) {
+        let id = bare(id);
+        let alt = self.links.get(&id);
+        let pick = |m: &HashMap<String, String>| {
+            m.get(&id).or_else(|| alt.and_then(|a| m.get(a))).filter(|n| !n.trim().is_empty()).cloned()
+        };
+        // 1. The name saved in the phone's contacts.
+        if let Some(n) = pick(&self.contacts) {
+            return n;
+        }
+        // 2. A group's name, or the name WhatsApp gave the chat.
+        if let Some(c) = self.chats.get(&id).filter(|c| !c.name.trim().is_empty()) {
             return c.name.clone();
         }
-        if let Some(n) = self.names.get(id).filter(|n| !n.is_empty()) {
-            return n.clone();
+        // 3. The name they gave themselves, marked like WhatsApp does for people not in contacts.
+        if let Some(n) = pick(&self.names) {
+            return format!("~ {n}");
         }
-        let user = id.split('@').next().unwrap_or(id).split(':').next().unwrap_or(id);
-        if id.ends_with("@s.whatsapp.net") { format!("+{user}") } else { user.to_string() }
+        // 4. Their phone number.
+        let pn = if id.ends_with("@s.whatsapp.net") { Some(id.as_str()) } else { alt.map(|a| a.as_str()) };
+        if let Some(pn) = pn.filter(|p| p.ends_with("@s.whatsapp.net")) {
+            return format!("+{}", pn.split('@').next().unwrap_or(pn));
+        }
+        if id.ends_with("@g.us") {
+            "Group".into()
+        } else if id.ends_with("@lid") {
+            "Unknown number".into()
+        } else {
+            id.split('@').next().unwrap_or(&id).to_string()
+        }
     }
 
     fn add(&mut self, chat_id: &str, group: bool, msg: Msg, count_unread: bool) -> bool {
-        let chat = self.chats.entry(chat_id.to_string()).or_insert_with(|| Chat {
-            id: chat_id.to_string(),
+        let chat_id = self.canonical(chat_id);
+        let chat = self.chats.entry(chat_id.clone()).or_insert_with(|| Chat {
+            id: chat_id.clone(),
             group,
             ..Default::default()
         });
@@ -134,6 +226,17 @@ impl Store {
             chat.messages.drain(..extra);
         }
         true
+    }
+
+    /// Hidden ids of chats and senders whose phone number isn't known yet.
+    fn unlinked_lids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.chats.keys().cloned().collect();
+        ids.extend(self.chats.values().flat_map(|c| c.messages.iter().map(|m| bare(&m.sender))));
+        ids.extend(self.names.keys().cloned());
+        ids.sort();
+        ids.dedup();
+        ids.retain(|i| i.ends_with("@lid") && !self.links.contains_key(i));
+        ids
     }
 
     fn unread_total(&self) -> u32 {
@@ -213,7 +316,15 @@ enum BotEv {
     Disconnected,
     PairError(String),
     Message { chat: String, group: bool, push: String, msg: Msg },
-    History { chats: Vec<Chat>, names: Vec<(String, String)> },
+    History { chats: Vec<Chat>, names: Vec<(String, String)>, links: Vec<(String, String)> },
+    /// A saved contact: address, name, and its hidden id / phone number when given.
+    Contact { jid: String, name: String, lid: Option<String>, pn: Option<String> },
+    Groups(Vec<(String, String)>),
+    Links(Vec<(String, String)>),
+    ContactsSynced,
+    CheckContacts,
+    /// A message's sender seen under both a hidden id and a phone number.
+    SeenAs(String, String),
 }
 
 fn history_from(hs: &wa::HistorySync) -> BotEv {
@@ -245,7 +356,19 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
         .iter()
         .filter_map(|p| Some((p.id.clone()?, p.pushname.clone()?)))
         .collect();
-    BotEv::History { chats, names }
+    let mut links: Vec<(String, String)> = hs
+        .phone_number_to_lid_mappings
+        .iter()
+        .filter_map(|m| Some((m.lid_jid.clone()?, m.pn_jid.clone()?)))
+        .collect();
+    for conv in &hs.conversations {
+        if let (Some(l), Some(p)) = (&conv.lid_jid, &conv.pn_jid) {
+            links.push((l.clone(), p.clone()));
+        } else if let Some(other) = conv.lid_jid.as_ref().or(conv.pn_jid.as_ref()) {
+            links.push((conv.id.clone(), other.clone()));
+        }
+    }
+    BotEv::History { chats, names, links }
 }
 
 /// One native account's connection.
@@ -342,6 +465,11 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
             })
             .on_message(move |ctx| {
                 let info = &ctx.info;
+                for (a, b) in [(&info.source.sender, &info.source.sender_alt), (&info.source.chat, &info.source.recipient_alt)] {
+                    if let Some(b) = b {
+                        let _ = t5.send(BotEv::SeenAs(a.to_string(), b.to_string()));
+                    }
+                }
                 let ev = describe(&ctx.message).map(|text| BotEv::Message {
                     chat: info.source.chat.to_string(),
                     group: info.source.is_group,
@@ -360,10 +488,15 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 async {}
             })
             .on_event_for(
-                &[EventKind::HistorySync, EventKind::Disconnected, EventKind::PairError, EventKind::PairingCodeError],
+                &[EventKind::HistorySync, EventKind::Disconnected, EventKind::PairError, EventKind::PairingCodeError, EventKind::ContactUpdate],
                 move |event, _client| {
                     let ev = match &*event {
                         Event::HistorySync(h) => h.get().map(history_from),
+                        Event::ContactUpdate(c) => {
+                            let a = &c.action;
+                            let name = a.full_name.clone().filter(|n| !n.trim().is_empty()).or_else(|| a.first_name.clone()).unwrap_or_default();
+                            Some(BotEv::Contact { jid: c.jid.to_string(), name, lid: a.lid_jid.clone(), pn: a.pn_jid.clone() })
+                        }
                         Event::Disconnected(_) => Some(BotEv::Disconnected),
                         Event::PairError(e) => Some(BotEv::PairError(format!("{e:?}"))),
                         Event::PairingCodeError(e) => Some(BotEv::PairError(format!("{e:?}"))),
@@ -385,12 +518,15 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 return;
             }
         };
-        drop(etx);
+        // For work done on the side (group names, address book, hidden-id lookups).
+        let side = etx;
         let client = bot.client();
         let mut handle = Some(bot.spawn());
         let mut restart = false;
         let mut wipe = false;
         let mut tick = tokio::time::interval(Duration::from_secs(2));
+        // Names changed: redraw the list on the next tick (contacts arrive by the hundred).
+        let mut refresh_names = false;
 
         loop {
             tokio::select! {
@@ -412,6 +548,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                         }
                         Cmd::Open(chat) => {
+                            let chat = store.canonical(&chat);
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 c.unread = 0;
                             }
@@ -494,6 +631,18 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             js(&sink, "chats", store.list_json());
                             sink(Update::NeedsLogin(false));
                             sink(Update::Unread(store.unread_total()));
+                            let (c, tx) = (client.clone(), side.clone());
+                            let lids = store.unlinked_lids();
+                            tokio::spawn(async move {
+                                if let Ok(Ok(groups)) = tokio::time::timeout(Duration::from_secs(30), c.groups().list_participating()).await {
+                                    let named = groups.into_iter().filter_map(|g| Some((g.id.to_string(), g.subject?))).collect();
+                                    let _ = tx.send(BotEv::Groups(named));
+                                }
+                                let _ = tx.send(BotEv::Links(lookup_links(&c, lids).await));
+                                // A new link receives the address book by itself; give it a moment.
+                                tokio::time::sleep(Duration::from_secs(20)).await;
+                                let _ = tx.send(BotEv::CheckContacts);
+                            });
                         }
                         BotEv::Disconnected => {
                             if status["state"] == "ready" {
@@ -512,12 +661,15 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             restart = true;
                             break;
                         }
-                        BotEv::History { chats, names } => {
+                        BotEv::History { chats, names, links } => {
                             for (id, n) in names {
-                                store.names.insert(id, n);
+                                store.names.insert(bare(&id), n);
+                            }
+                            for (a, b) in links {
+                                store.link(&a, &b);
                             }
                             for c in chats {
-                                let id = c.id.clone();
+                                let id = store.canonical(&c.id);
                                 let entry = store.chats.entry(id.clone()).or_insert_with(|| Chat { id: id.clone(), group: c.group, ..Default::default() });
                                 if !c.name.is_empty() { entry.name = c.name.clone(); }
                                 entry.unread = entry.unread.max(c.unread);
@@ -526,13 +678,79 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 }
                                 if let Some(e) = store.chats.get_mut(&id) { e.ts = e.ts.max(c.ts); }
                             }
+                            store.merge_links();
+                            let (c, tx, lids) = (client.clone(), side.clone(), store.unlinked_lids());
+                            if !lids.is_empty() {
+                                tokio::spawn(async move {
+                                    let _ = tx.send(BotEv::Links(lookup_links(&c, lids).await));
+                                });
+                            }
                             js(&sink, "chats", store.list_json());
                             sink(Update::Unread(store.unread_total()));
                             dirty_since.get_or_insert_with(Instant::now);
                         }
+                        BotEv::Contact { jid, name, lid, pn } => {
+                            if let (Some(l), Some(p)) = (&lid, &pn) {
+                                store.link(l, p);
+                            } else if let Some(other) = lid.as_ref().or(pn.as_ref()) {
+                                store.link(&jid, other);
+                            }
+                            if !name.trim().is_empty() {
+                                store.contacts.insert(bare(&jid), name);
+                            }
+                            dirty_since.get_or_insert_with(Instant::now);
+                            refresh_names = true;
+                        }
+                        BotEv::Groups(groups) => {
+                            for (id, subject) in groups {
+                                let id = bare(&id);
+                                let c = store.chats.entry(id.clone()).or_insert_with(|| Chat { id: id.clone(), group: true, ..Default::default() });
+                                c.name = subject;
+                            }
+                            dirty_since.get_or_insert_with(Instant::now);
+                            refresh_names = true;
+                        }
+                        BotEv::Links(links) => {
+                            let mut changed = false;
+                            for (a, b) in links {
+                                changed |= store.link(&a, &b);
+                            }
+                            if changed {
+                                store.merge_links();
+                                dirty_since.get_or_insert_with(Instant::now);
+                                refresh_names = true;
+                            }
+                        }
+                        BotEv::SeenAs(a, b) => {
+                            if store.link(&a, &b) {
+                                store.merge_links();
+                                dirty_since.get_or_insert_with(Instant::now);
+                                refresh_names = true;
+                            }
+                        }
+                        BotEv::CheckContacts => {
+                            if store.contacts.is_empty() && !store.contacts_synced {
+                                // Linked before ZapDark read contact names: fetch the address book once.
+                                let (c, tx) = (client.clone(), side.clone());
+                                tokio::spawn(async move {
+                                    let asked = c.resync_app_state([WAPatchName::CriticalUnblockLow], AppStateResyncMode::Snapshot);
+                                    if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(120), asked).await {
+                                        let _ = tx.send(BotEv::ContactsSynced);
+                                    }
+                                });
+                            } else if !store.contacts.is_empty() && !store.contacts_synced {
+                                store.contacts_synced = true;
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::ContactsSynced => {
+                            store.contacts_synced = true;
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
                         BotEv::Message { chat, group, push, msg } => {
+                            let chat = store.canonical(&chat);
                             if !msg.from_me && !push.is_empty() {
-                                store.names.insert(msg.sender.clone(), push.clone());
+                                store.names.insert(bare(&msg.sender), push.clone());
                             }
                             let viewing = open.as_deref() == Some(chat.as_str());
                             if store.add(&chat, group, msg.clone(), !viewing) {
@@ -553,6 +771,15 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     }
                 }
                 _ = tick.tick() => {
+                    if refresh_names {
+                        refresh_names = false;
+                        js(&sink, "chats", store.list_json());
+                        if let Some(o) = &open {
+                            let o = store.canonical(o);
+                            js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(&o), "messages": store.messages_json(&o) }));
+                            open = Some(o);
+                        }
+                    }
                     if dirty_since.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) {
                         store.save(&store_path);
                         dirty_since = None;
@@ -580,6 +807,18 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
     }
 }
 
+/// Asks the library which phone number belongs to each hidden id (it learns them as it goes).
+async fn lookup_links(client: &Arc<Client>, lids: Vec<String>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for lid in lids {
+        let Ok(jid) = lid.parse::<Jid>() else { continue };
+        if let Ok(Some(e)) = client.get_lid_pn_entry(&jid).await {
+            out.push((lid, format!("{}@s.whatsapp.net", e.phone_number)));
+        }
+    }
+    out
+}
+
 fn chrono_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -596,5 +835,39 @@ pub fn qr_svg(code: &str) -> String {
             .light_color(svg::Color("#ffffff"))
             .build(),
         Err(_) => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn msg(id: &str, ts: i64) -> Msg {
+        Msg { id: id.into(), from_me: false, sender: String::new(), text: "hi".into(), ts }
+    }
+
+    #[test]
+    fn names_follow_contacts_then_groups_then_push_names() {
+        let mut s = Store::default();
+        s.add("111@lid", false, msg("a", 1), true);
+        s.add("4915550001@s.whatsapp.net", false, msg("b", 2), false);
+        assert_eq!(s.display_name("111@lid"), "Unknown number");
+        s.names.insert("111@lid".into(), "Maya".into());
+        assert_eq!(s.display_name("111@lid"), "~ Maya");
+        // Learning the phone number joins the two chats into one.
+        assert!(s.link("111@lid", "4915550001:3@s.whatsapp.net"));
+        s.merge_links();
+        assert_eq!(s.chats.len(), 1);
+        assert_eq!(s.chats["4915550001@s.whatsapp.net"].messages.len(), 2);
+        assert_eq!(s.display_name("4915550001@s.whatsapp.net"), "~ Maya");
+        // A saved contact wins, whichever address it was saved under.
+        s.contacts.insert("111@lid".into(), "Maya Weber".into());
+        assert_eq!(s.display_name("4915550001@s.whatsapp.net"), "Maya Weber");
+        // New messages to the hidden id land in the same chat.
+        s.add("111@lid", false, msg("c", 3), false);
+        assert_eq!(s.chats.len(), 1);
+        // Unknown people still show their number; nameless groups say so.
+        assert_eq!(s.display_name("4930123@s.whatsapp.net"), "+4930123");
+        assert_eq!(s.display_name("123-456@g.us"), "Group");
     }
 }
