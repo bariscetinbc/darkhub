@@ -357,21 +357,24 @@ impl Store {
             let who = if q.sender.is_empty() || self.is_me(&q.sender) { "You".to_string() } else { self.display_name(&q.sender) };
             serde_json::json!({ "id": q.id, "name": who, "text": q.text })
         });
-        let mut counts: Vec<(String, u32, bool)> = Vec::new();
+        // Reactions grouped by emoji, with who chose each (for the tooltip).
+        let mut counts: Vec<(String, u32, bool, Vec<String>)> = Vec::new();
         for (who, e) in &m.reactions {
+            let name = if who == "me" { "You".to_string() } else { self.display_name(who).trim_start_matches("~ ").to_string() };
             match counts.iter_mut().find(|c| &c.0 == e) {
                 Some(c) => {
                     c.1 += 1;
                     c.2 |= who == "me";
+                    c.3.push(name);
                 }
-                None => counts.push((e.clone(), 1, who == "me")),
+                None => counts.push((e.clone(), 1, who == "me", vec![name])),
             }
         }
         serde_json::json!({
             "id": m.id, "me": m.from_me, "text": if m.deleted { String::new() } else { self.render_text(m) }, "ts": m.ts,
             "sender": sender, "kind": m.kind, "file": m.file, "mime": m.mime, "quote": quote, "edited": m.edited,
             "deleted": m.deleted, "status": m.status, "thumb": thumb_of(m), "secs": seconds_of(m),
-            "reactions": counts.iter().map(|(e, n, mine)| serde_json::json!({ "e": e, "n": n, "mine": mine })).collect::<Vec<_>>(),
+            "reactions": counts.iter().map(|(e, n, mine, who)| serde_json::json!({ "e": e, "n": n, "mine": mine, "who": who })).collect::<Vec<_>>(),
         })
     }
 
@@ -1321,10 +1324,25 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         BotEv::Reaction { chat, target, sender, emoji } => {
                             let chat = store.canonical(&chat);
                             let who = if sender == "me" || store.is_me(&sender) { "me".to_string() } else { store.canonical(&sender) };
+                            let mut mine_reacted_to = None;
                             if let Some(t) = store.find_mut(&chat, &target) {
-                                if emoji.is_empty() { t.reactions.remove(&who); } else { t.reactions.insert(who, emoji); }
+                                let fresh = t.reactions.get(&who) != Some(&emoji);
+                                if emoji.is_empty() { t.reactions.remove(&who); } else { t.reactions.insert(who.clone(), emoji.clone()); }
+                                if fresh && t.from_me && who != "me" && !emoji.is_empty() {
+                                    mine_reacted_to = Some(label(t));
+                                }
                                 update_msg(&sink, &store, &chat, &target);
                                 dirty_since.get_or_insert_with(Instant::now);
+                            }
+                            // Someone reacted to your message: tell the person, like WhatsApp does.
+                            if let Some(what) = mine_reacted_to {
+                                let name = store.display_name(&who).trim_start_matches("~ ").to_string();
+                                let title = store.display_name(&chat);
+                                let short: String = what.chars().take(80).collect();
+                                let nid = next_note;
+                                next_note += 1;
+                                js(&sink, "note", serde_json::json!([nid, chat]));
+                                sink(Update::Notify { nid, title, body: format!("{name} reacted {emoji} to: {short}") });
                             }
                         }
                         BotEv::Edited { chat, target, text } => {

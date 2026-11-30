@@ -1444,7 +1444,7 @@ impl Shell {
         // A drawn picture for the sample photo (no real media in pictures of the window).
         const DEMO_PIC: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='400'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ff9a5a'/%3E%3Cstop offset='.6' stop-color='%23c2456e'/%3E%3Cstop offset='1' stop-color='%23302050'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='400' fill='url(%23g)'/%3E%3Ccircle cx='320' cy='250' r='70' fill='%23ffd27a'/%3E%3Crect y='290' width='640' height='110' fill='%23203a5a'/%3E%3C/svg%3E";
         let msgs = serde_json::json!({"chat":"1@s.whatsapp.net","name":"Maya","messages":[
-            {"id":"a","me":false,"text":"Hey! Are we still on for *dinner* tonight?","ts":now-600,"sender":"","reactions":[{"e":"👍","n":1,"mine":true}]},
+            {"id":"a","me":false,"text":"Hey! Are we still on for *dinner* tonight?","ts":now-600,"sender":"","reactions":[{"e":"👍","n":1,"mine":true,"who":["You"]},{"e":"❤️","n":1,"mine":false,"who":["Maya"]}]},
             {"id":"b","me":true,"text":"Yes, the place by the river: https://example.org/menu","ts":now-500,"sender":"","status":3,
              "quote":{"id":"a","name":"Maya","text":"Hey! Are we still on for dinner tonight?"}},
             {"id":"d","me":false,"text":"","kind":"document","file":"Menu.pdf","ts":now-300,"sender":""},
@@ -1452,9 +1452,15 @@ impl Shell {
             {"id":"p","me":false,"text":"Sunset at the lake","kind":"image","ts":now-270,"sender":"","thumb":DEMO_PIC},
             {"id":"w","me":true,"text":"The view from here","kind":"video","secs":37,"ts":now-250,"sender":"","status":3},
             {"id":"c","me":false,"text":"See you at seven?","ts":now-120,"sender":"","edited":true},
+            {"id":"j","me":false,"text":"🎉😄","ts":now-90,"sender":""},
             {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
-        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_ZOOM").is_some() {
+        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_REACT").is_some() {
+                // Development check of the right-click reaction menu.
+                ";setTimeout(() => { const b = [...document.querySelectorAll('.msg')].find((x) => x.dataset.id === 'c'); const r = b.getBoundingClientRect(); \
+                 b.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10})); \
+                 if (location.hash !== '#menu') setTimeout(() => document.querySelector('#pop [data-more]').click(), 150); }, 300)"
+            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_ZOOM").is_some() {
                 // Development check of the picture viewer's Ctrl + wheel zoom.
                 ";setTimeout(() => { const p = [...document.querySelectorAll('.msg')].find((b) => b.dataset.id === 'p').querySelector('.pic'); p.click(); \
                  setTimeout(() => { const v = document.getElementById('viewer'); for (let i = 0; i < 4; i++) v.dispatchEvent(new WheelEvent('wheel', {deltaY: -100, ctrlKey: true, clientX: 700, clientY: 420, bubbles: true, cancelable: true})); }, 200); }, 100)"

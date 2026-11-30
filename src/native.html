@@ -193,6 +193,18 @@ input, textarea { font: inherit; color: var(--text); }
 #viewer .nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 34px; padding: 6px 16px; }
 #viewer .prev { left: 12px; } #viewer .next { right: 12px; }
 #viewer .cap { position: absolute; bottom: 18px; color: #fff; max-width: 70vw; text-align: center; font-size: 15px; }
+.sreact { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: none;
+  align-items: center; justify-content: center; color: var(--secondary); background: var(--panel); border: 1px solid var(--outline); font-size: 16px; }
+.msg:not(.me) .sreact { right: -40px; }
+.msg.me .sreact { left: -40px; }
+.msg:hover .sreact { display: flex; }
+.sreact:hover { color: var(--text); background: var(--surface-hover); }
+.body.jumbo { font-size: 44px; line-height: 1.15; }
+.body.jumbo .t { font-size: 11px; line-height: 1.4; }
+#pop .tabs { display: flex; gap: 1px; border-bottom: 1px solid var(--outline); margin-bottom: 4px; padding-bottom: 3px; }
+#pop .tabs button { width: 33px; height: 32px; font-size: 18px; border-radius: 8px; opacity: .6; transition: opacity .15s, background-color .15s; }
+#pop .tabs button.on, #pop .tabs button:hover { opacity: 1; background: var(--surface-hover); }
+#pop .emo .none { grid-column: 1 / -1; color: var(--dim); font-size: 13px; padding: 12px; text-align: center; }
 .hl { animation: hl 1.4s ease; }
 @keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
@@ -356,6 +368,13 @@ function tick(st) {
   return st >= 3 ? '<span class="tick read">✓✓</span>' : st === 2 ? '<span class="tick">✓✓</span>' : '<span class="tick">✓</span>';
 }
 const FILE_ICON = { video: "🎥", audio: "🎤", document: "📄" };
+// A message of only a few emoji is shown big, like in WhatsApp.
+function jumbo(t) {
+  const s = (t || "").trim();
+  if (!s || s.length > 40 || /[A-Za-z0-9]/.test(s) || !/\p{Extended_Pictographic}/u.test(s)) return false;
+  if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u.test(s)) return false;
+  return (s.match(/\p{Extended_Pictographic}/gu) || []).length <= 3;
+}
 const dur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const FILE_NAME = { video: "Video", audio: "Voice message", document: "Document" };
 function inner(m, showWho) {
@@ -374,11 +393,12 @@ function inner(m, showWho) {
   }
   const time = `<span class="t">${m.edited ? '<span class="ed">edited</span>' : ""}${hhmm(m.ts)}${m.me ? tick(m.status) : ""}</span>`;
   const text = m.deleted ? (m.me ? "🚫 You deleted this message" : "🚫 This message was deleted") : m.text;
-  h += `<div class="body">${time}${m.deleted ? esc(text) : fmt(text)}</div>`;
+  h += `<div class="body${!m.deleted && !m.kind && jumbo(text) ? " jumbo" : ""}">${time}${m.deleted ? esc(text) : fmt(text)}</div>`;
   if (m.reactions && m.reactions.length)
-    h += `<div class="reacts">${m.reactions.map((r) => `<span class="${r.mine ? "mine" : ""}" data-e="${esc(r.e)}">${esc(r.e)}${r.n > 1 ? " " + r.n : ""}</span>`).join("")}</div>`;
+    h += `<div class="reacts">${m.reactions.map((r) => `<span class="${r.mine ? "mine" : ""}" data-e="${esc(r.e)}" title="${esc((r.who || []).join(", "))}${r.mine ? " · click to take back" : ""}">${esc(r.e)}${r.n > 1 ? " " + r.n : ""}</span>`).join("")}</div>`;
   if (!m.deleted)
-    h += `<div class="acts"><button data-act="reply" title="Reply">↩</button><button data-act="react" title="React">☺</button><button data-act="more" title="More">⋯</button></div>`;
+    h += `<div class="acts"><button data-act="reply" title="Reply">↩</button><button data-act="react" title="React">☺</button><button data-act="more" title="More">⋯</button></div>`
+      + `<button class="sreact" data-act="react" title="React with an emoji">☺</button>`;
   return h;
 }
 
@@ -399,6 +419,10 @@ function bubble(m) {
   return frag;
 }
 function bubbleEl(id) { return [...$("msgs").querySelectorAll(".msg")].find((b) => b.dataset.id === id); }
+// Pictures that finish loading after a chat opens keep it at the newest message.
+let stickBottom = true;
+$("msgs").addEventListener("scroll", () => { stickBottom = nearBottom(); }, { passive: true });
+$("msgs").addEventListener("load", (e) => { if (e.target.tagName === "IMG" && stickBottom) $("msgs").scrollTop = $("msgs").scrollHeight; }, true);
 function nearBottom() { const el = $("msgs"); return el.scrollHeight - el.scrollTop - el.clientHeight < 160; }
 
 // Pictures load when they scroll into view.
@@ -568,7 +592,33 @@ $("convo").addEventListener("drop", (e) => { e.preventDefault(); $("convo").clas
 $("text").addEventListener("paste", (e) => { const f = e.clipboardData && e.clipboardData.files; if (f && f.length) { e.preventDefault(); sendFiles(f); } });
 
 // Pop-ups: emoji picker, reactions and menus.
-const EMOJI = "😀😃😄😁😆😅😂🤣😊😇🙂🙃😉😌😍🥰😘😗😙😚😋😛😝😜🤪🤨🧐🤓😎🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤯😳🥵🥶😱😨😰😥😓🤗🤔🤭🤫🤥😶😐😑😬🙄😯😦😧😮😲🥱😴🤤😪😵🤐🥴🤢🤮🤧😷🤒🤕🤑🤠😈👿👹👺🤡💩👻💀👽🤖🎃😺😸😹😻😼😽🙀😿😾👋🤚🖐✋🖖👌🤌🤏✌🤞🤟🤘🤙👈👉👆👇☝👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏✍💪🦾❤🧡💛💚💙💜🖤🤍🤎💔❣💕💞💓💗💖💘💝💯💢💥💫💦💨🕳💬🗨💭💤🔥⭐🌟✨⚡🎉🎊🎁🎂🍰☕🍺🍻🥂🍷🍕🍔🍟🌮🍣🍎🍓🍉⚽🏀🎮🎵🎶📷📞💻📱💡📌✅❌❓❗⚠🚀🚗✈🏠🌍🌈☀🌙⛅❄🌹🌻🍀🐶🐱🐭🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🙈🙉🙊🐔🐧🐦🦋🐢";
+const EMOJI_SETS = [
+  ["🕘", "Recently used", ""],
+  ["😀", "Smileys", "😀 😃 😄 😁 😆 😅 😂 🤣 🥲 ☺️ 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🫣 🤗 🫡 🤔 🫢 🤭 🤫 🤥 😶 😐 😑 😬 🫠 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 👽 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾"],
+  ["👋", "People", "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 👂 👃 🧠 👀 👁️ 👅 👄 💋 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 🙋 🙆 🙅 🤷 🤦 🙇 💁 🙎 🙍 👮 🧑‍💻 🧑‍🍳 🧑‍🎓 🧑‍⚕️ 👰 🤵 🎅 🤶 💃 🕺 👯 🚶 🏃 👫 👪 💏 💑"],
+  ["🐶", "Animals and nature", "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🦎 🐙 🦑 🦀 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦒 🐪 🐄 🐎 🐑 🐐 🦌 🐕 🐈 🐓 🦃 🕊️ 🐇 🐁 🐿️ 🦔 🌵 🎄 🌲 🌳 🌴 🌱 🌿 ☘️ 🍀 🍁 🍂 🍃 🌷 🌹 🥀 🌺 🌸 🌼 🌻 🌞 🌝 🌚 🌙 ⭐ 🌟 ✨ ⚡ 🔥 🌈 ☀️ ⛅ ☁️ 🌧️ ⛈️ ❄️ ☃️ 🌊"],
+  ["🍔", "Food and drink", "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🌽 🥕 🧄 🧅 🥔 🥐 🥯 🍞 🥖 🧀 🥚 🍳 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍰 🎂 🧁 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🥜 🍯 🥛 ☕ 🍵 🧃 🥤 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🍾 🧊"],
+  ["⚽", "Activities", "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🏒 🥊 🥋 ⛳ 🏹 🎣 🤿 🎽 🛹 ⛸️ 🎿 🏂 🏋️ 🤸 ⛹️ 🤺 🏊 🚴 🧘 🏆 🥇 🥈 🥉 🏅 🎖️ 🎗️ 🎫 🎟️ 🎪 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩 🎉 🎊 🎈 🎁 🎀 🪅"],
+  ["🚗", "Travel and places", "🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🚚 🚛 🚜 🛵 🏍️ 🚲 🛴 🚨 🚍 🚘 🚖 🚡 🚠 🚃 🚋 🚄 🚅 🚂 🚆 🚇 🚊 ✈️ 🛫 🛬 💺 🚀 🛸 🚁 🛶 ⛵ 🚤 🛳️ 🚢 ⚓ ⛽ 🚧 🚦 🗺️ 🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ 🏠 🏡 🏘️ 🏗️ 🏭 🏢 🏬 🏥 🏦 🏨 🏪 🏫 💒 🏛️ ⛪ 🕌 🕍 🌍 🌎 🌏"],
+  ["💡", "Objects", "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 🎙️ ⏰ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 💸 💵 💶 💷 💰 💳 💎 ⚖️ 🧰 🔧 🔨 🛠️ 🔩 ⚙️ 🧱 🔮 💊 💉 🩺 🧬 🧪 🌡️ 🧹 🧺 🧻 🛁 🔑 🗝️ 🚪 🛋️ 🛏️ 🧸 🖼️ 🛍️ 🛒 🎁 ✉️ 📩 📨 📧 📦 📫 📮 📜 📄 📑 📊 📈 📉 🗒️ 📆 📅 📋 📁 📂 📰 📓 📕 📗 📘 📙 📚 📖 🔖 🔗 📎 📐 📏 📌 📍 ✂️ 🖊️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔐 🔒 🔓"],
+  ["❤️", "Symbols", "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ☮️ ✝️ ☪️ 🕉️ ☯️ ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⚛️ ☢️ ☣️ 🆚 🆘 ❌ ⭕ 🛑 ⛔ 🚫 💯 💢 ♨️ 🔞 📵 🚭 ❗ ❓ ‼️ ⁉️ ⚠️ 🚸 ♻️ ✅ ❎ 🌐 💠 🌀 💤 ♿ 🅿️ 🆗 🆙 🆒 🆕 🆓 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 ▶️ ⏸️ ⏹️ ⏺️ ⏭️ ⏮️ ⏩ ⏪ 🔀 🔁 🔂 🔼 🔽 ➡️ ⬅️ ⬆️ ⬇️ ↗️ ↘️ ↙️ ↖️ ↕️ ↔️ ↪️ ↩️ 🔄 🎵 🎶 ➕ ➖ ➗ ✖️ ♾️ 💲 ™️ ©️ ®️ 〰️ ✔️ ☑️ 🔘 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔸 🔹 🔶 🔷 🟥 🟧 🟨 🟩 🟦 🟪 ⬛ ⬜ 🟫 🔔 🔕 📣 📢 💬 💭 🗯️ ♠️ ♣️ ♥️ ♦️ 🃏"],
+  ["🏁", "Flags", "🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏴‍☠️ 🇹🇷 🇩🇪 🇬🇧 🇺🇸 🇫🇷 🇪🇸 🇮🇹 🇳🇱 🇧🇪 🇦🇹 🇨🇭 🇵🇱 🇸🇪 🇳🇴 🇩🇰 🇫🇮 🇮🇪 🇵🇹 🇬🇷 🇨🇿 🇭🇺 🇷🇴 🇧🇬 🇺🇦 🇷🇺 🇦🇿 🇬🇪 🇨🇾 🇮🇱 🇸🇦 🇦🇪 🇶🇦 🇪🇬 🇲🇦 🇹🇳 🇮🇷 🇮🇶 🇸🇾 🇮🇳 🇵🇰 🇨🇳 🇯🇵 🇰🇷 🇮🇩 🇹🇭 🇻🇳 🇵🇭 🇲🇾 🇸🇬 🇦🇺 🇳🇿 🇨🇦 🇲🇽 🇧🇷 🇦🇷 🇨🇱 🇨🇴 🇿🇦 🇳🇬 🇰🇪"],
+];
+const RECENT_KEY = "zapdark-emoji-recent";
+function recentEmoji() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (e) { return []; } }
+function rememberEmoji(e) {
+  const list = [e, ...recentEmoji().filter((x) => x !== e)].slice(0, 32);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (err) {}
+}
+let emojiTab = 1;
+function emojiGrid(tab) {
+  if (tab !== undefined) emojiTab = tab;
+  if (emojiTab === 0 && !recentEmoji().length) emojiTab = 1;
+  const list = emojiTab === 0 ? recentEmoji() : EMOJI_SETS[emojiTab][2].split(" ").filter(Boolean);
+  const tabs = EMOJI_SETS.map(([icon, name], i) => `<button data-cat="${i}" class="${i === emojiTab ? "on" : ""}" title="${name}">${icon}</button>`).join("");
+  const cells = list.length ? list.map((c) => `<button data-emo="${c}">${c}</button>`).join("") : '<div class="none">Emoji you use appear here.</div>';
+  return `<div class="tabs">${tabs}</div><div class="emo">${cells}</div>`;
+}
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const pop = $("pop");
 function closePop() { pop.classList.remove("show"); pop.innerHTML = ""; }
@@ -581,13 +631,39 @@ function showPop(anchor, html, below) {
   if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
   pop.style.left = x + "px"; pop.style.top = y + "px";
 }
-const emojiGrid = () => `<div class="emo">${[...EMOJI].filter((c) => c.trim()).map((c) => `<button data-emo="${c}">${c}</button>`).join("")}</div>`;
 let popFor = null;
-$("emojiBtn").onclick = (e) => { e.stopPropagation(); popFor = { insert: true }; showPop($("emojiBtn"), emojiGrid()); };
+$("emojiBtn").onclick = (e) => { e.stopPropagation(); popFor = { insert: true }; showPop($("emojiBtn"), emojiGrid(recentEmoji().length ? 0 : 1)); };
+// Quick reactions, then the whole picker.
+function quickReactions(m) {
+  const mine = m && (m.reactions || []).find((r) => r.mine);
+  return `<div class="quick">${QUICK.map((c) => `<button data-emo="${c}" ${mine && mine.e === c ? 'style="background:var(--surface-active)"' : ""}>${c}</button>`).join("")}<button data-more="grid" title="More emoji">＋</button></div>`;
+}
+function messageMenu(m) {
+  let h = '<div class="menu"><button data-menu="reply">Reply</button>';
+  if (m.text) h += '<button data-menu="copy">Copy text</button>';
+  if (m.kind) h += '<button data-menu="save">Save to Downloads</button><button data-menu="openext">Open with another app</button>';
+  if (m.me && !m.kind && m.text) h += '<button data-menu="edit">Edit</button>';
+  if (m.me) h += '<button data-menu="delete" class="danger">Delete for everyone</button>';
+  return h + "</div>";
+}
+// Keeps the pop-up inside the window after its content changes size.
+function fitPop() {
+  const r = pop.getBoundingClientRect();
+  if (r.bottom > innerHeight - 8) pop.style.top = Math.max(8, innerHeight - r.height - 8) + "px";
+  if (r.right > innerWidth - 8) pop.style.left = Math.max(8, innerWidth - r.width - 8) + "px";
+}
+function showPopAt(x, y, html) {
+  pop.innerHTML = html; pop.classList.add("show");
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
+  pop.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
+}
 pop.addEventListener("click", (e) => {
   e.stopPropagation();
   const b = e.target.closest("button"); if (!b || !popFor) return;
+  if (b.dataset.cat !== undefined) { const keep = pop.querySelector(".quick"); pop.innerHTML = (keep ? keep.outerHTML : "") + emojiGrid(+b.dataset.cat); fitPop(); return; }
   if (b.dataset.emo) {
+    rememberEmoji(b.dataset.emo);
     if (popFor.insert) {
       const t = $("text"), at = t.selectionStart ?? t.value.length;
       t.value = t.value.slice(0, at) + b.dataset.emo + t.value.slice(t.selectionEnd ?? at); t.focus();
@@ -596,9 +672,10 @@ pop.addEventListener("click", (e) => {
     }
     post({ t: "native", a: "react", chat: open, id: popFor.id, emoji: b.dataset.emo }); closePop(); return;
   }
-  if (b.dataset.more === "grid") { pop.innerHTML = emojiGrid(); return; }
+  if (b.dataset.more === "grid") { pop.innerHTML = emojiGrid(recentEmoji().length ? 0 : 1); fitPop(); return; }
   const m = msgs[popFor.id], act = b.dataset.menu; closePop();
   if (!act) return;
+  if (act === "reply" && m) { replyTo = m.id; editing = null; showBar(m.me ? "You" : (m.sender || $("title").textContent), preview(m)); }
   if (act === "copy" && m) navigator.clipboard.writeText(m.text || "").then(() => toast("Copied"), () => {});
   if (act === "edit" && m) { editing = m.id; replyTo = null; $("text").value = m.text; grow(); showBar("Edit message", m.text); }
   if (act === "delete" && m) post({ t: "native", a: "delete", chat: open, id: m.id });
@@ -630,17 +707,20 @@ $("msgs").addEventListener("click", (e) => {
   if (a.dataset.act === "reply") { replyTo = id; editing = null; showBar(m.me ? "You" : (m.sender || $("title").textContent), preview(m)); }
   if (a.dataset.act === "react") {
     popFor = { id };
-    showPop(a, `<div class="quick">${QUICK.map((c) => `<button data-emo="${c}">${c}</button>`).join("")}<button data-more="grid" title="More">＋</button></div>`);
+    showPop(a, quickReactions(m));
   }
   if (a.dataset.act === "more") {
     popFor = { id };
-    let h = '<div class="menu">';
-    if (m.text) h += '<button data-menu="copy">Copy text</button>';
-    if (m.kind) h += '<button data-menu="save">Save to Downloads</button><button data-menu="openext">Open with another app</button>';
-    if (m.me && !m.kind && m.text) h += '<button data-menu="edit">Edit</button>';
-    if (m.me) h += '<button data-menu="delete" class="danger">Delete for everyone</button>';
-    showPop(a, h + "</div>");
+    showPop(a, messageMenu(m));
   }
+});
+// Right-click on a message: react, reply, copy… (links and selected text keep the usual menu).
+$("msgs").addEventListener("contextmenu", (e) => {
+  const b = e.target.closest(".msg"), m = b && msgs[b.dataset.id];
+  if (!m || m.deleted || e.target.closest("a, video, audio") || String(getSelection()).trim()) return;
+  e.preventDefault(); e.stopPropagation();
+  popFor = { id: m.id };
+  showPopAt(e.clientX, e.clientY, quickReactions(m) + messageMenu(m));
 });
 window.addEventListener("focus", () => { if (open) post({ t: "native", a: "seen", chat: open }); });
 
@@ -677,6 +757,7 @@ window.zdNative = {
     if (!d.messages.length) el.insertAdjacentHTML("beforeend", '<div class="empty">No messages on this computer yet. New ones appear here.</div>');
     el.querySelectorAll(".msg").forEach((m) => (m.style.animation = "none"));
     el.scrollTop = d.keep ? el.scrollHeight - fromBottom : el.scrollHeight;
+    stickBottom = !d.keep || nearBottom();
   },
   append(d) {
     if (d.chat !== open) return;

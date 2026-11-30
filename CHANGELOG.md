@@ -2,6 +2,12 @@
 
 ## Next
 
+- **Emoji reactions in native WhatsApp, like the phone**: a ☺ button beside every message, right-click a
+  message for quick reactions (👍 ❤️ 😂 😮 😢 🙏) plus Reply / Copy / Edit / Delete, and "+" for every emoji in
+  categories with "Recently used". Hover a reaction to see who chose it; click yours again to take it back.
+  You get a notification when someone reacts to your message. Messages of only a few emoji show big, and the
+  composer's emoji picker has the same categories.
+- Fixed: a chat with photos now opens at the newest message (it stopped short while previews loaded).
 - **Teams calls inside ZapDark on Linux**: a Teams account is now drawn by a built-in Chromium engine
   (CEF), right in ZapDark's window like every other account, so calls and meetings, microphone, camera
   and notifications work. Each account keeps its own sign-in. The system's engine (WebKitGTK) has no
