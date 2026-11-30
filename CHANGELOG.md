@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0
+## 1.1.0 (2026-11-30)
 
 - **Native WhatsApp inside ZapDark (Linux)**: a "WhatsApp (native)" account now links and chats right
   in ZapDark's window, with no browser and no separate program. Link by scanning a QR code or with an
@@ -17,14 +17,12 @@
 - "Log out and link again" and "Remove" on a native account also remove it from the phone's list.
 - ZapFast is no longer included or started; the download is smaller and builds faster.
 - Pictures taken with `--screenshot` no longer come out empty when the window is in the background.
-
 - **Native WhatsApp, much more of it** (features from ZapFast): pictures and stickers inside the chat;
-  videos, voice messages and documents open with one click or save to Downloads; send pictures and files
+  documents open with one click or save to Downloads; send pictures and files
   (button, drag and drop, or paste); replies with quotes; reactions; edit and delete your own messages;
   delivery and read ticks; chats you read here show as read on your phone (and the other way round);
   "typing…"; *bold*, _italic_, ~strike~, `code` and clickable links; an emoji picker; "Load older
   messages" from the phone; and "Save chat as text file".
-
 - Native WhatsApp plays videos and voice messages inside the chat (with seeking), shows photo previews at
   once, and opens pictures in a full-window viewer (arrow keys for the next/previous picture, Save, or
   "Open with another app"). Documents such as PDFs still open in your usual app.

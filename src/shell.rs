@@ -540,12 +540,11 @@ impl Shell {
             // The browser engine normally tells WhatsApp it is Safari on a Mac. Switch that off and
             // use the account's chosen identity (Chrome on Windows unless changed).
             let ua = s.user_agent_for(acc);
-            if let Some(ws) = WebViewExt::settings(&webview.webview()) {
-                if !ua.is_empty() {
+            if let Some(ws) = WebViewExt::settings(&webview.webview())
+                && !ua.is_empty() {
                     ws.set_enable_site_specific_quirks(false);
                     ws.set_user_agent(Some(&ua));
                 }
-            }
             if !self.demo {
                 let _ = webview.load_url(home);
             }
@@ -690,11 +689,10 @@ impl Shell {
         }
         if s.tray_icon && self.tray.is_none() {
             self.start_tray();
-        } else if !s.tray_icon {
-            if let Some(t) = self.tray.take() {
+        } else if !s.tray_icon
+            && let Some(t) = self.tray.take() {
                 t.stop();
             }
-        }
         self.show_selected();
         self.push_settings_state();
     }
@@ -1541,11 +1539,10 @@ impl Shell {
             if let Some(v) = self.views.get(&self.settings.selected) {
                 let _ = v.webview.reload();
             }
-        } else if let Ok(n) = k.parse::<usize>() {
-            if let Some(a) = self.settings.accounts.get(n.saturating_sub(1)).cloned() {
+        } else if let Ok(n) = k.parse::<usize>()
+            && let Some(a) = self.settings.accounts.get(n.saturating_sub(1)).cloned() {
                 self.select(a.id);
             }
-        }
     }
 
     fn open_phone(&mut self, raw: &str) {
@@ -1662,11 +1659,10 @@ impl Shell {
                 self.render_rail();
             } else if let Some(url) = cmd.strip_prefix("open ") {
                 self.select(acc.id);
-                if url.starts_with("https://web.whatsapp.com/") {
-                    if let Some(v) = self.views.get(&acc.id) {
+                if url.starts_with("https://web.whatsapp.com/")
+                    && let Some(v) = self.views.get(&acc.id) {
                         let _ = v.webview.load_url(url);
                     }
-                }
                 self.present();
             }
         }
@@ -1786,11 +1782,10 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     if !demo && !config::config_dir().join("settings.json").exists() {
         settings.save();
     }
-    if let Some(id) = select {
-        if settings.account(id).is_some() {
+    if let Some(id) = select
+        && settings.account(id).is_some() {
             settings.selected = id;
         }
-    }
     if settings.account(settings.selected).is_none() {
         settings.selected = settings.accounts[0].id;
     }
@@ -1959,8 +1954,8 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
             }
             Event::UserEvent(Ev::Notify { id, nid, title, body }) => {
-                if let Some(acc) = shell.settings.account(id) {
-                    if acc.notifications {
+                if let Some(acc) = shell.settings.account(id)
+                    && acc.notifications {
                         let name = acc.name.clone();
                         if let Some(handle) = web::notify(&shell.settings, &name, &title, &body) {
                             // Clicking the notification opens that account and the chat it is about.
@@ -1974,7 +1969,6 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                             });
                         }
                     }
-                }
             }
             Event::UserEvent(Ev::NotifyClick { id, nid }) => {
                 shell.select(id);
@@ -1984,11 +1978,10 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
             }
             Event::UserEvent(Ev::PageLoaded(id)) => {
-                if shell.settings.custom_js && !shell.demo {
-                    if let Some(v) = shell.views.get_mut(&id) {
+                if shell.settings.custom_js && !shell.demo
+                    && let Some(v) = shell.views.get_mut(&id) {
                         v.js_due = Some(Instant::now() + Duration::from_secs(3));
                     }
-                }
             }
             Event::UserEvent(Ev::Title { id, title }) => {
                 let demo = shell.demo;
@@ -2040,11 +2033,10 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                             }
                         }
                         Some("reload") => {
-                            if let Some(v) = shell.views.get(&shell.settings.selected) {
-                                if !shell.demo {
+                            if let Some(v) = shell.views.get(&shell.settings.selected)
+                                && !shell.demo {
                                     let _ = v.webview.reload();
                                 }
-                            }
                         }
                         Some("key") => {
                             let k = v["k"].as_str().unwrap_or("").to_string();
@@ -2161,13 +2153,11 @@ fn find_dictionaries() -> Vec<String> {
         if let Ok(rd) = std::fs::read_dir(dir) {
             for e in rd.flatten() {
                 let p = e.path();
-                if p.extension().and_then(|e| e.to_str()) == Some("dic") {
-                    if let Some(st) = p.file_stem().and_then(|x| x.to_str()) {
-                        if !out.contains(&st.to_string()) {
+                if p.extension().and_then(|e| e.to_str()) == Some("dic")
+                    && let Some(st) = p.file_stem().and_then(|x| x.to_str())
+                        && !out.contains(&st.to_string()) {
                             out.push(st.to_string());
                         }
-                    }
-                }
             }
         }
     }

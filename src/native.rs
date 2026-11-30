@@ -211,11 +211,10 @@ impl Store {
     /// The phone-number address for a hidden id, when known (else the address itself).
     fn canonical(&self, id: &str) -> String {
         let id = bare(id);
-        if id.ends_with("@lid") {
-            if let Some(pn) = self.links.get(&id) {
+        if id.ends_with("@lid")
+            && let Some(pn) = self.links.get(&id) {
                 return pn.clone();
             }
-        }
         id
     }
 
@@ -378,7 +377,7 @@ impl Store {
 
     fn is_me(&self, id: &str) -> bool {
         let id = bare(id);
-        !self.me.is_empty() && self.me.iter().any(|m| *m == id)
+        !self.me.is_empty() && self.me.contains(&id)
     }
 
     fn find(&self, chat: &str, id: &str) -> Option<&Msg> {
@@ -440,12 +439,11 @@ fn content(m: &wa::Message) -> Option<Msg> {
     use whatsapp_rust::buffa::Message as _;
     let m = m.get_base_message();
     let mut out = Msg { mentions: mentions(m), ..Default::default() };
-    if let Some(ci) = m.context_info() {
-        if let Some(id) = ci.stanza_id.clone().filter(|s| !s.is_empty()) {
-            let text = ci.quoted_message.as_option().and_then(|q| content(q)).map(|q| label(&q)).unwrap_or_default();
+    if let Some(ci) = m.context_info()
+        && let Some(id) = ci.stanza_id.clone().filter(|s| !s.is_empty()) {
+            let text = ci.quoted_message.as_option().and_then(content).map(|q| label(&q)).unwrap_or_default();
             out.quote = Some(Quote { id, sender: ci.participant.clone().unwrap_or_default(), text });
         }
-    }
     let text = |c: &Option<String>| c.clone().unwrap_or_default();
     if let Some(i) = m.image_message.as_option() {
         (out.kind, out.media, out.mime, out.text) = ("image".into(), b64(&i.encode_to_vec()), text(&i.mimetype), text(&i.caption));
@@ -624,11 +622,10 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
 fn describe(m: &wa::Message) -> Option<String> {
     // Disappearing, view-once and edited messages wrap the real one.
     let m = m.get_base_message();
-    if let Some(t) = m.text_content() {
-        if !t.trim().is_empty() {
+    if let Some(t) = m.text_content()
+        && !t.trim().is_empty() {
             return Some(t.to_string());
         }
-    }
     let caption = |c: &Option<String>| c.as_deref().filter(|c| !c.is_empty()).map(|c| format!(" {c}")).unwrap_or_default();
     if let Some(i) = m.image_message.as_option() {
         return Some(format!("📷 Photo{}", caption(&i.caption)));

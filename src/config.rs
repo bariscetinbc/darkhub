@@ -427,7 +427,7 @@ pub fn custom_dir(kind: &str, account: Option<u32>) -> PathBuf {
 pub fn default_download_dir() -> PathBuf {
     directories::UserDirs::new()
         .and_then(|u| u.download_dir().map(|p| p.to_path_buf()))
-        .unwrap_or_else(|| std::env::temp_dir())
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 impl Settings {
@@ -634,10 +634,9 @@ pub fn open_settings(page: &str) {
 /// The program to start again later: the AppImage file itself when running as one
 /// (the running copy lives in a temporary mount that disappears on exit).
 pub fn program_path() -> String {
-    if let Ok(appimage) = std::env::var("APPIMAGE") {
-        if !appimage.is_empty() {
+    if let Ok(appimage) = std::env::var("APPIMAGE")
+        && !appimage.is_empty() {
             return appimage;
         }
-    }
     std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| APP_ID.into())
 }

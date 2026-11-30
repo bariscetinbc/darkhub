@@ -263,11 +263,10 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
 pub(crate) fn custom_files(settings: &Settings, id: u32, kind: &str) -> String {
     let mut out = String::new();
     let mut files = config::list_custom(kind, None);
-    if let Some(acc) = settings.account(id) {
-        if acc.custom_mode == "extend" {
+    if let Some(acc) = settings.account(id)
+        && acc.custom_mode == "extend" {
             files.extend(config::list_custom(kind, Some(id)));
         }
-    }
     for f in files {
         if let Ok(t) = std::fs::read_to_string(&f) {
             out.push_str(&format!("\n/* {} */\n", f.display()));
