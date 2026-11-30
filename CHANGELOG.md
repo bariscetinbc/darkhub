@@ -28,6 +28,8 @@
 - Native WhatsApp plays videos and voice messages inside the chat (with seeking), shows photo previews at
   once, and opens pictures in a full-window viewer (arrow keys for the next/previous picture, Save, or
   "Open with another app"). Documents such as PDFs still open in your usual app.
+- The picture viewer zooms: Ctrl + scroll wheel (towards the mouse), the − / + buttons or keys, 0 to fit,
+  double-click; drag to move around. Ctrl + scroll up on a picture in the chat opens it zoomed.
 
 ### Known limitations
 

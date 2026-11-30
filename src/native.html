@@ -176,7 +176,16 @@ input, textarea { font: inherit; color: var(--text); }
 #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 30; display: none; align-items: center; justify-content: center; }
 #viewer.show { display: flex; animation: fade .2s ease; }
 @keyframes fade { from { opacity: 0; } }
-#viewer img { max-width: 92vw; max-height: 86vh; object-fit: contain; border-radius: 4px; box-shadow: 0 10px 40px rgba(0,0,0,.6); animation: rise .25s ease-out; }
+#viewer img { max-width: 92vw; max-height: 86vh; object-fit: contain; border-radius: 4px; box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  animation: rise .25s ease-out; transform-origin: 0 0; transition: transform .12s ease-out; cursor: zoom-in; user-select: none; -webkit-user-drag: none; }
+#viewer.zoomed img { cursor: grab; }
+#viewer.dragging img { cursor: grabbing; transition: none; }
+#viewer .top, #viewer .nav, #viewer .cap { z-index: 2; }
+#viewer { overflow: hidden; }
+#viewer .top { background: linear-gradient(rgba(0,0,0,.75), rgba(0,0,0,0)); padding-bottom: 22px; }
+#viewer .cap:not(:empty) { background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 10px; }
+#viewer .zoom { display: flex; align-items: center; gap: 2px; background: rgba(255,255,255,.08); border-radius: 18px; margin-right: 6px; }
+#viewer .zoom span { min-width: 48px; text-align: center; font-size: 13px; cursor: pointer; }
 #viewer .top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px; padding: 12px 16px; color: #fff; }
 #viewer .top .who { flex: 1; font-weight: 600; }
 #viewer .top button, #viewer .nav { color: #fff; padding: 8px 12px; border-radius: 18px; font-size: 14px; }
@@ -248,7 +257,9 @@ input, textarea { font: inherit; color: var(--text); }
 </div>
 <div id="toast"></div>
 <div id="pop"></div>
-<div id="viewer"><div class="top"><span class="who" id="vWho"></span><button id="vSave">Save</button><button id="vOpen">Open with another app</button><button id="vClose" title="Close">✕</button></div>
+<div id="viewer"><div class="top"><span class="who" id="vWho"></span>
+  <div class="zoom"><button id="vOut" title="Zoom out (−)">−</button><span id="vPct" title="Fit to window (0)">100%</span><button id="vIn" title="Zoom in (+)">+</button></div>
+  <button id="vSave">Save</button><button id="vOpen">Open with another app</button><button id="vClose" title="Close">✕</button></div>
   <button class="nav prev" id="vPrev" title="Previous">‹</button><img id="vImg" alt=""><button class="nav next" id="vNext" title="Next">›</button><div class="cap" id="vCap"></div></div>
 
 <script>
@@ -439,6 +450,7 @@ function pictures() { return Object.values(msgs).filter((m) => m.kind === "image
 function view(id) {
   const m = msgs[id]; if (!m) return;
   vId = id;
+  zoomReset();
   $("vWho").textContent = (m.me ? "You" : (m.sender || $("title").textContent)) + " · " + when(m.ts);
   $("vCap").textContent = m.text || "";
   $("vImg").src = cache[id] || m.thumb || "";
@@ -449,7 +461,61 @@ function view(id) {
   $("viewer").classList.add("show");
 }
 function viewStep(d) { const list = pictures(), i = list.findIndex((x) => x.id === vId); if (list[i + d]) view(list[i + d].id); }
-function closeViewer() { $("viewer").classList.remove("show"); vId = null; }
+function closeViewer() { $("viewer").classList.remove("show"); vId = null; zoomReset(); }
+
+// Zoom: Ctrl + scroll wheel (towards the mouse), + and − (buttons or keys), 0 to fit, double-click;
+// drag to move around a zoomed picture.
+let zoom = 1, panX = 0, panY = 0, drag = null;
+function zoomApply() {
+  const img = $("vImg");
+  img.style.transform = zoom === 1 ? "" : `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  $("vPct").textContent = Math.round(zoom * 100) + "%";
+  $("viewer").classList.toggle("zoomed", zoom > 1);
+}
+function zoomReset() { zoom = 1; panX = 0; panY = 0; zoomApply(); }
+// Zoom to `z`, keeping the picture point under (cx, cy) on screen where it is.
+function zoomTo(z, cx, cy) {
+  const img = $("vImg");
+  z = Math.min(8, Math.max(1, z));
+  if (z === 1) { zoomReset(); return; }
+  // The untransformed box (the viewer is fixed at the window's corner); transform-origin is its
+  // top-left corner. Worked out from the target state, so it stays right mid-animation.
+  const baseX = img.offsetLeft, baseY = img.offsetTop;
+  const left = baseX + panX, top = baseY + panY;
+  if (cx === undefined) { cx = left + img.offsetWidth * zoom / 2; cy = top + img.offsetHeight * zoom / 2; }
+  const px = (cx - left) / zoom, py = (cy - top) / zoom;
+  panX = cx - baseX - px * z;
+  panY = cy - baseY - py * z;
+  zoom = z;
+  zoomApply();
+}
+$("viewer").addEventListener("wheel", (e) => {
+  if (!vId) return;
+  e.preventDefault();
+  // Ctrl + wheel always zooms; a plain wheel zooms too in the viewer (nothing else to scroll).
+  const step = Math.exp(-Math.sign(e.deltaY) * (e.ctrlKey ? 0.18 : 0.12));
+  zoomTo(zoom * step, e.clientX, e.clientY);
+}, { passive: false });
+$("vImg").addEventListener("dblclick", (e) => { e.stopPropagation(); if (zoom > 1) zoomReset(); else zoomTo(2.5, e.clientX, e.clientY); });
+$("vImg").addEventListener("mousedown", (e) => {
+  if (zoom <= 1 || e.button !== 0) return;
+  e.preventDefault(); drag = { x: e.clientX - panX, y: e.clientY - panY, moved: false };
+  $("viewer").classList.add("dragging");
+});
+window.addEventListener("mousemove", (e) => { if (!drag) return; panX = e.clientX - drag.x; panY = e.clientY - drag.y; drag.moved = true; zoomApply(); });
+window.addEventListener("mouseup", () => { if (drag) { drag = null; $("viewer").classList.remove("dragging"); } });
+$("vImg").addEventListener("click", (e) => e.stopPropagation());
+$("vIn").onclick = (e) => { e.stopPropagation(); zoomTo(zoom * 1.4); };
+$("vOut").onclick = (e) => { e.stopPropagation(); zoomTo(zoom / 1.4); };
+$("vPct").onclick = (e) => { e.stopPropagation(); zoomReset(); };
+// Ctrl + wheel over a picture in the chat opens it in the viewer, zoomed in.
+$("msgs").addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  const p = e.target.closest(".pic"), b = p && p.closest(".msg"), m = b && msgs[b.dataset.id];
+  if (!m || m.kind !== "image") return;
+  e.preventDefault();
+  if (e.deltaY < 0) { view(m.id); requestAnimationFrame(() => zoomTo(1.6)); }
+}, { passive: false });
 $("vClose").onclick = closeViewer;
 $("vPrev").onclick = (e) => { e.stopPropagation(); viewStep(-1); };
 $("vNext").onclick = (e) => { e.stopPropagation(); viewStep(1); };
@@ -676,8 +742,11 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && /^[1-9,qQrR]$/.test(e.key)) { e.preventDefault(); post({ t: "key", k: e.key.toLowerCase() }); }
   if ($("viewer").classList.contains("show")) {
     if (e.key === "Escape") closeViewer();
-    if (e.key === "ArrowLeft") viewStep(-1);
-    if (e.key === "ArrowRight") viewStep(1);
+    if (e.key === "ArrowLeft" && zoom === 1) viewStep(-1);
+    if (e.key === "ArrowRight" && zoom === 1) viewStep(1);
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomTo(zoom * 1.4); }
+    if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomTo(zoom / 1.4); }
+    if (e.key === "0") { e.preventDefault(); zoomReset(); }
     return;
   }
   if (e.key === "Escape" && pop.classList.contains("show")) { closePop(); return; }
