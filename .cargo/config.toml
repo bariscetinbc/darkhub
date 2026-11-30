@@ -1,0 +1,4 @@
+# The Chromium engine (CEF) used for accounts that need calls on Linux is downloaded once here,
+# not into every build folder.
+[env]
+CEF_PATH = { value = "target/cef", relative = true }

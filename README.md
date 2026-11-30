@@ -76,6 +76,11 @@ inspiration and colour values from [ZapFast](https://github.com/crmne/zapfast) (
 independent rewrite of ZapZap's features. Native WhatsApp uses the
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) library (MIT licence), the same one ZapFast is built on.
 
+On Linux, Teams (and any account set to "Engine: Chromium") is drawn by the
+[Chromium Embedded Framework](https://bitbucket.org/chromiumembedded/cef) (BSD licence; Chromium's own licences
+are in `CHROMIUM-CREDITS.html`), used through [cef-rs](https://github.com/tauri-apps/cef-rs) (MIT/Apache-2.0),
+because the system's web engine has no calling support. The prebuilt Chromium has no H.264 video.
+
 Built with [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/tauri-apps/tao),
 [egui/eframe](https://github.com/emilk/egui), [ksni](https://github.com/iovxw/ksni) and
 [notify-rust](https://github.com/hoodie/notify-rust).

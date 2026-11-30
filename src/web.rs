@@ -263,8 +263,8 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
         "box-shadow:0 8px 28px rgba(0,0,0,.5);display:flex;gap:12px;align-items:center";
       const t = document.createElement("div");
       t.style.flex = "1";
-      t.textContent = "Calls can't run inside ZapDark's window on Linux: the system's browser engine has no calling support. " +
-        "Chats work as usual. For calls, set this account to \u201cOwn Chrome window\u201d in Settings \u2192 Accounts, or open Teams in your browser.";
+      t.textContent = "This account uses the system's browser engine, which has no calling support. Chats work as usual. " +
+        "For calls, choose \u201cEngine: Chromium\u201d for it in Settings \u2192 Accounts (it stays in this window).";
       const open = document.createElement("a");
       open.textContent = "Open in browser";
       open.href = location.hostname.endsWith("live.com") ? "https://teams.live.com/" : "https://teams.microsoft.com/";

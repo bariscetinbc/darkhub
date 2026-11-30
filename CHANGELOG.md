@@ -2,11 +2,13 @@
 
 ## Next
 
-- **Teams calls on Linux**: a Teams account now opens in its own Chrome (or Chromium, Edge, Brave,
-  Vivaldi) app window with its own profile, so calls, meetings and screen sharing work. ZapDark keeps it on
-  the account bar with its unread count, brings the window forward when you click it, and closes it when you
-  quit. Choose per account in Settings → Accounts: "Automatic", "Inside ZapDark (no calls)" or "Own Chrome
-  window"; any web account can use it. Needs a Chrome-based browser installed; without one nothing changes.
+- **Teams calls inside ZapDark on Linux**: a Teams account is now drawn by a built-in Chromium engine
+  (CEF), right in ZapDark's window like every other account, so calls and meetings, microphone, camera
+  and notifications work. Each account keeps its own sign-in. The system's engine (WebKitGTK) has no
+  calling support, so it stays for the other accounts, which are lighter that way. Choose per account in
+  Settings → Accounts: "Engine: automatic", "system" or "Chromium". Sign in to Teams once after updating.
+- Fixed: the SQLite built into ZapDark no longer replaces the system's copy inside other libraries (it
+  crashed Chromium and caused "database is locked" warnings from the web engine).
 - Web accounts can use the microphone and camera (for example, recording voice messages in WhatsApp Web),
   subject to Settings → Permissions; the browser engine had them switched off.
 - Teams: the repeating "You can't receive or make calls right now" box is closed and replaced by a short

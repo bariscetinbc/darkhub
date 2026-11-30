@@ -279,16 +279,16 @@ function pAccounts(c) {
     reset.title = native ? "Logs this computer out of WhatsApp and shows a new code to link again."
       : "Wipes this account's login on this computer and shows a new code. Fixes a page stuck after logging out.";
     if (native) ua.style.display = "none";   // no web page, so no browser identity
-    // Where a web account runs: inside ZapDark, or its own Chrome window (calls need that on Linux).
+    // Which engine draws a web account (Linux): Chromium can make calls, the system's engine can't.
     const eng = el("select");
-    if (!native && S.chrome) {
-      const auto = a.service === "teams" ? `Automatic (${S.chrome} window, calls work)` : "Automatic (inside ZapDark)";
-      for (const [v, t] of [["", auto], ["webkit", "Inside ZapDark (no calls)"], ["chrome", `Own ${S.chrome} window (calls work)`]]) {
-        const o = el("option", null, t); o.value = v; if ((a.engine || "") === v) o.selected = true; eng.appendChild(o);
+    if (!native && S.chromium) {
+      const auto = a.service === "teams" ? "Engine: automatic (Chromium, calls work)" : "Engine: automatic (system, lighter)";
+      for (const [v, t] of [["", auto], ["webkit", "Engine: system (lighter, no calls)"], ["chromium", "Engine: Chromium (calls work)"]]) {
+        const o = el("option", null, t); o.value = v; if ((a.engine === "chrome" ? "chromium" : (a.engine || "")) === v) o.selected = true; eng.appendChild(o);
       }
-      eng.title = "Calls and screen sharing need a Chrome-based browser: the engine built into Linux has none.";
+      eng.title = "Calls and screen sharing need Chromium: the browser engine built into Linux has no calling support. Both draw inside this window.";
       eng.onchange = () => post({ t: "acct_update", id: a.id, field: "engine", value: eng.value });
-      if ((a.engine === "chrome" || (!a.engine && a.service === "teams"))) ua.style.display = "none";  // Chrome uses its own identity
+      if (a.engine === "chromium" || a.engine === "chrome" || (!a.engine && a.service === "teams")) ua.style.display = "none";  // Chromium uses its own identity
     } else eng.style.display = "none";
     r2.append(lab("On"), on, lab("Notifications"), nt, el("div", "grow"), reset, eng, ua);
     box.appendChild(r2);

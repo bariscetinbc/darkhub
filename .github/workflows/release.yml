@@ -26,12 +26,20 @@ jobs:
             file desktop-file-utils patchelf librsvg2-dev \
             glib-networking libproxy1-plugin-gsettings gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-libav gstreamer1.0-tools libgstreamer1.0-0
+      # Chromium (CEF) for accounts that need calls: downloaded once per version, kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: target/cef
+          key: cef-${{ runner.os }}-158.0.6
       - name: Build
         run: cargo build --release --locked
       - name: Package tarball
         run: |
           mkdir -p dist/zapdark
           cp target/release/zapdark LICENSE README.md assets/icon.png packaging/zapdark.desktop dist/zapdark/
+          # Chromium's engine files sit beside the program (libcef.so is found there).
+          (cd target/release && cp -L libcef.so *.pak icudtl.dat v8_context_snapshot.bin libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json ../../dist/zapdark/ && cp -rL locales ../../dist/zapdark/)
+          cp target/cef/*/cef_linux_x86_64/CREDITS.html dist/zapdark/CHROMIUM-CREDITS.html || true
           tar -C dist -czf dist/zapdark-linux-x86_64.tar.gz zapdark
       - name: Package AppImage
         run: |
@@ -39,6 +47,9 @@ jobs:
           APPDIR="$PWD/AppDir"
           mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/512x512/apps"
           cp target/release/zapdark "$APPDIR/usr/bin/"
+          (cd target/release && cp -L libcef.so *.pak icudtl.dat v8_context_snapshot.bin libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json "$APPDIR/usr/bin/" && cp -rL locales "$APPDIR/usr/bin/")
+          mkdir -p "$APPDIR/usr/share/doc/zapdark"
+          cp target/cef/*/cef_linux_x86_64/CREDITS.html "$APPDIR/usr/share/doc/zapdark/CHROMIUM-CREDITS.html" || true
           cp packaging/zapdark.desktop "$APPDIR/usr/share/applications/"
           cp assets/icon.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/zapdark.png"
           # The browser engine's helper programs (web pages and network run in them).
@@ -79,6 +90,8 @@ jobs:
           ./dist/ZapDark-x86_64.AppImage --appimage-extract >/dev/null
           ls squashfs-root/usr/lib/gio/modules
           test -f squashfs-root/usr/lib/gio/modules/libgiognutls.so
+          test -f squashfs-root/usr/bin/libcef.so
+          test -f squashfs-root/usr/bin/icudtl.dat
           test -x squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
           grep -q 'cd "$HERE/usr"' squashfs-root/AppRun
           ls squashfs-root/usr/lib/gstreamer-1.0 | head -5 || true

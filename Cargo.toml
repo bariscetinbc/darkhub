@@ -27,6 +27,8 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 gtk = "0.19"
+# Chromium (CEF), drawn inside the window for accounts that need calls: Linux's own engine has no WebRTC.
+cef = { version = "158", default-features = false }
 ksni = { version = "0.3.8", features = ["blocking"] }
 signal-hook = "0.3"
 webkit2gtk = "3"

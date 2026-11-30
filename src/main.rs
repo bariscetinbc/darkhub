@@ -17,7 +17,7 @@ mod config;
 #[cfg(not(target_os = "linux"))]
 mod icons;
 #[cfg(target_os = "linux")]
-mod chrome;
+mod chromium;
 #[cfg(target_os = "linux")]
 mod native;
 #[cfg(target_os = "linux")]
@@ -95,6 +95,10 @@ fn fail(e: impl std::fmt::Display) -> ! {
 /// Linux: one window with the account bar, the chats and the settings.
 #[cfg(target_os = "linux")]
 fn main() {
+    // Chromium's helper processes run this program again: they stop here.
+    if let Some(code) = chromium::run_helper_process() {
+        std::process::exit(code);
+    }
     let a = parse_args();
     let start_hidden = a.screenshot.is_none() && (a.hidden || config::Settings::load().start_hidden);
     if let Err(e) = shell::run(a.select, a.screenshot, start_hidden) {
