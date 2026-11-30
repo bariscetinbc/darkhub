@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+- **Native WhatsApp inside ZapDark (Linux)**: a "WhatsApp (native)" account now links and chats right
+  in ZapDark's window, with no browser and no separate program. Link by scanning a QR code or with an
+  8-character code typed on your phone; the phone lists it under *Linked devices* by ZapDark's name.
+  Chat list with search, conversations, sending text, unread badges and notifications (click one to
+  open the chat). Built on the [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) library (MIT).
+- "Log out and link again" and "Remove" on a native account also remove it from the phone's list.
+- ZapFast is no longer included or started; the download is smaller and builds faster.
+- Pictures taken with `--screenshot` no longer come out empty when the window is in the background.
+
+### Known limitations
+
+- Native WhatsApp shows text; photos, voice messages and other media appear as a label
+  ("📷 Photo") and are read on the phone. Use a regular WhatsApp account for media and calls.
+- Native WhatsApp is Linux-only for now; Windows and macOS ask you to use a regular WhatsApp account.
+
 ## 1.0.0
 
 First stable release.
@@ -25,4 +42,3 @@ First stable release.
 - The macOS build is not signed: right-click the app and choose **Open** the first time.
 - The AppImage uses an older browser engine than most current desktops, so it keeps its own logins:
   link each account once in it.
-- ZapFast (native WhatsApp) shows its own tray icon next to ZapDark's.

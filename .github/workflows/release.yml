@@ -12,35 +12,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The native WhatsApp engine: ZapFast (MIT, https://github.com/crmne/zapfast), included in
-  # vendor/zapfast and built the way its own releases are (Debian 12, so it runs on most Linux systems).
-  zapfast-linux:
-    runs-on: ubuntu-latest
-    container: debian:12
-    steps:
-      - name: Build dependencies
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config \
-            libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev \
-            libpipewire-0.3-dev clang libclang-dev cmake perl
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build ZapFast
-        run: cargo build --locked --release --manifest-path vendor/zapfast/Cargo.toml --target-dir native-target
-      - name: Collect
-        run: |
-          mkdir out
-          cp native-target/release/zapfast out/
-          cp vendor/zapfast/LICENSE out/LICENSE-ZapFast.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zapfast-linux
-          path: out/
-
   linux:
-    needs: zapfast-linux
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -55,20 +27,11 @@ jobs:
             glib-networking libproxy1-plugin-gsettings gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-libav gstreamer1.0-tools libgstreamer1.0-0
       - name: Build
-        # ZapFast for Linux comes from the Debian 12 job above.
-        env:
-          ZAPDARK_SKIP_NATIVE: "1"
         run: cargo build --release --locked
-      - uses: actions/download-artifact@v4
-        with:
-          name: zapfast-linux
-          path: zapfast-bin
       - name: Package tarball
         run: |
-          chmod +x zapfast-bin/zapfast
           mkdir -p dist/zapdark
           cp target/release/zapdark LICENSE README.md assets/icon.png packaging/zapdark.desktop dist/zapdark/
-          cp zapfast-bin/zapfast zapfast-bin/LICENSE-ZapFast.txt dist/zapdark/
           tar -C dist -czf dist/zapdark-linux-x86_64.tar.gz zapdark
       - name: Package AppImage
         run: |
@@ -104,10 +67,6 @@ jobs:
           # browser engine's helper programs are found relative to.
           rm -f "$APPDIR/AppRun" "$APPDIR/AppRun.wrapped"
           install -m 755 packaging/AppRun "$APPDIR/AppRun"
-          # The native WhatsApp engine uses the system's sound and graphics libraries, so it is
-          # added after linuxdeploy (which would otherwise bundle older copies for it).
-          install -m 755 zapfast-bin/zapfast "$APPDIR/usr/bin/zapfast"
-          install -m 644 zapfast-bin/LICENSE-ZapFast.txt "$APPDIR/usr/share/LICENSE-ZapFast.txt"
           gio-querymodules "$APPDIR/usr/lib/gio/modules" || true
           # Point the engine at its bundled helpers (same length: /usr -> ././, relative to AppRun's folder).
           find "$APPDIR" -name 'libwebkit2gtk-4.1.so*' -type f -exec sed -i -e 's|/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1|././/lib/x86_64-linux-gnu/webkit2gtk-4.1|g' {} \;
@@ -121,7 +80,6 @@ jobs:
           ls squashfs-root/usr/lib/gio/modules
           test -f squashfs-root/usr/lib/gio/modules/libgiognutls.so
           test -x squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
-          test -x squashfs-root/usr/bin/zapfast
           grep -q 'cd "$HERE/usr"' squashfs-root/AppRun
           ls squashfs-root/usr/lib/gstreamer-1.0 | head -5 || true
       - name: Run the AppImage (it must start its browser engine and draw)
@@ -157,11 +115,6 @@ jobs:
           New-Item -ItemType Directory -Force dist/ZapDark | Out-Null
           Copy-Item target/release/zapdark.exe dist/ZapDark/ZapDark.exe
           Copy-Item LICENSE, README.md dist/ZapDark/
-          # build.rs builds the native WhatsApp engine (ZapFast) next to ZapDark.
-          if (Test-Path target/release/zapfast.exe) {
-            Copy-Item target/release/zapfast.exe dist/ZapDark/zapfast.exe
-            Copy-Item vendor/zapfast/LICENSE dist/ZapDark/LICENSE-ZapFast.txt
-          } else { Write-Warning "native WhatsApp engine missing" }
           Compress-Archive -Path dist/ZapDark/* -DestinationPath dist/zapdark-windows-x86_64.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -189,12 +142,6 @@ jobs:
           lipo -create -output "$APP/Contents/MacOS/zapdark" \
             target/aarch64-apple-darwin/release/zapdark target/x86_64-apple-darwin/release/zapdark
           sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
-          # build.rs built the native WhatsApp engine (ZapFast) next to ZapDark for each architecture.
-          if [ -f target/aarch64-apple-darwin/release/zapfast ] && [ -f target/x86_64-apple-darwin/release/zapfast ]; then
-            lipo -create -output "$APP/Contents/MacOS/zapfast" \
-              target/aarch64-apple-darwin/release/zapfast target/x86_64-apple-darwin/release/zapfast
-            cp vendor/zapfast/LICENSE "$APP/Contents/Resources/LICENSE-ZapFast.txt"
-          fi
           ICONSET=icon.iconset; mkdir -p $ICONSET
           for s in 16 32 64 128 256 512; do
             sips -z $s $s assets/icon.png --out $ICONSET/icon_${s}x${s}.png >/dev/null
@@ -213,7 +160,6 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
-      # Only the packages: the Linux ZapFast build is an input to them, not a download of its own.
       - uses: actions/download-artifact@v4
         with:
           pattern: "{linux,windows,macos}"

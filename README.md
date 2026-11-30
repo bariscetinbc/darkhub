@@ -14,10 +14,9 @@ Several accounts, tray, notifications and a true AMOLED black theme. Written in 
 - **Many accounts, many services** – WhatsApp, Telegram, Google Messages, Microsoft Teams, Slack,
   Discord, Facebook Messenger, Instagram, Google Chat and Element (Matrix). Each account keeps its
   own login on your computer; add the same service more than once.
-- **Native WhatsApp** – a "WhatsApp (native)" account uses [ZapFast](https://github.com/crmne/zapfast)'s own
-  WhatsApp connection instead of WhatsApp Web: link with a QR code or an 8-character phone code, chats kept
-  encrypted on your computer. It opens in ZapFast's window, coloured to match ZapDark's theme. ZapFast's source
-  (MIT licence) is included in `vendor/zapfast` and built automatically with ZapDark: nothing else to install.
+- **Native WhatsApp (Linux)** – a "WhatsApp (native)" account talks to WhatsApp directly, with no browser,
+  right in ZapDark's window: link with a QR code or an 8-character phone code, then read and send text
+  messages, with unread badges and notifications. Built on [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) (MIT).
 - **Darker look** – Midnight and AMOLED black themes that also recolour WhatsApp's chats, plus Dark,
   Light and System. Pick an accent colour.
 - **Everything in one window** – an account bar on the left (Small to Extra large), with unread badges,
@@ -51,9 +50,8 @@ See [CHANGELOG.md](CHANGELOG.md), including the known limitations.
 ## Build from source
 
 ```sh
-# Linux (Debian/Ubuntu): sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxkbcommon-dev \
-#   libasound2-dev libpipewire-0.3-dev libopus-dev clang   (cmake optional)
-cargo build --release   # also builds the native WhatsApp engine next to ZapDark (first time: a few minutes)
+# Linux (Debian/Ubuntu): sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxkbcommon-dev
+cargo build --release
 ./target/release/zapdark
 ```
 
@@ -75,8 +73,8 @@ of the window and exit).
 
 The feature set follows [ZapZap](https://github.com/rafatosta/zapzap) (GPL-3.0) and the dark look takes its
 inspiration and colour values from [ZapFast](https://github.com/crmne/zapfast) (MIT). ZapDark is an
-independent rewrite of ZapZap's features. ZapFast's source is included in `vendor/zapfast` (MIT licence, changes listed in
-`vendor/zapfast/ZAPDARK-CHANGES.md`) and built as ZapDark's native WhatsApp engine, a program shipped next to ZapDark.
+independent rewrite of ZapZap's features. Native WhatsApp uses the
+[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) library (MIT licence), the same one ZapFast is built on.
 
 Built with [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/tauri-apps/tao),
 [egui/eframe](https://github.com/emilk/egui), [ksni](https://github.com/iovxw/ksni) and

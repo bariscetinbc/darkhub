@@ -1,0 +1,600 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 ZapDark contributors
+//! Native WhatsApp inside ZapDark: the whatsapp-rust library (MIT,
+//! https://github.com/oxidezap/whatsapp-rust) speaks WhatsApp's own protocol, with no web page.
+//! Each native account runs one session on a background thread: it links the account (QR code
+//! or phone-number code), keeps the chats on this computer, and sends and receives text.
+//! The account's page (native.html) draws it; this module talks to that page through JavaScript
+//! calls (`zdNative.*`) handed to the main window.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use whatsapp_rust::pair_code::PairCodeOptions;
+use whatsapp_rust::prelude::*;
+
+/// What a session tells the main window.
+pub enum Update {
+    /// JavaScript to run in the account's page.
+    Js(String),
+    /// Unread chats, for the badge.
+    Unread(u32),
+    /// Whether the account still has to be linked.
+    NeedsLogin(bool),
+    /// A new message for a desktop notification.
+    /// `nid` lets a click on it open the chat (`window.__zdNotifyClick`).
+    Notify { nid: u64, title: String, body: String },
+}
+
+pub type Sink = Arc<dyn Fn(Update) + Send + Sync>;
+
+/// What the page (or the main window) asks of a session.
+#[derive(Debug)]
+pub enum Cmd {
+    /// The page has loaded: send it everything.
+    Ready,
+    Open(String),
+    Send { chat: String, text: String },
+    PairPhone(String),
+    UseQr,
+    Logout,
+    /// Log out and stop: the account is being removed.
+    Forget,
+    Shutdown,
+}
+
+/// Messages kept per chat on this computer.
+const KEEP_PER_CHAT: usize = 300;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Msg {
+    id: String,
+    from_me: bool,
+    sender: String,
+    text: String,
+    ts: i64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Chat {
+    id: String,
+    name: String,
+    group: bool,
+    ts: i64,
+    unread: u32,
+    messages: Vec<Msg>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Store {
+    chats: HashMap<String, Chat>,
+    /// Contact names (push names) by address.
+    names: HashMap<String, String>,
+}
+
+impl Store {
+    fn load(path: &Path) -> Self {
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    /// Saved readable only by the person (it holds message text).
+    fn save(&self, path: &Path) {
+        let Ok(text) = serde_json::to_string(self) else { return };
+        let tmp = path.with_extension("tmp");
+        let written = {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)
+                .and_then(|mut f| f.write_all(text.as_bytes()))
+        };
+        if written.is_ok() {
+            let _ = std::fs::rename(tmp, path);
+        }
+    }
+
+    fn display_name(&self, id: &str) -> String {
+        if let Some(c) = self.chats.get(id).filter(|c| !c.name.is_empty()) {
+            return c.name.clone();
+        }
+        if let Some(n) = self.names.get(id).filter(|n| !n.is_empty()) {
+            return n.clone();
+        }
+        let user = id.split('@').next().unwrap_or(id).split(':').next().unwrap_or(id);
+        if id.ends_with("@s.whatsapp.net") { format!("+{user}") } else { user.to_string() }
+    }
+
+    fn add(&mut self, chat_id: &str, group: bool, msg: Msg, count_unread: bool) -> bool {
+        let chat = self.chats.entry(chat_id.to_string()).or_insert_with(|| Chat {
+            id: chat_id.to_string(),
+            group,
+            ..Default::default()
+        });
+        if chat.messages.iter().any(|m| m.id == msg.id && !msg.id.is_empty()) {
+            return false;
+        }
+        chat.ts = chat.ts.max(msg.ts);
+        if count_unread && !msg.from_me {
+            chat.unread += 1;
+        }
+        if msg.from_me {
+            chat.unread = 0;
+        }
+        let pos = chat.messages.partition_point(|m| m.ts <= msg.ts);
+        chat.messages.insert(pos, msg);
+        if chat.messages.len() > KEEP_PER_CHAT {
+            let extra = chat.messages.len() - KEEP_PER_CHAT;
+            chat.messages.drain(..extra);
+        }
+        true
+    }
+
+    fn unread_total(&self) -> u32 {
+        self.chats.values().filter(|c| c.unread > 0).count() as u32
+    }
+
+    fn list_json(&self) -> serde_json::Value {
+        let mut chats: Vec<&Chat> = self.chats.values().filter(|c| !c.messages.is_empty() || !c.name.is_empty()).collect();
+        chats.sort_by(|a, b| b.ts.cmp(&a.ts));
+        serde_json::Value::Array(
+            chats
+                .iter()
+                .take(500)
+                .map(|c| {
+                    let last = c.messages.last();
+                    serde_json::json!({
+                        "id": c.id, "name": self.display_name(&c.id), "group": c.group, "ts": c.ts, "unread": c.unread,
+                        "last": last.map(|m| m.text.clone()).unwrap_or_default(),
+                        "last_me": last.map(|m| m.from_me).unwrap_or(false),
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    fn messages_json(&self, id: &str) -> serde_json::Value {
+        let Some(c) = self.chats.get(id) else { return serde_json::json!([]) };
+        serde_json::Value::Array(c.messages.iter().map(|m| self.msg_json(c.group, m)).collect())
+    }
+
+    fn msg_json(&self, group: bool, m: &Msg) -> serde_json::Value {
+        let sender = if group && !m.from_me { self.display_name(&m.sender) } else { String::new() };
+        serde_json::json!({ "id": m.id, "me": m.from_me, "text": m.text, "ts": m.ts, "sender": sender })
+    }
+}
+
+/// Text for a message, or a short label for the kinds this view doesn't draw.
+fn describe(m: &wa::Message) -> Option<String> {
+    if let Some(t) = m.text_content() {
+        if !t.trim().is_empty() {
+            return Some(t.to_string());
+        }
+    }
+    let caption = |c: &Option<String>| c.as_deref().filter(|c| !c.is_empty()).map(|c| format!(" {c}")).unwrap_or_default();
+    if let Some(i) = m.image_message.as_option() {
+        return Some(format!("📷 Photo{}", caption(&i.caption)));
+    }
+    if let Some(v) = m.video_message.as_option() {
+        return Some(format!("🎥 Video{}", caption(&v.caption)));
+    }
+    if m.audio_message.is_set() {
+        return Some("🎤 Voice message".into());
+    }
+    if let Some(d) = m.document_message.as_option() {
+        return Some(format!("📄 {}", d.file_name.clone().unwrap_or_else(|| "Document".into())));
+    }
+    if m.sticker_message.is_set() {
+        return Some("Sticker".into());
+    }
+    if m.location_message.is_set() || m.live_location_message.is_set() {
+        return Some("📍 Location".into());
+    }
+    if m.contact_message.is_set() || m.contacts_array_message.is_set() {
+        return Some("👤 Contact".into());
+    }
+    if m.poll_creation_message.is_set() || m.poll_creation_message_v3.is_set() {
+        return Some("📊 Poll".into());
+    }
+    None
+}
+
+enum BotEv {
+    Qr(String),
+    PairCode(String),
+    Connected,
+    LoggedOut,
+    Disconnected,
+    PairError(String),
+    Message { chat: String, group: bool, push: String, msg: Msg },
+    History { chats: Vec<Chat>, names: Vec<(String, String)> },
+}
+
+fn history_from(hs: &wa::HistorySync) -> BotEv {
+    let mut chats = Vec::new();
+    for conv in &hs.conversations {
+        let id = conv.id.clone();
+        let group = id.ends_with("@g.us");
+        let name = conv.name.clone().or_else(|| conv.display_name.clone()).unwrap_or_default();
+        let mut chat = Chat { id: id.clone(), name, group, unread: conv.unread_count.unwrap_or(0), ..Default::default() };
+        for hm in &conv.messages {
+            let Some(w) = hm.message.as_option() else { continue };
+            let Some(text) = w.message.as_option().and_then(describe) else { continue };
+            let key = &w.key;
+            let ts = w.message_timestamp.unwrap_or(0) as i64;
+            chat.messages.push(Msg {
+                id: key.id.clone().unwrap_or_default(),
+                from_me: key.from_me.unwrap_or(false),
+                sender: key.participant.clone().or_else(|| w.participant.clone()).unwrap_or_else(|| id.clone()),
+                text,
+                ts,
+            });
+        }
+        chat.messages.sort_by_key(|m| m.ts);
+        chat.ts = chat.messages.last().map(|m| m.ts).unwrap_or(conv.conversation_timestamp.unwrap_or(0) as i64);
+        chats.push(chat);
+    }
+    let names = hs
+        .pushnames
+        .iter()
+        .filter_map(|p| Some((p.id.clone()?, p.pushname.clone()?)))
+        .collect();
+    BotEv::History { chats, names }
+}
+
+/// One native account's connection.
+pub struct Session {
+    tx: UnboundedSender<Cmd>,
+}
+
+impl Session {
+    /// `name` is what the phone lists under Linked devices.
+    pub fn start(dir: PathBuf, name: String, sink: Sink) -> Self {
+        let (tx, rx) = unbounded_channel();
+        std::thread::Builder::new()
+            .name("native-whatsapp".into())
+            .spawn(move || {
+                let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() else {
+                    sink(Update::Js("zdNative.status({state:'error', text:'Could not start the WhatsApp connection.'})".into()));
+                    return;
+                };
+                rt.block_on(run(dir, name, sink, rx));
+            })
+            .expect("native WhatsApp thread");
+        Self { tx }
+    }
+
+    pub fn send(&self, cmd: Cmd) {
+        let _ = self.tx.send(cmd);
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Cmd::Shutdown);
+    }
+}
+
+fn js(sink: &Sink, call: &str, arg: serde_json::Value) {
+    sink(Update::Js(format!("window.zdNative && zdNative.{call}({arg})")));
+}
+
+async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<Cmd>) {
+    let _ = std::fs::create_dir_all(&dir);
+    // The link keys and messages are for this person only.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let store_path = dir.join("chats.json");
+    let db_path = dir.join("whatsapp.db");
+    let mut store = Store::load(&store_path);
+    let mut phone: Option<String> = None;
+    let mut open: Option<String> = None;
+    let mut status = serde_json::json!({ "state": "connecting" });
+    let mut dirty_since: Option<Instant> = None;
+    let mut next_note: u64 = 1;
+
+    loop {
+        let (etx, mut erx) = unbounded_channel::<BotEv>();
+        let backend = match SqliteStore::open(db_path.to_string_lossy().as_ref()).await {
+            Ok(b) => b,
+            Err(e) => {
+                js(&sink, "status", serde_json::json!({ "state": "error", "text": format!("Couldn't open the account's storage: {e}") }));
+                while let Some(c) = rx.recv().await {
+                    if matches!(c, Cmd::Shutdown) {
+                        return;
+                    }
+                }
+                return;
+            }
+        };
+        let t = etx.clone();
+        let t2 = etx.clone();
+        let t3 = etx.clone();
+        let t4 = etx.clone();
+        let t5 = etx.clone();
+        let t6 = etx.clone();
+        let mut builder = Bot::builder()
+            .with_backend(backend)
+            .with_device_props(whatsapp_rust::wacore::store::DevicePropsOverride::new().with_os(name.clone()))
+            .on_qr_code(move |code, _timeout| {
+                let _ = t.send(BotEv::Qr(code));
+                async {}
+            })
+            .on_pair_code(move |code, _timeout| {
+                let _ = t2.send(BotEv::PairCode(code));
+                async {}
+            })
+            .on_connected(move |_client| {
+                let _ = t3.send(BotEv::Connected);
+                async {}
+            })
+            .on_logged_out(move |_info| {
+                let _ = t4.send(BotEv::LoggedOut);
+                async {}
+            })
+            .on_message(move |ctx| {
+                let info = &ctx.info;
+                let ev = describe(&ctx.message).map(|text| BotEv::Message {
+                    chat: info.source.chat.to_string(),
+                    group: info.source.is_group,
+                    push: info.push_name.to_string(),
+                    msg: Msg {
+                        id: info.id.to_string(),
+                        from_me: info.source.is_from_me,
+                        sender: info.source.sender.to_string(),
+                        text,
+                        ts: info.timestamp.timestamp(),
+                    },
+                });
+                if let Some(ev) = ev {
+                    let _ = t5.send(ev);
+                }
+                async {}
+            })
+            .on_event_for(
+                &[EventKind::HistorySync, EventKind::Disconnected, EventKind::PairError, EventKind::PairingCodeError],
+                move |event, _client| {
+                    let ev = match &*event {
+                        Event::HistorySync(h) => h.get().map(history_from),
+                        Event::Disconnected(_) => Some(BotEv::Disconnected),
+                        Event::PairError(e) => Some(BotEv::PairError(format!("{e:?}"))),
+                        Event::PairingCodeError(e) => Some(BotEv::PairError(format!("{e:?}"))),
+                        _ => None,
+                    };
+                    if let Some(ev) = ev {
+                        let _ = t6.send(ev);
+                    }
+                    async {}
+                },
+            );
+        if let Some(p) = &phone {
+            builder = builder.with_pair_code(PairCodeOptions { phone_number: p.clone(), ..Default::default() });
+        }
+        let bot = match builder.build().await {
+            Ok(b) => b,
+            Err(e) => {
+                js(&sink, "status", serde_json::json!({ "state": "error", "text": format!("Couldn't start: {e}") }));
+                return;
+            }
+        };
+        drop(etx);
+        let client = bot.client();
+        let mut handle = Some(bot.spawn());
+        let mut restart = false;
+        let mut wipe = false;
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
+
+        loop {
+            tokio::select! {
+                cmd = rx.recv() => {
+                    let Some(cmd) = cmd else { break };
+                    match cmd {
+                        Cmd::Shutdown => {
+                            store.save(&store_path);
+                            if let Some(h) = handle.take() {
+                                let _ = tokio::time::timeout(Duration::from_secs(3), h.shutdown()).await;
+                            }
+                            return;
+                        }
+                        Cmd::Ready => {
+                            js(&sink, "status", status.clone());
+                            js(&sink, "chats", store.list_json());
+                            if let Some(o) = &open {
+                                js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o) }));
+                            }
+                        }
+                        Cmd::Open(chat) => {
+                            if let Some(c) = store.chats.get_mut(&chat) {
+                                c.unread = 0;
+                            }
+                            js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat) }));
+                            open = Some(chat);
+                            js(&sink, "chats", store.list_json());
+                            sink(Update::Unread(store.unread_total()));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::Send { chat, text } => {
+                            let text = text.trim().to_string();
+                            if text.is_empty() { continue; }
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            match client.send_message(jid, wa::Message::text(text.clone())).await {
+                                Ok(sent) => {
+                                    let msg = Msg { id: format!("{:?}", sent), from_me: true, sender: String::new(), text, ts: chrono_now() };
+                                    let group = chat.ends_with("@g.us");
+                                    store.add(&chat, group, msg.clone(), false);
+                                    js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
+                                    js(&sink, "chats", store.list_json());
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "sendFailed", serde_json::json!({ "chat": chat, "text": format!("Not sent: {e}") })),
+                            }
+                        }
+                        Cmd::PairPhone(p) => {
+                            let digits: String = p.chars().filter(|c| c.is_ascii_digit()).collect();
+                            if digits.len() >= 7 {
+                                phone = Some(digits);
+                                restart = true;
+                                break;
+                            }
+                        }
+                        Cmd::UseQr => {
+                            phone = None;
+                            restart = true;
+                            break;
+                        }
+                        Cmd::Forget => {
+                            let _ = tokio::time::timeout(Duration::from_secs(8), client.logout()).await;
+                            if let Some(h) = handle.take() {
+                                let _ = tokio::time::timeout(Duration::from_secs(3), h.shutdown()).await;
+                            }
+                            return;
+                        }
+                        Cmd::Logout => {
+                            let _ = tokio::time::timeout(Duration::from_secs(10), client.logout()).await;
+                            wipe = true;
+                            sink(Update::NeedsLogin(true));
+                            sink(Update::Unread(0));
+                            js(&sink, "chats", serde_json::json!([]));
+                            store = Store::default();
+                            store.save(&store_path);
+                            open = None;
+                            restart = true;
+                            break;
+                        }
+                    }
+                }
+                ev = erx.recv() => {
+                    let Some(ev) = ev else { restart = true; break };
+                    match ev {
+                        BotEv::Qr(code) => {
+                            status = serde_json::json!({ "state": "qr", "svg": qr_svg(&code) });
+                            js(&sink, "status", status.clone());
+                            sink(Update::NeedsLogin(true));
+                        }
+                        BotEv::PairCode(code) => {
+                            status = serde_json::json!({ "state": "code", "code": code });
+                            js(&sink, "status", status.clone());
+                            sink(Update::NeedsLogin(true));
+                        }
+                        BotEv::PairError(text) => {
+                            js(&sink, "toast", serde_json::json!(format!("Linking failed: {text}")));
+                        }
+                        BotEv::Connected => {
+                            status = serde_json::json!({ "state": "ready" });
+                            phone = None;
+                            js(&sink, "status", status.clone());
+                            js(&sink, "chats", store.list_json());
+                            sink(Update::NeedsLogin(false));
+                            sink(Update::Unread(store.unread_total()));
+                        }
+                        BotEv::Disconnected => {
+                            if status["state"] == "ready" {
+                                js(&sink, "offline", serde_json::json!(true));
+                            }
+                        }
+                        BotEv::LoggedOut => {
+                            store = Store::default();
+                            store.save(&store_path);
+                            wipe = true;
+                            status = serde_json::json!({ "state": "connecting" });
+                            js(&sink, "status", status.clone());
+                            js(&sink, "chats", serde_json::json!([]));
+                            sink(Update::NeedsLogin(true));
+                            sink(Update::Unread(0));
+                            restart = true;
+                            break;
+                        }
+                        BotEv::History { chats, names } => {
+                            for (id, n) in names {
+                                store.names.insert(id, n);
+                            }
+                            for c in chats {
+                                let id = c.id.clone();
+                                let entry = store.chats.entry(id.clone()).or_insert_with(|| Chat { id: id.clone(), group: c.group, ..Default::default() });
+                                if !c.name.is_empty() { entry.name = c.name.clone(); }
+                                entry.unread = entry.unread.max(c.unread);
+                                for m in c.messages {
+                                    store.add(&id, c.group, m, false);
+                                }
+                                if let Some(e) = store.chats.get_mut(&id) { e.ts = e.ts.max(c.ts); }
+                            }
+                            js(&sink, "chats", store.list_json());
+                            sink(Update::Unread(store.unread_total()));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        BotEv::Message { chat, group, push, msg } => {
+                            if !msg.from_me && !push.is_empty() {
+                                store.names.insert(msg.sender.clone(), push.clone());
+                            }
+                            let viewing = open.as_deref() == Some(chat.as_str());
+                            if store.add(&chat, group, msg.clone(), !viewing) {
+                                js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
+                                js(&sink, "chats", store.list_json());
+                                sink(Update::Unread(store.unread_total()));
+                                if !msg.from_me {
+                                    let title = store.display_name(&chat);
+                                    let body = if group && !push.is_empty() { format!("{push}: {}", msg.text) } else { msg.text.clone() };
+                                    let nid = next_note;
+                                    next_note += 1;
+                                    js(&sink, "note", serde_json::json!([nid, chat]));
+                                    sink(Update::Notify { nid, title, body });
+                                }
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                    }
+                }
+                _ = tick.tick() => {
+                    if dirty_since.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) {
+                        store.save(&store_path);
+                        dirty_since = None;
+                    }
+                }
+            }
+        }
+        store.save(&store_path);
+        if let Some(h) = handle.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(5), h.shutdown()).await;
+        }
+        drop(client);
+        if wipe {
+            // A new link starts from a new device identity.
+            for ext in ["", "-wal", "-shm", "-journal"] {
+                let _ = std::fs::remove_file(format!("{}{ext}", db_path.display()));
+            }
+        }
+        if !restart {
+            return;
+        }
+        status = serde_json::json!({ "state": "connecting" });
+        js(&sink, "status", status.clone());
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+fn chrono_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// The code as an SVG picture, dark on white so phones read it in any theme.
+pub fn qr_svg(code: &str) -> String {
+    use qrcode::render::svg;
+    match qrcode::QrCode::new(code.as_bytes()) {
+        Ok(q) => q
+            .render::<svg::Color>()
+            .min_dimensions(264, 264)
+            .quiet_zone(true)
+            .dark_color(svg::Color("#0b141a"))
+            .light_color(svg::Color("#ffffff"))
+            .build(),
+        Err(_) => String::new(),
+    }
+}

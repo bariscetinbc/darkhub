@@ -1,0 +1,313 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<style>
+:root { /*VARS*/ }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--window); color: var(--text);
+  font-family: Inter, "Noto Sans", Ubuntu, Cantarell, sans-serif; font-size: 15px; }
+button { font: inherit; color: inherit; border: none; background: none; cursor: pointer; }
+input, textarea { font: inherit; color: var(--text); }
+.hidden { display: none !important; }
+
+/* Linking */
+#link { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: var(--window); transition: opacity .3s; z-index: 5; }
+#link.gone { opacity: 0; pointer-events: none; }
+.card { display: flex; gap: 48px; align-items: center; background: var(--panel); border: 1px solid var(--outline);
+  border-radius: 20px; padding: 40px 48px; max-width: 920px; animation: rise .45s cubic-bezier(.2,.9,.3,1.1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+.card h1 { font-size: 26px; font-weight: 600; margin-bottom: 8px; }
+.card .sub { color: var(--secondary); margin-bottom: 22px; line-height: 1.45; }
+.card ol { list-style: none; counter-reset: s; }
+.card li { counter-increment: s; display: flex; gap: 12px; margin: 12px 0; line-height: 1.45; color: var(--secondary); }
+.card li::before { content: counter(s); flex: 0 0 26px; height: 26px; border-radius: 50%; background: var(--surface);
+  color: var(--accent); font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.card li b { color: var(--text); font-weight: 600; }
+.qrbox { flex: 0 0 300px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+#qr { width: 280px; height: 280px; border-radius: 14px; background: #fff; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; position: relative; }
+#qr svg { width: 264px; height: 264px; display: block; }
+#qr.fresh { animation: flash .5s ease; }
+@keyframes flash { from { opacity: .3; transform: scale(.97); } }
+.spin { width: 38px; height: 38px; border-radius: 50%; border: 3px solid #d7dde0; border-top-color: #00a884; animation: rot 1s linear infinite; }
+@keyframes rot { to { transform: rotate(360deg); } }
+.link-btn { color: var(--accent); font-weight: 600; padding: 8px 14px; border-radius: 18px; transition: background-color .2s; }
+.link-btn:hover { background: var(--surface); }
+#phoneForm { display: flex; flex-direction: column; gap: 10px; width: 280px; }
+#phoneForm input { background: var(--surface); border: 1px solid var(--outline); border-radius: 10px; padding: 12px 14px; outline: none; font-size: 17px; }
+#phoneForm input:focus { border-color: var(--accent); }
+.primary { background: var(--accent); color: var(--on); border-radius: 20px; padding: 10px 20px; font-weight: 600; transition: filter .2s, transform .15s; }
+.primary:hover { filter: brightness(1.08); }
+.primary:active { transform: scale(.97); }
+#code { font: 700 34px/1.2 ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; letter-spacing: 6px; color: var(--text);
+  background: var(--surface); border-radius: 14px; padding: 22px 18px; text-align: center; width: 280px; }
+.note { color: var(--dim); font-size: 13px; text-align: center; max-width: 280px; line-height: 1.4; }
+#err { color: var(--danger); font-size: 14px; margin-top: 8px; }
+
+/* Chats */
+#app { display: flex; height: 100%; }
+#side { width: 360px; min-width: 260px; flex: 0 0 auto; display: flex; flex-direction: column; background: var(--panel);
+  border-right: 1px solid var(--outline); }
+#side header { padding: 16px 18px 10px; display: flex; align-items: center; gap: 10px; }
+#side header h2 { font-size: 21px; font-weight: 700; flex: 1; }
+#offline { font-size: 12px; color: var(--warning); }
+#search { margin: 0 14px 10px; background: var(--surface); border: none; border-radius: 10px; padding: 9px 14px; outline: none; }
+#list { flex: 1; overflow-y: auto; padding: 2px 8px 10px; scrollbar-width: thin; scrollbar-color: var(--surface-active) transparent; }
+.chat { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 12px; cursor: pointer; transition: background-color .15s; }
+.chat:hover { background: var(--surface-hover); }
+.chat.sel { background: var(--surface-active); }
+.av { flex: 0 0 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-weight: 600; font-size: 18px; color: #fff; }
+.meta { flex: 1; min-width: 0; }
+.row { display: flex; align-items: baseline; gap: 8px; }
+.name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.time { font-size: 12px; color: var(--dim); }
+.unread .time { color: var(--accent); }
+.last { flex: 1; color: var(--secondary); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+.badge { min-width: 21px; height: 21px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: var(--on);
+  font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 3px; animation: pop .3s cubic-bezier(.2,.9,.3,1.5); }
+@keyframes pop { from { transform: scale(0); } }
+.empty { color: var(--dim); text-align: center; padding: 40px 20px; line-height: 1.5; }
+
+#main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--chat); }
+#welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--secondary); gap: 10px; text-align: center; padding: 20px; }
+#welcome h3 { color: var(--text); font-size: 24px; font-weight: 600; }
+#convo { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#convo header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--outline); }
+#convo header .av { flex-basis: 40px; height: 40px; font-size: 16px; }
+#title { font-weight: 600; font-size: 16px; }
+#msgs { flex: 1; overflow-y: auto; padding: 16px 7%; display: flex; flex-direction: column; gap: 3px;
+  scrollbar-width: thin; scrollbar-color: var(--surface-active) transparent; }
+.day { align-self: center; background: var(--surface); color: var(--secondary); font-size: 12px; padding: 5px 12px; border-radius: 8px; margin: 10px 0 6px; }
+.msg { max-width: min(65%, 620px); padding: 7px 10px 6px; border-radius: 10px; background: var(--surface); align-self: flex-start;
+  line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; position: relative; animation: in .22s ease-out both; }
+.msg.me { background: var(--bubble-out); align-self: flex-end; }
+.msg.first { margin-top: 6px; }
+@keyframes in { from { opacity: 0; transform: translateY(6px); } }
+.msg .who { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.msg .t { float: right; font-size: 11px; color: var(--dim); margin: 6px 0 -4px 12px; }
+.msg.failed { outline: 1px solid var(--danger); }
+#composer { display: flex; align-items: flex-end; gap: 10px; padding: 10px 16px; background: var(--panel); }
+#text { flex: 1; resize: none; max-height: 140px; background: var(--surface); border: none; border-radius: 22px; padding: 11px 16px; outline: none; line-height: 1.35; }
+#send { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--on); display: flex; align-items: center; justify-content: center;
+  transition: transform .15s, filter .2s; flex: 0 0 auto; }
+#send:hover { filter: brightness(1.08); }
+#send:active { transform: scale(.9); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 30px); opacity: 0; background: var(--surface-active);
+  padding: 10px 18px; border-radius: 10px; transition: all .3s; z-index: 9; pointer-events: none; }
+#toast.show { transform: translate(-50%, 0); opacity: 1; }
+</style></head><body>
+
+<div id="link">
+  <div class="card">
+    <div style="max-width:420px">
+      <h1>Link <span id="acctName">WhatsApp</span></h1>
+      <p class="sub">Native WhatsApp, right here: no browser. Your chats stay on your phone and on this computer.</p>
+      <ol>
+        <li><span>Open <b>WhatsApp</b> on your phone.</span></li>
+        <li><span>Tap <b>Settings → Linked devices → Link a device</b>.</span></li>
+        <li id="stepScan"><span><b>Scan the code</b> shown here.</span></li>
+      </ol>
+      <p id="err"></p>
+    </div>
+    <div class="qrbox">
+      <div id="qrView">
+        <div id="qr"><div class="spin"></div></div>
+      </div>
+      <div id="phoneView" class="hidden">
+        <form id="phoneForm">
+          <input id="phone" type="tel" placeholder="Phone number with country code" autocomplete="tel">
+          <button class="primary" type="submit">Get code</button>
+        </form>
+      </div>
+      <div id="codeView" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:10px">
+        <div id="code">····-····</div>
+        <p class="note">On your phone tap <b>Link with phone number instead</b> and type this code.</p>
+      </div>
+      <button class="link-btn" id="toggle">Link with phone number instead</button>
+    </div>
+  </div>
+</div>
+
+<div id="app">
+  <aside id="side">
+    <header><h2>Chats</h2><span id="offline" class="hidden">Reconnecting…</span></header>
+    <input id="search" placeholder="Search chats">
+    <div id="list"><div class="empty">Your chats are on their way…<br>The first time this can take a minute.</div></div>
+  </aside>
+  <main id="main">
+    <div id="welcome">
+      <h3>Native WhatsApp</h3>
+      <p>Pick a chat on the left. Messages you send here go straight from this computer.</p>
+    </div>
+    <div id="convo" class="hidden">
+      <header><div class="av" id="cav"></div><div id="title"></div></header>
+      <div id="msgs"></div>
+      <div id="composer">
+        <textarea id="text" rows="1" placeholder="Type a message"></textarea>
+        <button id="send" title="Send"><svg width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10.2 15 12 3.4 13.8z"/></svg></button>
+      </div>
+    </div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+(() => {
+const $ = (id) => document.getElementById(id);
+const post = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
+const COLORS = ["#00a884", "#53bdeb", "#ff8a65", "#a78bfa", "#f472b6", "#fbbf24", "#34d399", "#60a5fa", "#f87171"];
+const colorFor = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const initial = (n) => (n || "?").trim().charAt(0).toUpperCase() || "?";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let chats = [], open = null, mode = "qr", notes = {};
+
+function hhmm(ts) { const d = new Date(ts * 1000); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+function when(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), now = new Date();
+  if (d.toDateString() === now.toDateString()) return hhmm(ts);
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  if (now - d < 6 * 864e5) return d.toLocaleDateString([], { weekday: "long" });
+  return d.toLocaleDateString();
+}
+function dayLabel(ts) {
+  const w = when(ts);
+  return /\d{1,2}:\d{2}/.test(w) ? "Today" : w;
+}
+
+function showMode(m) {
+  mode = m;
+  $("qrView").classList.toggle("hidden", m !== "qr");
+  $("phoneView").classList.toggle("hidden", m !== "phone");
+  $("codeView").classList.toggle("hidden", m !== "code");
+  $("toggle").textContent = m === "qr" ? "Link with phone number instead" : "Scan a QR code instead";
+  $("stepScan").innerHTML = m === "qr" ? "<span><b>Scan the code</b> shown here.</span>"
+    : "<span>Tap <b>Link with phone number instead</b> and type the code shown here.</span>";
+}
+$("toggle").onclick = () => {
+  $("err").textContent = "";
+  if (mode === "qr") { showMode("phone"); $("phone").focus(); }
+  else { showMode("qr"); $("qr").innerHTML = '<div class="spin"></div>'; post({ t: "native", a: "qr" }); }
+};
+$("phoneForm").onsubmit = (e) => {
+  e.preventDefault();
+  const p = $("phone").value.replace(/\D/g, "");
+  if (p.length < 7) { $("err").textContent = "Type the whole number, starting with the country code (for example 4915…)."; return; }
+  $("err").textContent = "";
+  showMode("code"); $("code").textContent = "····-····";
+  post({ t: "native", a: "phone", phone: p });
+};
+
+function renderList() {
+  const q = $("search").value.trim().toLowerCase();
+  const shown = chats.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.last || "").toLowerCase().includes(q));
+  if (!shown.length) {
+    $("list").innerHTML = `<div class="empty">${chats.length ? "No chats match." : "Your chats are on their way…<br>The first time this can take a minute."}</div>`;
+    return;
+  }
+  $("list").innerHTML = shown.map((c) => `<div class="chat${c.id === open ? " sel" : ""}${c.unread ? " unread" : ""}" data-id="${esc(c.id)}">
+    <div class="av" style="background:${colorFor(c.id)}">${esc(initial(c.name))}</div>
+    <div class="meta"><div class="row"><span class="name">${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
+    <div class="row"><span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge">${c.unread}</span>` : ""}</div></div></div>`).join("");
+}
+$("search").oninput = renderList;
+$("list").onclick = (e) => { const el = e.target.closest(".chat"); if (el) openChat(el.dataset.id); };
+
+function openChat(id) {
+  open = id;
+  const c = chats.find((x) => x.id === id);
+  $("welcome").classList.add("hidden"); $("convo").classList.remove("hidden");
+  $("title").textContent = c ? c.name : id;
+  $("cav").textContent = initial(c ? c.name : id); $("cav").style.background = colorFor(id);
+  $("msgs").innerHTML = "";
+  renderList();
+  post({ t: "native", a: "open", chat: id });
+  $("text").focus();
+}
+
+let lastDay = "", lastWho = null;
+function bubble(m) {
+  const d = dayLabel(m.ts), frag = document.createDocumentFragment();
+  if (d !== lastDay) { const s = document.createElement("div"); s.className = "day"; s.textContent = d; frag.appendChild(s); lastDay = d; lastWho = null; }
+  const who = m.me ? "me" : (m.sender || "them");
+  const b = document.createElement("div");
+  b.className = "msg" + (m.me ? " me" : "") + (who !== lastWho ? " first" : "");
+  b.innerHTML = (m.sender && !m.me && who !== lastWho ? `<div class="who" style="color:${colorFor(m.sender)}">${esc(m.sender)}</div>` : "")
+    + `<span class="t">${hhmm(m.ts)}</span>${esc(m.text)}`;
+  lastWho = who;
+  frag.appendChild(b);
+  return frag;
+}
+function nearBottom() { const el = $("msgs"); return el.scrollHeight - el.scrollTop - el.clientHeight < 120; }
+
+function send() {
+  const t = $("text").value;
+  if (!t.trim() || !open) return;
+  post({ t: "native", a: "send", chat: open, text: t });
+  $("text").value = ""; grow();
+}
+$("send").onclick = send;
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
+$("text").addEventListener("input", grow);
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3500); }
+
+window.zdNative = {
+  status(s) {
+    const linked = s.state === "ready";
+    $("link").classList.toggle("gone", linked);
+    if (s.state === "qr") {
+      if (mode !== "qr") showMode("qr");
+      $("qr").innerHTML = s.svg || '<div class="spin"></div>';
+      $("qr").classList.remove("fresh"); void $("qr").offsetWidth; $("qr").classList.add("fresh");
+    } else if (s.state === "code") {
+      showMode("code"); $("code").textContent = s.code.length === 8 ? s.code.slice(0, 4) + "-" + s.code.slice(4) : s.code;
+    } else if (s.state === "error") {
+      $("link").classList.remove("gone"); $("err").textContent = s.text || "Something went wrong.";
+    } else if (s.state === "connecting" && mode === "qr") {
+      $("qr").innerHTML = '<div class="spin"></div>';
+    }
+    if (linked) $("offline").classList.add("hidden");
+  },
+  chats(list) { chats = list || []; renderList(); if (open) { const c = chats.find((x) => x.id === open); if (c) $("title").textContent = c.name; } },
+  messages(d) {
+    if (d.chat !== open) return;
+    lastDay = ""; lastWho = null;
+    const el = $("msgs"); el.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for (const m of d.messages) frag.appendChild(bubble(m));
+    el.appendChild(frag);
+    if (!d.messages.length) el.innerHTML = '<div class="empty">No messages on this computer yet. New ones appear here.</div>';
+    el.querySelectorAll(".msg").forEach((m) => (m.style.animation = "none"));
+    el.scrollTop = el.scrollHeight;
+  },
+  append(d) {
+    if (d.chat !== open) return;
+    const el = $("msgs"), stick = nearBottom() || d.message.me;
+    const e = el.querySelector(".empty"); if (e) e.remove();
+    el.appendChild(bubble(d.message));
+    if (stick) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  },
+  sendFailed(d) { toast(d.text); },
+  offline(on) { $("offline").classList.toggle("hidden", !on); },
+  toast,
+  note(a) { notes[a[0]] = a[1]; },
+  colors(vars) { for (const k in vars) document.documentElement.style.setProperty(k, vars[k]); },
+  name(n) { $("acctName").textContent = n; },
+};
+window.__zdNotifyClick = (nid) => { const c = notes[nid]; if (c) { $("link").classList.add("gone"); openChat(c); } };
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && /^[1-9,qQrR]$/.test(e.key)) { e.preventDefault(); post({ t: "key", k: e.key.toLowerCase() }); }
+  if (e.key === "Escape" && open && document.activeElement !== $("search")) {
+    open = null; $("convo").classList.add("hidden"); $("welcome").classList.remove("hidden"); renderList();
+  }
+});
+showMode("qr");
+post({ t: "ready" });
+})();
+</script>
+</body></html>

@@ -111,12 +111,12 @@ pub const SERVICES: &[Service] = &[
     },
     Service {
         id: "whatsapp-native", label: "WhatsApp (native)", url: "", mark: "N", color: "#00a884",
-        blurb: "No browser: ZapFast's own WhatsApp connection, in its own fast window.", placeholder: "WhatsApp",
-        add_verb: "Add and open", reset_label: "Open ZapFast", sign_in: &[], login_re: "", login_sel: "",
+        blurb: "No browser: WhatsApp's own connection, right in this window. Light and fast (Linux).", placeholder: "WhatsApp",
+        add_verb: "Add and link", reset_label: "Log out and link again", sign_in: &[], login_re: "", login_sel: "",
         steps: &[
-            ("A ZapFast window opens", " with a QR code. It holds all your native WhatsApp numbers."),
-            ("On your phone open WhatsApp", " → Settings → Linked devices → Link a device, and scan it. Or click “Link with phone number” and type the 8-character code on your phone."),
-            ("Done.", " Chats are kept encrypted on this computer and your phone doesn't need to stay online."),
+            ("Open WhatsApp on your phone", " and go to Settings → Linked devices → Link a device."),
+            ("Scan the code", " shown here. No camera? Click “Link with phone number instead” and type the 8-character code on your phone."),
+            ("Done.", " Text chats appear here; your phone doesn't need to stay online."),
         ],
     },
     Service {
@@ -244,46 +244,6 @@ pub fn services_json() -> serde_json::Value {
 }
 
 pub const NATIVE_SERVICE: &str = "whatsapp-native";
-
-/// The native WhatsApp engine (ZapFast, MIT licence): `ZAPDARK_ZAPFAST`, a copy shipped next to
-/// this program, or one installed on the system.
-pub fn native_engine_path() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("ZAPDARK_ZAPFAST") {
-        let p = PathBuf::from(p);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    let name = if cfg!(windows) { "zapfast.exe" } else { "zapfast" };
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
-        let p = dir.join(name);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths).map(|d| d.join(name)).find(|p| p.is_file())
-    })
-}
-
-/// Starts ZapFast, or brings its window forward when it is already running.
-pub fn launch_native() -> Result<(), String> {
-    let exe = native_engine_path().ok_or_else(|| "The native WhatsApp engine (ZapFast) isn't installed.".to_string())?;
-    let mut cmd = std::process::Command::new(exe);
-    // Inside the AppImage the browser engine's settings don't apply to ZapFast.
-    for k in ["LD_LIBRARY_PATH", "GIO_MODULE_DIR", "GTK_THEME", "GDK_BACKEND", "GTK_PATH", "GTK_EXE_PREFIX", "GTK_DATA_PREFIX", "GTK_IM_MODULE_FILE", "GDK_PIXBUF_MODULE_FILE", "GSETTINGS_SCHEMA_DIR", "GI_TYPELIB_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SCANNER_1_0", "GST_REGISTRY_1_0"] {
-        cmd.env_remove(k);
-    }
-    if let Some(home) = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf()) {
-        cmd.current_dir(home);
-    }
-    cmd.spawn().map(|_| ()).map_err(|e| format!("Couldn't start ZapFast: {e}"))
-}
-
-/// ZapFast's settings folder (where its themes live).
-pub fn native_config_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("me", "paolino", "zapfast").map(|d| d.config_dir().to_path_buf())
-}
 
 impl Account {
     pub fn is_native(&self) -> bool {

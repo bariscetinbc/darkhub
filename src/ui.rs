@@ -186,11 +186,7 @@ impl ZapApp {
         }
         let Some(acc) = self.settings.account(id) else { return };
         if acc.is_native() {
-            // Native WhatsApp runs in ZapFast's own window, in this app's colours.
-            theme::sync_native_theme(&self.pal);
-            if let Err(e) = config::launch_native() {
-                self.toast(e);
-            }
+            self.toast("Native WhatsApp works in the Linux version for now. Add a regular WhatsApp account here.".to_string());
             return;
         }
         if !acc.enabled {

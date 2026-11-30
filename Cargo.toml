@@ -1,9 +1,7 @@
 [package]
 name = "zapdark"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
-build = "build.rs"
-exclude = ["vendor/zapfast/target"]
 description = "A darker desktop app for WhatsApp Web and other messengers, with several accounts, tray, notifications and AMOLED black"
 license = "GPL-2.0-or-later"
 repository = "https://github.com/bariscetinbc/zapdark"
@@ -22,6 +20,10 @@ tao = "0.38.0"
 wry = "0.58.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Native WhatsApp: the whatsapp-rust library (MIT) speaks WhatsApp's own protocol, no browser.
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "719f29498124acaede51c555c8f1c7a1c423fb3d" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 gtk = "0.19"
 ksni = { version = "0.3.8", features = ["blocking"] }
 signal-hook = "0.3"

@@ -7,6 +7,7 @@
 
 use crate::config::{self, Account, AccountStatus, CloseBehavior, DownloadBehavior, Settings, ThemeChoice};
 use crate::theme::{self, Palette, AVATARS};
+use crate::native;
 use crate::tray::{SharedTray, Tray, TrayAction, Waker};
 use crate::web;
 use gtk::cairo;
@@ -39,6 +40,9 @@ enum Ev {
     Settings(String),
     Menu(u32, String),
     Login { id: u32, needed: bool },
+    /// JavaScript for a native WhatsApp account's page.
+    NativeJs(u32, String),
+    Unread { id: u32, count: u32 },
     Quit,
     Restart,
     Wake,
@@ -47,6 +51,8 @@ enum Ev {
 struct AccountView {
     // Field order matters: the page is dropped before its browser profile.
     webview: WebView,
+    /// A native WhatsApp account's connection.
+    native: Option<native::Session>,
     _context: Box<WebContext>,
     container: gtk::Box,
     status: AccountStatus,
@@ -299,32 +305,26 @@ popover.zd separator {{ background-color: {outline}; margin: 2px 6px; }}",
     )
 }
 
-/// What the main window shows for a native WhatsApp account: its chats live in ZapFast's window.
-fn native_html(pal: &Palette, acc: &Account, found: bool) -> String {
-    let base = placeholder_html(
-        pal,
-        Some(acc),
-        &format!("{} · native WhatsApp", acc.name),
-        if found {
-            "These chats run in ZapFast's own window: native WhatsApp, no browser. It opens when you select this account."
-        } else {
-            "The native WhatsApp engine (ZapFast) isn't installed next to this app. Install ZapFast, or use the AppImage or Linux download, which include it."
-        },
-    );
-    let button = if found {
-        r#"<div style="margin-top:18px"><button id="open" style="border:none;border-radius:20px;padding:10px 22px;font:600 15px sans-serif;cursor:pointer;background:var(--acc);color:var(--on)">Open WhatsApp</button></div><p id="err" style="color:#f15c6d;margin-top:10px"></p>"#
-    } else {
-        ""
-    };
-    let script = r#"<script>
-const b = document.getElementById("open");
-if (b) b.onclick = () => { try { window.ipc.postMessage("native_open"); } catch (e) {} };
-window.zdNativeError = (m) => { const e = document.getElementById("err"); if (e) e.textContent = m; };
-</script>"#;
-    let style = format!(":root{{--acc:{};--on:{};}}", hex(pal.accent), hex(pal.on_accent));
-    base.replacen("<div class=\"bar\"><b></b></div>", button, 1)
-        .replacen("</style>", &format!("{style}</style>"), 1)
-        .replacen("</body>", &format!("{script}</body>"), 1)
+/// Colours of a native WhatsApp account's page, as CSS variables.
+fn native_vars(p: &Palette) -> serde_json::Value {
+    serde_json::json!({
+        "--window": hex(p.window), "--panel": hex(p.panel), "--surface": hex(p.surface),
+        "--surface-hover": hex(p.surface_hover), "--surface-active": hex(p.surface_active),
+        "--outline": hex(p.outline), "--text": hex(p.text), "--secondary": hex(p.secondary), "--dim": hex(p.dim),
+        "--accent": hex(p.accent), "--on": hex(p.on_accent), "--danger": hex(p.danger), "--warning": hex(p.warning),
+        "--chat": hex(p.chat), "--bubble-out": hex(p.bubble_out),
+    })
+}
+
+/// A native WhatsApp account's page: linking (QR code or phone code), chats and messages.
+fn native_html(pal: &Palette, acc: &Account) -> String {
+    let vars: String = native_vars(pal)
+        .as_object()
+        .map(|o| o.iter().map(|(k, v)| format!("{k}:{};", v.as_str().unwrap_or(""))).collect())
+        .unwrap_or_default();
+    include_str!("native.html")
+        .replacen("/*VARS*/", &vars, 1)
+        .replacen("<span id=\"acctName\">WhatsApp</span>", &format!("<span id=\"acctName\">{}</span>", escape(&acc.name)), 1)
 }
 
 fn demo_settings() -> (Settings, HashMap<u32, u32>) {
@@ -334,6 +334,7 @@ fn demo_settings() -> (Settings, HashMap<u32, u32>) {
         Account { id: 2, name: "Work".into(), color: 2, service: "teams".into(), ..Default::default() },
         Account { id: 3, name: "Family".into(), color: 1, ..Default::default() },
         Account { id: 5, name: "Texts".into(), color: 5, service: "messages".into(), ..Default::default() },
+        Account { id: 6, name: "Phone".into(), color: 4, service: config::NATIVE_SERVICE.into(), ..Default::default() },
         Account { id: 4, name: "Side project".into(), color: 3, enabled: false, ..Default::default() },
     ];
     s.selected = 1;
@@ -569,7 +570,7 @@ impl Shell {
             status.save(id);
             let _ = std::fs::remove_file(config::command_path(id));
         }
-        self.views.insert(id, AccountView { webview, _context: context, container, status, custom_js, js_due });
+        self.views.insert(id, AccountView { webview, native: None, _context: context, container, status, custom_js, js_due });
     }
 
     /// WhatsApp's colours for one account: whether it's dark, and the CSS to add.
@@ -654,18 +655,15 @@ impl Shell {
             self.refresh_styles(flip);
         }
         let _ = self.css.load_from_data(popover_css(&self.pal).as_bytes());
-        // Native accounts show a small page of their own: redraw it when its look or name changes.
-        let engine_found = config::native_engine_path().is_some();
+        // Native accounts' pages follow the theme and the account's name.
+        let vars = native_vars(&self.pal);
         for acc in s.accounts.iter().filter(|a| a.is_native()) {
-            let changed = old.account(acc.id).map(|o| o.name != acc.name || o.color != acc.color).unwrap_or(false)
-                || old.theme != s.theme
-                || old.accent != s.accent;
-            if let (true, Some(v)) = (changed, self.views.get(&acc.id)) {
-                let _ = v.webview.load_html(&native_html(&self.pal, acc, engine_found));
+            if let Some(v) = self.views.get(&acc.id) {
+                let _ = v.webview.evaluate_script(&format!(
+                    "window.zdNative && (zdNative.colors({vars}), zdNative.name({}))",
+                    serde_json::json!(acc.name)
+                ));
             }
-        }
-        if !self.demo && (old.theme != s.theme || old.accent != s.accent) && s.accounts.iter().any(|a| a.is_native()) {
-            theme::sync_native_theme(&self.pal);
         }
         if old.bar_size != s.bar_size {
             self.apply_bar_size();
@@ -821,11 +819,8 @@ impl Shell {
             }
             "acct_reset" => {
                 if let Some(id) = v["id"].as_u64() {
-                    let native = self.settings.account(id as u32).map(|a| a.is_native()).unwrap_or(false);
                     self.reset_account(id as u32);
-                    if !native {
-                        let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Logged out. Scan the new code to link again.')");
-                    }
+                    let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Logged out. Scan the new code to link again.')");
                 }
             }
             "acct_move" => {
@@ -948,13 +943,15 @@ impl Shell {
         if self.settings.selected == id {
             self.settings.selected = new.accounts[0].id;
         }
-        let native = self.settings.account(id).map(|a| a.is_native()).unwrap_or(false);
+        // A native account also leaves the phone's "Linked devices" list.
+        let native = self.views.get(&id).and_then(|v| v.native.as_ref()).map(|s| s.send(native::Cmd::Forget)).is_some();
         self.unload_account(id);
         self.apply_settings(new, true);
-        if !self.demo && !native {
+        if !self.demo {
             let dir = config::account_dir(id);
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(2));
+                // A native account first says goodbye to WhatsApp.
+                std::thread::sleep(Duration::from_secs(if native { 10 } else { 2 }));
                 let _ = std::fs::remove_dir_all(dir);
             });
         }
@@ -966,9 +963,13 @@ impl Shell {
         if self.demo {
             return;
         }
-        // A native account's login lives in ZapFast: log out there.
-        if self.settings.account(id).map(|a| a.is_native()).unwrap_or(false) {
-            self.open_native(id);
+        if let Some(session) = self.views.get_mut(&id).and_then(|v| {
+            v.status.unread = 0;
+            v.status.needs_login = v.native.is_some();
+            v.native.as_ref()
+        }) {
+            session.send(native::Cmd::Logout);
+            self.render_rail();
             return;
         }
         if let Some(v) = self.views.get_mut(&id) {
@@ -1050,8 +1051,13 @@ impl Shell {
         bx.pack_start(&title, false, false, 0);
         let loaded = self.views.contains_key(&id);
         if acc.is_native() {
-            let mut items: Vec<(&str, &str, Option<&str>)> = vec![("native_open", "Open WhatsApp (ZapFast)", None)];
-            items.push(("toggle", if acc.enabled { "Turn off this account" } else { "Turn on this account" }, None));
+            let mut items: Vec<(&str, &str, Option<&str>)> = vec![
+                ("mute", if acc.notifications { "Mute notifications" } else { "Turn notifications on" }, None),
+                ("toggle", if acc.enabled { "Turn off this account" } else { "Turn on this account" }, None),
+            ];
+            if loaded {
+                items.push(("reset", "Log out and link again…", None));
+            }
             items.push(("sep", "", None));
             items.push(("edit", "Rename or change colour…", None));
             items.push(("remove", "Remove from the bar…", Some("danger")));
@@ -1118,9 +1124,12 @@ impl Shell {
 
     fn menu_action(&mut self, id: u32, act: &str) {
         let name = self.settings.account(id).map(|a| a.name.clone()).unwrap_or_default();
+        if let Some(body) = act.strip_prefix("native:") {
+            self.native_msg(id, body);
+            return;
+        }
         match act {
             "show" => self.select(id),
-            "native_open" => self.open_native(id),
             "reload" => {
                 if let Some(v) = self.views.get(&id) {
                     let _ = v.webview.reload();
@@ -1167,7 +1176,7 @@ impl Shell {
         }
     }
 
-    /// A native WhatsApp account: a small page here, the chats in ZapFast's window.
+    /// A native WhatsApp account: its own page here, connected straight to WhatsApp.
     fn load_native(&mut self, acc: &Account) {
         let id = acc.id;
         let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1178,38 +1187,97 @@ impl Shell {
         let mut context = Box::new(WebContext::new(None));
         let p = self.proxy.clone();
         let bg = self.pal.window;
-        let html = native_html(&self.pal, acc, config::native_engine_path().is_some());
         let built = WebViewBuilder::new_with_web_context(&mut context)
             .with_background_color((bg.r(), bg.g(), bg.b(), 255))
-            .with_html(html)
+            .with_html(native_html(&self.pal, acc))
+            .with_devtools(cfg!(debug_assertions))
             .with_ipc_handler(move |req| {
-                if req.body() == "native_open" {
-                    let _ = p.send_event(Ev::Menu(id, "native_open".into()));
+                let _ = p.send_event(Ev::Menu(id, format!("native:{}", req.body())));
+            })
+            .with_navigation_handler(|url| url.starts_with("about:") || url.starts_with("data:"))
+            .with_new_window_req_handler(|url, _| {
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    config::open_external(&url);
                 }
+                wry::NewWindowResponse::Deny
             })
             .build_gtk(&container);
         let Ok(webview) = built else {
             self.stack.remove(&container);
             return;
         };
+        let _ = webview.zoom(self.settings.scale.clamp(0.5, 3.0) as f64);
         container.show_all();
-        let status = AccountStatus::default();
-        self.views.insert(id, AccountView { webview, _context: context, container, status, custom_js: String::new(), js_due: None });
-        if !self.demo {
-            theme::sync_native_theme(&self.pal);
-        }
+        let session = if self.demo {
+            None
+        } else {
+            let p = self.proxy.clone();
+            let sink: native::Sink = Arc::new(move |u| {
+                let ev = match u {
+                    native::Update::Js(js) => Ev::NativeJs(id, js),
+                    native::Update::Unread(count) => Ev::Unread { id, count },
+                    native::Update::NeedsLogin(needed) => Ev::Login { id, needed },
+                    native::Update::Notify { nid, title, body } => Ev::Notify { id, nid, title, body },
+                };
+                let _ = p.send_event(ev);
+            });
+            {
+                let name = Some(self.settings.device_name.trim()).filter(|n| !n.is_empty()).unwrap_or(config::APP_NAME).to_string();
+                Some(native::Session::start(config::account_dir(id).join("native"), name, sink))
+            }
+        };
+        let status = AccountStatus { needs_login: session.is_some(), ..Default::default() };
+        self.views.insert(id, AccountView { webview, native: session, _context: context, container, status, custom_js: String::new(), js_due: None });
     }
 
-    fn open_native(&mut self, id: u32) {
-        if self.demo {
+    /// A message from a native account's page.
+    fn native_msg(&mut self, id: u32, body: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else { return };
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        if v["t"] == "key" {
+            self.handle_key(&s("k"));
             return;
         }
-        theme::sync_native_theme(&self.pal);
-        if let Err(e) = config::launch_native() {
-            if let Some(v) = self.views.get(&id) {
-                let _ = v.webview.evaluate_script(&format!("window.zdNativeError && window.zdNativeError({})", serde_json::json!(e)));
+        if self.demo {
+            if v["t"] == "ready" {
+                self.native_demo(id);
             }
+            return;
         }
+        let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
+        let cmd = match (v["t"].as_str(), v["a"].as_str()) {
+            (Some("ready"), _) => native::Cmd::Ready,
+            (_, Some("open")) => native::Cmd::Open(s("chat")),
+            (_, Some("send")) => native::Cmd::Send { chat: s("chat"), text: s("text") },
+            (_, Some("phone")) => native::Cmd::PairPhone(s("phone")),
+            (_, Some("qr")) => native::Cmd::UseQr,
+            _ => return,
+        };
+        session.send(cmd);
+    }
+
+    /// Sample chats for pictures of the window (`--screenshot`).
+    fn native_demo(&self, id: u32) {
+        let Some(v) = self.views.get(&id) else { return };
+        if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_LINK").is_some() {
+            let st = serde_json::json!({ "state": "qr", "svg": native::qr_svg("2@demo-code-for-a-picture-only") });
+            let _ = v.webview.evaluate_script(&format!("zdNative.status({st})"));
+            return;
+        }
+        let now = config::now_secs() as i64;
+        let chats = serde_json::json!([
+            {"id":"1@s.whatsapp.net","name":"Maya","ts":now-120,"unread":2,"last":"See you at seven?","last_me":false},
+            {"id":"2@g.us","name":"Weekend hike","ts":now-3600,"unread":0,"last":"I'll bring the map","last_me":true},
+            {"id":"3@s.whatsapp.net","name":"Jonas","ts":now-90000,"unread":0,"last":"Thanks!","last_me":false},
+        ]);
+        let msgs = serde_json::json!({"chat":"1@s.whatsapp.net","name":"Maya","messages":[
+            {"id":"a","me":false,"text":"Hey! Are we still on for dinner?","ts":now-600,"sender":""},
+            {"id":"b","me":true,"text":"Yes, the place by the river","ts":now-500,"sender":""},
+            {"id":"c","me":false,"text":"See you at seven?","ts":now-120,"sender":""},
+        ]});
+        let _ = v.webview.evaluate_script(&format!(
+            "zdNative.status({{state:'ready'}});zdNative.chats({chats});document.querySelector('.chat').click();zdNative.messages({msgs})"
+        ));
     }
 
     fn unload_account(&mut self, id: u32) {
@@ -1259,9 +1327,6 @@ impl Shell {
         self.in_settings = false;
         if let Some(acc) = self.settings.account(id).cloned() {
             self.load_account(&acc);
-            if acc.is_native() && acc.enabled {
-                self.open_native(id);
-            }
         }
         self.show_selected();
         // Remember the choice for next time without overwriting other changes.
@@ -1952,6 +2017,25 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 shell.render_rail();
                 shell.push_settings_state();
             }
+            Event::UserEvent(Ev::NativeJs(id, js)) => {
+                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                    eprintln!("native {id}: {}", js.chars().take(110).collect::<String>());
+                }
+                if let Some(v) = shell.views.get(&id) {
+                    let _ = v.webview.evaluate_script(&js);
+                }
+            }
+            Event::UserEvent(Ev::Unread { id, count }) => {
+                let demo = shell.demo;
+                if let Some(v) = shell.views.get_mut(&id) {
+                    v.status.unread = count;
+                    v.status.updated = config::now_secs();
+                    if !demo {
+                        v.status.save(id);
+                    }
+                }
+                shell.render_rail();
+            }
             Event::UserEvent(Ev::Quit) => shell.begin_exit(false),
             Event::UserEvent(Ev::Restart) => shell.begin_exit(true),
             Event::UserEvent(Ev::Wake) => {
@@ -1971,7 +2055,17 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
                 if let Some(path) = shell.shot.clone() {
                     let t = shell.started.elapsed();
-                    if !shell.shot_requested && t > Duration::from_millis(2500) {
+                    if !shell.shot_requested && t > Duration::from_millis(2000) {
+                        // A window in the background may not run animations: show their end state.
+                        let still = "(() => { const s = document.createElement('style'); s.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}'; document.documentElement.appendChild(s); })()";
+                        let _ = shell.rail.evaluate_script(still);
+                        let _ = shell.empty.evaluate_script(still);
+                        let _ = shell.settings_view.evaluate_script(still);
+                        for v in shell.views.values() {
+                            let _ = v.webview.evaluate_script(still);
+                        }
+                    }
+                    if !shell.shot_requested && t > Duration::from_millis(2600) {
                         shell.shot_requested = true;
                         shell.take_screenshot();
                     }

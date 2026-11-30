@@ -17,6 +17,8 @@ mod config;
 #[cfg(not(target_os = "linux"))]
 mod icons;
 #[cfg(target_os = "linux")]
+mod native;
+#[cfg(target_os = "linux")]
 mod shell;
 mod theme;
 #[cfg(target_os = "linux")]
