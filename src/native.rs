@@ -57,6 +57,9 @@ struct Msg {
     sender: String,
     text: String,
     ts: i64,
+    /// People @mentioned in the text (their addresses), shown by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mentions: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -254,7 +257,7 @@ impl Store {
                     let last = c.messages.last();
                     serde_json::json!({
                         "id": c.id, "name": self.display_name(&c.id), "group": c.group, "ts": c.ts, "unread": c.unread,
-                        "last": last.map(|m| m.text.clone()).unwrap_or_default(),
+                        "last": last.map(|m| self.render_text(m)).unwrap_or_default(),
                         "last_me": last.map(|m| m.from_me).unwrap_or(false),
                     })
                 })
@@ -269,12 +272,58 @@ impl Store {
 
     fn msg_json(&self, group: bool, m: &Msg) -> serde_json::Value {
         let sender = if group && !m.from_me { self.display_name(&m.sender) } else { String::new() };
-        serde_json::json!({ "id": m.id, "me": m.from_me, "text": m.text, "ts": m.ts, "sender": sender })
+        serde_json::json!({ "id": m.id, "me": m.from_me, "text": self.render_text(m), "ts": m.ts, "sender": sender })
     }
+
+    /// The message text with "@4915…" mentions turned into "@Maya".
+    fn render_text(&self, m: &Msg) -> String {
+        if !m.text.contains('@') {
+            return m.text.clone();
+        }
+        let mut out = String::with_capacity(m.text.len());
+        let mut rest = m.text.as_str();
+        while let Some(at) = rest.find('@') {
+            out.push_str(&rest[..at]);
+            let after = &rest[at + 1..];
+            let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            let user = &after[..digits];
+            let jid = (digits >= 5)
+                .then(|| {
+                    // Older messages don't list their mentions: match the number against people we know.
+                    m.mentions.iter().find(|j| j.split(['@', ':']).next() == Some(user)).cloned().or_else(|| {
+                        [format!("{user}@s.whatsapp.net"), format!("{user}@lid")]
+                            .into_iter()
+                            .find(|j| self.contacts.contains_key(j) || self.links.contains_key(j) || self.names.contains_key(j))
+                    })
+                })
+                .flatten();
+            match jid {
+                Some(j) => {
+                    let name = self.display_name(&j);
+                    out.push('@');
+                    out.push_str(name.strip_prefix("~ ").unwrap_or(&name));
+                    rest = &after[digits..];
+                }
+                None => {
+                    out.push('@');
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
+/// The addresses of the people a message @mentions.
+fn mentions(m: &wa::Message) -> Vec<String> {
+    m.get_base_message().context_info().map(|c| c.mentioned_jid.clone()).unwrap_or_default()
 }
 
 /// Text for a message, or a short label for the kinds this view doesn't draw.
 fn describe(m: &wa::Message) -> Option<String> {
+    // Disappearing, view-once and edited messages wrap the real one.
+    let m = m.get_base_message();
     if let Some(t) = m.text_content() {
         if !t.trim().is_empty() {
             return Some(t.to_string());
@@ -329,6 +378,7 @@ enum BotEv {
 
 fn history_from(hs: &wa::HistorySync) -> BotEv {
     let mut chats = Vec::new();
+    let mut names: Vec<(String, String)> = Vec::new();
     for conv in &hs.conversations {
         let id = conv.id.clone();
         let group = id.ends_with("@g.us");
@@ -336,26 +386,25 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
         let mut chat = Chat { id: id.clone(), name, group, unread: conv.unread_count.unwrap_or(0), ..Default::default() };
         for hm in &conv.messages {
             let Some(w) = hm.message.as_option() else { continue };
-            let Some(text) = w.message.as_option().and_then(describe) else { continue };
             let key = &w.key;
+            let from_me = key.from_me.unwrap_or(false);
+            let sender = key.participant.clone().or_else(|| w.participant.clone()).unwrap_or_else(|| id.clone());
+            // Each old message carries the name its sender had then: the only name WhatsApp
+            // has for group members who aren't in your contacts.
+            if let Some(p) = w.push_name.as_ref().filter(|p| !from_me && !p.trim().is_empty()) {
+                names.push((sender.clone(), p.clone()));
+            }
+            let Some(inner) = w.message.as_option() else { continue };
+            let Some(text) = describe(inner) else { continue };
             let ts = w.message_timestamp.unwrap_or(0) as i64;
-            chat.messages.push(Msg {
-                id: key.id.clone().unwrap_or_default(),
-                from_me: key.from_me.unwrap_or(false),
-                sender: key.participant.clone().or_else(|| w.participant.clone()).unwrap_or_else(|| id.clone()),
-                text,
-                ts,
-            });
+            chat.messages.push(Msg { id: key.id.clone().unwrap_or_default(), from_me, sender, text, ts, mentions: mentions(inner) });
         }
         chat.messages.sort_by_key(|m| m.ts);
         chat.ts = chat.messages.last().map(|m| m.ts).unwrap_or(conv.conversation_timestamp.unwrap_or(0) as i64);
         chats.push(chat);
     }
-    let names = hs
-        .pushnames
-        .iter()
-        .filter_map(|p| Some((p.id.clone()?, p.pushname.clone()?)))
-        .collect();
+    // The address book's latest names come after (and win over) the ones on old messages.
+    names.extend(hs.pushnames.iter().filter_map(|p| Some((p.id.clone()?, p.pushname.clone()?))));
     let mut links: Vec<(String, String)> = hs
         .phone_number_to_lid_mappings
         .iter()
@@ -480,6 +529,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         sender: info.source.sender.to_string(),
                         text,
                         ts: info.timestamp.timestamp(),
+                        mentions: mentions(&ctx.message),
                     },
                 });
                 if let Some(ev) = ev {
@@ -564,7 +614,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let Ok(jid) = chat.parse::<Jid>() else { continue };
                             match client.send_message(jid, wa::Message::text(text.clone())).await {
                                 Ok(sent) => {
-                                    let msg = Msg { id: format!("{:?}", sent), from_me: true, sender: String::new(), text, ts: chrono_now() };
+                                    let msg = Msg { id: format!("{:?}", sent), from_me: true, sender: String::new(), text, ts: chrono_now(), mentions: Vec::new() };
                                     let group = chat.ends_with("@g.us");
                                     store.add(&chat, group, msg.clone(), false);
                                     js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
@@ -843,31 +893,37 @@ mod tests {
     use super::*;
 
     fn msg(id: &str, ts: i64) -> Msg {
-        Msg { id: id.into(), from_me: false, sender: String::new(), text: "hi".into(), ts }
+        Msg { id: id.into(), from_me: false, sender: String::new(), text: "hi".into(), ts, mentions: Vec::new() }
     }
 
     #[test]
     fn names_follow_contacts_then_groups_then_push_names() {
         let mut s = Store::default();
-        s.add("111@lid", false, msg("a", 1), true);
+        s.add("11122233344455@lid", false, msg("a", 1), true);
         s.add("4915550001@s.whatsapp.net", false, msg("b", 2), false);
-        assert_eq!(s.display_name("111@lid"), "Unknown number");
-        s.names.insert("111@lid".into(), "Maya".into());
-        assert_eq!(s.display_name("111@lid"), "~ Maya");
+        assert_eq!(s.display_name("11122233344455@lid"), "Unknown number");
+        s.names.insert("11122233344455@lid".into(), "Maya".into());
+        assert_eq!(s.display_name("11122233344455@lid"), "~ Maya");
         // Learning the phone number joins the two chats into one.
-        assert!(s.link("111@lid", "4915550001:3@s.whatsapp.net"));
+        assert!(s.link("11122233344455@lid", "4915550001:3@s.whatsapp.net"));
         s.merge_links();
         assert_eq!(s.chats.len(), 1);
         assert_eq!(s.chats["4915550001@s.whatsapp.net"].messages.len(), 2);
         assert_eq!(s.display_name("4915550001@s.whatsapp.net"), "~ Maya");
         // A saved contact wins, whichever address it was saved under.
-        s.contacts.insert("111@lid".into(), "Maya Weber".into());
+        s.contacts.insert("11122233344455@lid".into(), "Maya Weber".into());
         assert_eq!(s.display_name("4915550001@s.whatsapp.net"), "Maya Weber");
         // New messages to the hidden id land in the same chat.
-        s.add("111@lid", false, msg("c", 3), false);
+        s.add("11122233344455@lid", false, msg("c", 3), false);
         assert_eq!(s.chats.len(), 1);
         // Unknown people still show their number; nameless groups say so.
         assert_eq!(s.display_name("4930123@s.whatsapp.net"), "+4930123");
         assert_eq!(s.display_name("123-456@g.us"), "Group");
+        // Mentions read as names, with or without the message's list of mentions.
+        let mut m = msg("d", 4);
+        m.text = "hey @11122233344455 and @4930123, mail me@x.de".into();
+        assert_eq!(s.render_text(&m), "hey @Maya Weber and @4930123, mail me@x.de");
+        m.mentions = vec!["4930123@s.whatsapp.net".into()];
+        assert_eq!(s.render_text(&m), "hey @Maya Weber and @+4930123, mail me@x.de");
     }
 }

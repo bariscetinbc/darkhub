@@ -11,6 +11,9 @@
   then the name people gave themselves (marked "~"), then the phone number. Chats WhatsApp keeps under a
   hidden id are matched to the phone number and joined with that person's other chat. Accounts linked
   earlier fetch their contact names once, by themselves.
+- Group chats: @mentions read as names instead of numbers, group members who aren't in your contacts
+  show the WhatsApp name from their earlier messages, and disappearing or view-once messages from the
+  history are no longer skipped.
 - "Log out and link again" and "Remove" on a native account also remove it from the phone's list.
 - ZapFast is no longer included or started; the download is smaller and builds faster.
 - Pictures taken with `--screenshot` no longer come out empty when the window is in the background.
