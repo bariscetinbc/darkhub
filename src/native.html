@@ -155,6 +155,35 @@ input, textarea { font: inherit; color: var(--text); }
 #drop { position: absolute; inset: 0; background: rgba(0,168,132,.14); border: 3px dashed var(--accent); display: none; align-items: center;
   justify-content: center; font-size: 20px; font-weight: 600; z-index: 8; pointer-events: none; }
 #convo.dragging #drop { display: flex; }
+.msg .pic { position: relative; }
+.msg .pic .thumb { width: 100%; min-width: 240px; max-height: 420px; object-fit: cover; filter: blur(6px); transform: scale(1.05); }
+.vid { position: relative; margin: -3px -6px 5px; border-radius: 8px; overflow: hidden; min-width: 260px; min-height: 160px; background: #000;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.vid img { width: 100%; max-height: 420px; object-fit: cover; display: block; opacity: .85; }
+.vid video { width: 100%; max-width: 480px; max-height: 480px; display: block; background: #000; }
+.vid .play { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: flex;
+  align-items: center; justify-content: center; font-size: 24px; transition: transform .15s; }
+.vid:hover .play { transform: scale(1.08); }
+.vid .dur { position: absolute; left: 8px; bottom: 6px; color: #fff; font-size: 12px; text-shadow: 0 1px 3px #000; }
+.vid .spin, .aud .spin { position: absolute; width: 30px; height: 30px; }
+.aud { display: flex; align-items: center; gap: 10px; min-width: 280px; margin: 0 0 4px; white-space: normal; }
+.aud .pbtn { width: 42px; height: 42px; border-radius: 50%; background: var(--accent); color: var(--on); display: flex; align-items: center;
+  justify-content: center; font-size: 17px; flex: 0 0 auto; position: relative; }
+.aud .info { color: var(--secondary); font-size: 13px; }
+.aud audio { width: 290px; height: 40px; }
+.media-err { padding: 14px; color: var(--secondary); font-size: 13px; text-align: center; white-space: normal; }
+.media-err button { color: var(--accent); font-weight: 600; margin-top: 6px; display: block; margin-inline: auto; }
+#viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 30; display: none; align-items: center; justify-content: center; }
+#viewer.show { display: flex; animation: fade .2s ease; }
+@keyframes fade { from { opacity: 0; } }
+#viewer img { max-width: 92vw; max-height: 86vh; object-fit: contain; border-radius: 4px; box-shadow: 0 10px 40px rgba(0,0,0,.6); animation: rise .25s ease-out; }
+#viewer .top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px; padding: 12px 16px; color: #fff; }
+#viewer .top .who { flex: 1; font-weight: 600; }
+#viewer .top button, #viewer .nav { color: #fff; padding: 8px 12px; border-radius: 18px; font-size: 14px; }
+#viewer .top button:hover, #viewer .nav:hover { background: rgba(255,255,255,.12); }
+#viewer .nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 34px; padding: 6px 16px; }
+#viewer .prev { left: 12px; } #viewer .next { right: 12px; }
+#viewer .cap { position: absolute; bottom: 18px; color: #fff; max-width: 70vw; text-align: center; font-size: 15px; }
 .hl { animation: hl 1.4s ease; }
 @keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
@@ -219,6 +248,8 @@ input, textarea { font: inherit; color: var(--text); }
 </div>
 <div id="toast"></div>
 <div id="pop"></div>
+<div id="viewer"><div class="top"><span class="who" id="vWho"></span><button id="vSave">Save</button><button id="vOpen">Open with another app</button><button id="vClose" title="Close">✕</button></div>
+  <button class="nav prev" id="vPrev" title="Previous">‹</button><img id="vImg" alt=""><button class="nav next" id="vNext" title="Next">›</button><div class="cap" id="vCap"></div></div>
 
 <script>
 (() => {
@@ -286,7 +317,7 @@ $("list").onclick = (e) => { const el = e.target.closest(".chat"); if (el) openC
 let msgs = {}, cache = {}, asked = new Set(), replyTo = null, editing = null, typingOff = null, lastTyping = 0;
 function openChat(id) {
   if (open && open !== id) stopTyping();
-  open = id; msgs = {}; cache = {}; asked = new Set(); cancelBar();
+  open = id; msgs = {}; cache = {}; asked = new Set(); wantPlay = new Set(); cancelBar(); closeViewer(); forgetBlobs();
   const c = chats.find((x) => x.id === id);
   $("welcome").classList.add("hidden"); $("convo").classList.remove("hidden");
   $("title").textContent = c ? c.name : id; $("typing").textContent = "";
@@ -314,13 +345,18 @@ function tick(st) {
   return st >= 3 ? '<span class="tick read">✓✓</span>' : st === 2 ? '<span class="tick">✓✓</span>' : '<span class="tick">✓</span>';
 }
 const FILE_ICON = { video: "🎥", audio: "🎤", document: "📄" };
+const dur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const FILE_NAME = { video: "Video", audio: "Voice message", document: "Document" };
 function inner(m, showWho) {
   let h = "";
   if (showWho && m.sender && !m.me) h += `<div class="who" style="color:${colorFor(m.sender)}">${esc(m.sender)}</div>`;
   if (m.quote) h += `<div class="quote" data-q="${esc(m.quote.id)}"><b>${esc(m.quote.name)}</b>${esc(m.quote.text)}</div>`;
   if (m.kind === "image" || m.kind === "sticker") {
-    h += `<div class="pic" title="Open">${cache[m.id] ? `<img src="${cache[m.id]}">` : (m.kind === "sticker" ? "" : "Photo")}</div>`;
+    h += `<div class="pic" title="View">${cache[m.id] ? `<img src="${cache[m.id]}">` : m.thumb ? `<img class="thumb" src="${m.thumb}">` : (m.kind === "sticker" ? "" : "Photo")}</div>`;
+  } else if (m.kind === "video") {
+    h += `<div class="vid" title="Play">${m.thumb ? `<img src="${m.thumb}">` : ""}<span class="play">▶</span>${m.secs ? `<span class="dur">${dur(m.secs)}</span>` : ""}</div>`;
+  } else if (m.kind === "audio") {
+    h += `<div class="aud"><button class="pbtn" title="Play">▶</button><span class="info">Voice message${m.secs ? " · " + dur(m.secs) : ""}</span></div>`;
   } else if (FILE_ICON[m.kind]) {
     h += `<div class="filecard"><span class="ic">${FILE_ICON[m.kind]}</span><span class="fn">${esc(m.file || FILE_NAME[m.kind])}</span>`
       + `<button data-f="open">${m.kind === "document" ? "Open" : "Play"}</button><button data-f="save">Save</button></div>`;
@@ -363,7 +399,63 @@ const seenPics = new IntersectionObserver((entries) => {
     if (id && !cache[id] && !asked.has(id)) { asked.add(id); post({ t: "native", a: "media", chat: open, id }); }
   }
 }, { root: null, rootMargin: "300px" });
-function watch(b) { const p = b.querySelector(".pic"); if (p && !p.querySelector("img")) seenPics.observe(p); }
+function watch(b) { const p = b.querySelector(".pic"); if (p && !(p.querySelector("img") && !p.querySelector(".thumb"))) seenPics.observe(p); }
+// Videos and voice messages download when you press play.
+let wantPlay = new Set();
+function play(id) {
+  const b = bubbleEl(id); if (!b) return;
+  if (cache[id]) { showPlayer(b, msgs[id], cache[id]); return; }
+  wantPlay.add(id);
+  const box = b.querySelector(".vid, .aud .pbtn");
+  if (box && !box.querySelector(".spin")) box.insertAdjacentHTML("beforeend", '<div class="spin"></div>');
+  if (!asked.has(id)) { asked.add(id); post({ t: "native", a: "media", chat: open, id }); }
+}
+// The engine streams media only from ordinary addresses, so the file is read once and played from memory.
+let blobs = {};
+function blobFor(src) {
+  if (!blobs[src]) blobs[src] = fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => URL.createObjectURL(b));
+  return blobs[src];
+}
+function forgetBlobs() { for (const p of Object.values(blobs)) p.then((u) => URL.revokeObjectURL(u), () => {}); blobs = {}; }
+function showPlayer(b, m, src) {
+  const fail = (box) => { box.innerHTML = `<div class="media-err">This ${m.kind === "video" ? "video" : "voice message"} can't play here.<button data-f="open">Open with another app</button></div>`; };
+  const box = b.querySelector(m.kind === "video" ? ".vid" : ".aud");
+  if (!box || box.querySelector("video, audio") || box.dataset.loading) return;
+  box.dataset.loading = "1";
+  if (!box.querySelector(".spin")) box.insertAdjacentHTML("beforeend", '<div class="spin"></div>');
+  blobFor(src).then((url) => {
+    delete box.dataset.loading;
+    const el = document.createElement(m.kind === "video" ? "video" : "audio");
+    el.controls = true; el.autoplay = true; el.preload = "auto";
+    el.onerror = () => fail(box);
+    box.innerHTML = ""; box.style.cursor = "default";
+    el.src = url; box.appendChild(el);
+  }, () => { delete box.dataset.loading; fail(box); });
+}
+
+// The picture viewer.
+let vId = null;
+function pictures() { return Object.values(msgs).filter((m) => m.kind === "image" && !m.deleted).sort((a, b) => a.ts - b.ts); }
+function view(id) {
+  const m = msgs[id]; if (!m) return;
+  vId = id;
+  $("vWho").textContent = (m.me ? "You" : (m.sender || $("title").textContent)) + " · " + when(m.ts);
+  $("vCap").textContent = m.text || "";
+  $("vImg").src = cache[id] || m.thumb || "";
+  if (!cache[id] && !asked.has(id)) { asked.add(id); post({ t: "native", a: "media", chat: open, id }); }
+  const list = pictures(), i = list.findIndex((x) => x.id === id);
+  $("vPrev").style.visibility = i > 0 ? "visible" : "hidden";
+  $("vNext").style.visibility = i >= 0 && i < list.length - 1 ? "visible" : "hidden";
+  $("viewer").classList.add("show");
+}
+function viewStep(d) { const list = pictures(), i = list.findIndex((x) => x.id === vId); if (list[i + d]) view(list[i + d].id); }
+function closeViewer() { $("viewer").classList.remove("show"); vId = null; }
+$("vClose").onclick = closeViewer;
+$("vPrev").onclick = (e) => { e.stopPropagation(); viewStep(-1); };
+$("vNext").onclick = (e) => { e.stopPropagation(); viewStep(1); };
+$("vSave").onclick = (e) => { e.stopPropagation(); if (vId) post({ t: "native", a: "file", chat: open, id: vId, save: true }); };
+$("vOpen").onclick = (e) => { e.stopPropagation(); if (vId) post({ t: "native", a: "file", chat: open, id: vId, save: false }); };
+$("viewer").onclick = (e) => { if (e.target === $("viewer")) closeViewer(); };
 
 function cancelBar() { replyTo = null; editing = null; $("bar").classList.remove("show"); }
 function showBar(title, text) { $("barQ").innerHTML = `<b>${esc(title)}</b>${esc(text)}`; $("bar").classList.add("show"); $("text").focus(); }
@@ -445,6 +537,7 @@ pop.addEventListener("click", (e) => {
   if (act === "edit" && m) { editing = m.id; replyTo = null; $("text").value = m.text; grow(); showBar("Edit message", m.text); }
   if (act === "delete" && m) post({ t: "native", a: "delete", chat: open, id: m.id });
   if (act === "save" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: true });
+  if (act === "openext" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: false });
   if (act === "older") post({ t: "native", a: "older", chat: open });
   if (act === "export") post({ t: "native", a: "export", chat: open });
 });
@@ -459,7 +552,9 @@ $("msgs").addEventListener("click", (e) => {
   const id = b.dataset.id, m = msgs[id];
   const q = e.target.closest(".quote");
   if (q) { const t = bubbleEl(q.dataset.q); if (t) { t.scrollIntoView({ behavior: "smooth", block: "center" }); t.classList.remove("hl"); void t.offsetWidth; t.classList.add("hl"); } else toast("That message isn't on this computer."); return; }
-  if (e.target.closest(".pic")) { post({ t: "native", a: "file", chat: open, id, save: false }); return; }
+  if (e.target.closest(".pic")) { if (m && m.kind === "image") view(id); return; }
+  if (e.target.closest(".vid .play, .vid img") || (e.target.closest(".vid") && !e.target.closest("video, .media-err"))) { play(id); return; }
+  if (e.target.closest(".aud .pbtn")) { play(id); return; }
   const f = e.target.closest("[data-f]");
   if (f) { post({ t: "native", a: "file", chat: open, id, save: f.dataset.f === "save" }); if (f.dataset.f === "open") toast("Opening…"); return; }
   const r = e.target.closest(".reacts span");
@@ -475,7 +570,7 @@ $("msgs").addEventListener("click", (e) => {
     popFor = { id };
     let h = '<div class="menu">';
     if (m.text) h += '<button data-menu="copy">Copy text</button>';
-    if (m.kind) h += '<button data-menu="save">Save to Downloads</button>';
+    if (m.kind) h += '<button data-menu="save">Save to Downloads</button><button data-menu="openext">Open with another app</button>';
     if (m.me && !m.kind && m.text) h += '<button data-menu="edit">Edit</button>';
     if (m.me) h += '<button data-menu="delete" class="danger">Delete for everyone</button>';
     showPop(a, h + "</div>");
@@ -531,14 +626,26 @@ window.zdNative = {
     msgs[d.message.id] = d.message;
     b.className = "msg" + (d.message.me ? " me" : "") + (b.dataset.who ? " first" : "") + (d.message.kind === "sticker" ? " sticker" : "") + (d.message.deleted ? " deleted" : "");
     b.style.animation = "none";
+    // A video or voice message that is playing keeps playing while reactions or ticks change.
+    const player = !d.message.deleted && b.querySelector(".vid video, .aud audio") ? b.querySelector(".vid, .aud") : null;
     b.innerHTML = inner(d.message, !!b.dataset.who);
+    if (player) { const fresh = b.querySelector(".vid, .aud"); if (fresh) fresh.replaceWith(player); }
     watch(b);
   },
   media(d) {
     if (d.chat !== open) return;
-    const b = bubbleEl(d.id), p = b && b.querySelector(".pic"); if (!p) return;
-    if (d.error) { p.textContent = d.error; return; }
-    cache[d.id] = d.src;
+    const b = bubbleEl(d.id), m = msgs[d.id];
+    if (!d.error) cache[d.id] = d.src;
+    if (vId === d.id && !d.error) $("vImg").src = d.src;
+    if (!b || !m) return;
+    if (m.kind === "video" || m.kind === "audio") {
+      b.querySelectorAll(".spin").forEach((x) => x.remove());
+      if (d.error) { toast(d.error); asked.delete(d.id); return; }
+      if (wantPlay.delete(d.id)) showPlayer(b, m, d.src);
+      return;
+    }
+    const p = b.querySelector(".pic"); if (!p) return;
+    if (d.error) { if (!p.querySelector("img")) p.textContent = d.error; return; }
     const stick = nearBottom(), img = new Image();
     img.onload = () => { if (stick) $("msgs").scrollTop = $("msgs").scrollHeight; };
     img.src = d.src; p.innerHTML = ""; p.appendChild(img);
@@ -567,6 +674,12 @@ window.zdNative = {
 window.__zdNotifyClick = (nid) => { const c = notes[nid]; if (c) { $("link").classList.add("gone"); openChat(c); } };
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && /^[1-9,qQrR]$/.test(e.key)) { e.preventDefault(); post({ t: "key", k: e.key.toLowerCase() }); }
+  if ($("viewer").classList.contains("show")) {
+    if (e.key === "Escape") closeViewer();
+    if (e.key === "ArrowLeft") viewStep(-1);
+    if (e.key === "ArrowRight") viewStep(1);
+    return;
+  }
   if (e.key === "Escape" && pop.classList.contains("show")) { closePop(); return; }
   if (e.key === "Escape" && open && document.activeElement !== $("search")) {
     stopTyping(); cancelBar();

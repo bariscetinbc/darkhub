@@ -66,8 +66,6 @@ pub enum Cmd {
 
 /// Messages kept per chat on this computer.
 const KEEP_PER_CHAT: usize = 2000;
-/// Pictures bigger than this open in the system's viewer instead of inside the chat.
-const INLINE_MAX: usize = 25 << 20;
 
 /// The message a reply quotes.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -373,7 +371,7 @@ impl Store {
         serde_json::json!({
             "id": m.id, "me": m.from_me, "text": if m.deleted { String::new() } else { self.render_text(m) }, "ts": m.ts,
             "sender": sender, "kind": m.kind, "file": m.file, "mime": m.mime, "quote": quote, "edited": m.edited,
-            "deleted": m.deleted, "status": m.status,
+            "deleted": m.deleted, "status": m.status, "thumb": thumb_of(m), "secs": seconds_of(m),
             "reactions": counts.iter().map(|(e, n, mine)| serde_json::json!({ "e": e, "n": n, "mine": mine })).collect::<Vec<_>>(),
         })
     }
@@ -464,6 +462,91 @@ fn content(m: &wa::Message) -> Option<Msg> {
         out.text = describe(m)?;
     }
     Some(out)
+}
+
+/// The small preview picture WhatsApp sends with photos and videos, as a data address.
+fn thumb_of(m: &Msg) -> String {
+    use whatsapp_rust::buffa::Message as _;
+    if m.deleted || !matches!(m.kind.as_str(), "image" | "video") {
+        return String::new();
+    }
+    let Some(bytes) = unb64(&m.media) else { return String::new() };
+    let thumb = match m.kind.as_str() {
+        "image" => wa::message::ImageMessage::decode_from_slice(&bytes).ok().and_then(|i| i.jpeg_thumbnail),
+        _ => wa::message::VideoMessage::decode_from_slice(&bytes).ok().and_then(|v| v.jpeg_thumbnail),
+    };
+    thumb.filter(|t| !t.is_empty()).map(|t| format!("data:image/jpeg;base64,{}", b64(&t))).unwrap_or_default()
+}
+
+/// How long a voice message or video lasts, in seconds.
+fn seconds_of(m: &Msg) -> u32 {
+    use whatsapp_rust::buffa::Message as _;
+    let Some(bytes) = unb64(&m.media) else { return 0 };
+    match m.kind.as_str() {
+        "audio" => wa::message::AudioMessage::decode_from_slice(&bytes).ok().and_then(|a| a.seconds).unwrap_or(0),
+        "video" => wa::message::VideoMessage::decode_from_slice(&bytes).ok().and_then(|v| v.seconds).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// Answers the chat page's zdm://media/<file> requests from an account's media folder, with
+/// byte ranges so videos and voice messages can seek. Only files directly in that folder are served.
+pub fn serve_media(media_dir: &Path, uri: &str, range: Option<&str>) -> (u16, Vec<(&'static str, String)>, Vec<u8>) {
+    use std::io::{Read, Seek, SeekFrom};
+    let name = uri.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("");
+    let name = name.replace("%20", " ");
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) || name != safe_name(&name) {
+        return (404, vec![], vec![]);
+    }
+    let path = media_dir.join(&name);
+    let Ok(mut f) = std::fs::File::open(&path) else { return (404, vec![], vec![]) };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "3gp" => "video/3gpp",
+        "ogg" | "opus" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "wav" => "audio/wav",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    };
+    let mut headers = vec![
+        ("Content-Type", mime.to_string()),
+        ("Accept-Ranges", "bytes".to_string()),
+        ("Cache-Control", "no-store".to_string()),
+        ("Access-Control-Allow-Origin", "*".to_string()),
+    ];
+    // "bytes=start-end" or "bytes=start-"; open ranges come in 4 MiB pieces.
+    let wanted = range.and_then(|r| r.trim().strip_prefix("bytes=")).and_then(|r| {
+        let (a, b) = r.split_once('-')?;
+        let start: u64 = a.trim().parse().ok()?;
+        let end: u64 = if b.trim().is_empty() { (start + (4 << 20)).min(len).saturating_sub(1) } else { b.trim().parse::<u64>().ok()?.min(len.saturating_sub(1)) };
+        (start <= end && start < len).then_some((start, end))
+    });
+    match wanted {
+        Some((start, end)) => {
+            let mut buf = vec![0u8; (end - start + 1) as usize];
+            if f.seek(SeekFrom::Start(start)).is_err() || f.read_exact(&mut buf).is_err() {
+                return (416, vec![], vec![]);
+            }
+            headers.push(("Content-Range", format!("bytes {start}-{end}/{len}")));
+            (206, headers, buf)
+        }
+        None if range.is_some() && len > 0 => (416, vec![("Content-Range", format!("bytes */{len}"))], vec![]),
+        None => {
+            let mut buf = Vec::with_capacity(len as usize);
+            let _ = f.read_to_end(&mut buf);
+            (200, headers, buf)
+        }
+    }
 }
 
 /// Downloads a message's picture or file.
@@ -897,14 +980,13 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let Some(m) = store.find(&chat, &id).cloned() else { continue };
                             let (c, sink, dir) = (client.clone(), sink.clone(), dir.clone());
                             tokio::spawn(async move {
+                                // The page reads the file through ZapDark's private zdm:// address (see
+                                // `serve_media`), so even long videos play and seek inside the chat.
                                 match media_file(&c, &dir, &m).await {
-                                    Ok(path) => match std::fs::read(&path) {
-                                        Ok(data) if data.len() <= INLINE_MAX => {
-                                            let mime = if m.mime.is_empty() { format!("image/{}", ext_for(&m).replace("jpg", "jpeg")) } else { m.mime.split(';').next().unwrap_or("").to_string() };
-                                            js(&sink, "media", serde_json::json!({ "chat": chat, "id": m.id, "src": format!("data:{mime};base64,{}", b64(&data)) }));
-                                        }
-                                        _ => js(&sink, "media", serde_json::json!({ "chat": chat, "id": m.id, "error": "Too big to show here: click to open it." })),
-                                    },
+                                    Ok(path) => {
+                                        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                                        js(&sink, "media", serde_json::json!({ "chat": chat, "id": m.id, "src": format!("zdm://media/{name}") }));
+                                    }
                                     Err(e) => js(&sink, "media", serde_json::json!({ "chat": chat, "id": m.id, "error": e })),
                                 }
                             });
@@ -1646,5 +1728,23 @@ mod tests {
         assert!(!s.chats.is_empty());
         let list = s.list_json();
         assert!(list.as_array().map(|a| !a.is_empty()).unwrap_or(false));
+    }
+
+    #[test]
+    fn media_is_served_in_ranges_and_only_from_its_folder() {
+        let dir = std::env::temp_dir().join(format!("zd-media-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ABC.mp4"), (0u8..100).collect::<Vec<_>>()).unwrap();
+        let (st, h, body) = serve_media(&dir, "zdm://media/ABC.mp4", None);
+        assert_eq!((st, body.len()), (200, 100));
+        assert!(h.iter().any(|(k, v)| *k == "Content-Type" && v == "video/mp4"));
+        let (st, h, body) = serve_media(&dir, "zdm://media/ABC.mp4", Some("bytes=10-19"));
+        assert_eq!((st, body), (206, (10u8..20).collect::<Vec<_>>()));
+        assert!(h.iter().any(|(k, v)| *k == "Content-Range" && v == "bytes 10-19/100"));
+        assert_eq!(serve_media(&dir, "zdm://media/ABC.mp4", Some("bytes=90-")).2.len(), 10);
+        assert_eq!(serve_media(&dir, "zdm://media/ABC.mp4", Some("bytes=200-")).0, 416);
+        assert_eq!(serve_media(&dir, "zdm://media/..%2Fsecret", None).0, 404);
+        assert_eq!(serve_media(&dir, "zdm://media/.hidden", None).0, 404);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

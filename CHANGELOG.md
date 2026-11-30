@@ -25,10 +25,13 @@
   "typing…"; *bold*, _italic_, ~strike~, `code` and clickable links; an emoji picker; "Load older
   messages" from the phone; and "Save chat as text file".
 
+- Native WhatsApp plays videos and voice messages inside the chat (with seeking), shows photo previews at
+  once, and opens pictures in a full-window viewer (arrow keys for the next/previous picture, Save, or
+  "Open with another app"). Documents such as PDFs still open in your usual app.
+
 ### Known limitations
 
-- Native WhatsApp: voice messages and videos open in your system's player rather than inside the chat;
-  no calls, polls or voice recording yet. Use a regular WhatsApp account for those.
+- Native WhatsApp: no calls, polls or voice recording yet. Use a regular WhatsApp account for those.
 - Native WhatsApp is Linux-only for now; Windows and macOS ask you to use a regular WhatsApp account.
 
 ## 1.0.0

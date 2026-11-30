@@ -1195,6 +1195,19 @@ impl Shell {
                 let _ = p.send_event(Ev::Menu(id, format!("native:{}", req.body())));
             })
             .with_navigation_handler(|url| url.starts_with("about:") || url.starts_with("data:"))
+            // Pictures, videos and voice messages play inside the chat from the account's own media folder.
+            .with_custom_protocol("zdm".into(), {
+                let media = config::account_dir(id).join("native").join("media");
+                move |_, req| {
+                    let range = req.headers().get("range").and_then(|v| v.to_str().ok());
+                    let (status, headers, body) = native::serve_media(&media, &req.uri().to_string(), range);
+                    let mut res = wry::http::Response::builder().status(status);
+                    for (k, v) in headers {
+                        res = res.header(k, v);
+                    }
+                    res.body(std::borrow::Cow::Owned(body)).unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&[][..])))
+                }
+            })
             .with_new_window_req_handler(|url, _| {
                 if url.starts_with("http://") || url.starts_with("https://") {
                     config::open_external(&url);
@@ -1244,6 +1257,24 @@ impl Shell {
             }
             return;
         }
+        if cfg!(debug_assertions) && v["t"] == "debug" {
+            eprintln!("native-debug {id}: {body}");
+            return;
+        }
+        if cfg!(debug_assertions) && v["t"] == "ready" && std::env::var_os("ZAPDARK_MEDIA_TEST").is_some() {
+            // Development check: can the page play files from the account's media folder?
+            if let Some(view) = self.views.get(&id) {
+                let _ = view.webview.evaluate_script(r#"(() => { const rep = (o) => window.ipc.postMessage(JSON.stringify(Object.assign({t:"debug"}, o)));
+                  const img = new Image(); img.onload = () => rep({tag: "img", ok: true, w: img.naturalWidth}); img.onerror = () => rep({tag: "img", ok: false});
+                  img.src = "zdm://media/t.jpg";
+                  for (const [tag, src] of [["video","zdm://media/t.mp4"],["audio","zdm://media/t.ogg"]]) {
+                    fetch(src).then((r) => r.blob()).then((b) => { const e = document.createElement(tag); e.muted = true;
+                      e.onloadedmetadata = () => { rep({via: "blob", tag, ok: true, dur: e.duration}); e.currentTime = 1.5; };
+                      e.onseeked = () => rep({via: "blob", tag, seeked: e.currentTime});
+                      e.onerror = () => rep({via: "blob", tag, ok: false, err: e.error && e.error.code});
+                      e.src = URL.createObjectURL(b); document.body.appendChild(e); }, (err) => rep({via: "blob", tag, fetch: String(err)})); } })()"#);
+            }
+        }
         let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
         let cmd = match (v["t"].as_str(), v["a"].as_str()) {
             (Some("ready"), _) => native::Cmd::Ready,
@@ -1285,6 +1316,8 @@ impl Shell {
             {"id":"b","me":true,"text":"Yes, the place by the river: https://example.org/menu","ts":now-500,"sender":"","status":3,
              "quote":{"id":"a","name":"Maya","text":"Hey! Are we still on for dinner tonight?"}},
             {"id":"d","me":false,"text":"","kind":"document","file":"Menu.pdf","ts":now-300,"sender":""},
+            {"id":"v","me":false,"text":"","kind":"audio","secs":14,"ts":now-280,"sender":""},
+            {"id":"w","me":true,"text":"The view from here","kind":"video","secs":37,"ts":now-250,"sender":"","status":3},
             {"id":"c","me":false,"text":"See you at seven?","ts":now-120,"sender":"","edited":true},
             {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
