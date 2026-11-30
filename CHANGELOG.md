@@ -2,6 +2,11 @@
 
 ## Next
 
+- **Teams calls on Linux**: a Teams account now opens in its own Chrome (or Chromium, Edge, Brave,
+  Vivaldi) app window with its own profile, so calls, meetings and screen sharing work. ZapDark keeps it on
+  the account bar with its unread count, brings the window forward when you click it, and closes it when you
+  quit. Choose per account in Settings → Accounts: "Automatic", "Inside ZapDark (no calls)" or "Own Chrome
+  window"; any web account can use it. Needs a Chrome-based browser installed; without one nothing changes.
 - Web accounts can use the microphone and camera (for example, recording voice messages in WhatsApp Web),
   subject to Settings → Permissions; the browser engine had them switched off.
 - Teams: the repeating "You can't receive or make calls right now" box is closed and replaced by a short

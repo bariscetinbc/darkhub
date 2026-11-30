@@ -54,6 +54,10 @@ pub struct Account {
     pub custom_mode: String,
     /// Which messaging service (an id from SERVICES, "whatsapp" by default).
     pub service: String,
+    /// Linux: which browser engine shows a web account. "" (automatic: Chrome for Teams when it's
+    /// installed, so calls work), "webkit" (inside ZapDark's window) or "chrome" (its own Chrome
+    /// window, with calls and screen sharing).
+    pub engine: String,
 }
 
 impl Default for Account {
@@ -67,6 +71,7 @@ impl Default for Account {
             user_agent: "Default".into(),
             custom_mode: "inherit".into(),
             service: "whatsapp".into(),
+            engine: String::new(),
         }
     }
 }
@@ -556,6 +561,37 @@ pub fn apply_autostart(enabled: bool, hidden: bool) {
         let _ = std::fs::write(file, entry);
     } else {
         let _ = std::fs::remove_file(file);
+    }
+}
+
+/// A Chromium-based browser (Chrome, Chromium, Edge, Brave, Vivaldi) for accounts that need calls:
+/// the Linux browser engine has none. `ZAPDARK_CHROME` picks one.
+#[cfg(target_os = "linux")]
+pub fn chrome_path() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("ZAPDARK_CHROME").map(PathBuf::from).filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    let names = [
+        "google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge-stable",
+        "microsoft-edge", "brave-browser", "brave", "vivaldi-stable", "vivaldi",
+    ];
+    let paths = std::env::var_os("PATH")?;
+    let dirs: Vec<PathBuf> = std::env::split_paths(&paths).collect();
+    names.iter().flat_map(|n| dirs.iter().map(move |d| d.join(n))).find(|p| p.is_file())
+}
+
+#[cfg(target_os = "linux")]
+impl Account {
+    /// Whether this account opens in its own Chrome window (Linux).
+    pub fn uses_chrome(&self, chrome_found: bool) -> bool {
+        if self.is_native() || !chrome_found {
+            return false;
+        }
+        match self.engine.as_str() {
+            "chrome" => true,
+            "webkit" => false,
+            _ => self.svc().id == "teams",
+        }
     }
 }
 

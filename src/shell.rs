@@ -7,6 +7,7 @@
 
 use crate::config::{self, Account, AccountStatus, CloseBehavior, DownloadBehavior, Settings, ThemeChoice};
 use crate::theme::{self, Palette, AVATARS};
+use crate::chrome::{ChromeEvent, ChromeWindow};
 use crate::native;
 use crate::tray::{SharedTray, Tray, TrayAction, Waker};
 use crate::web;
@@ -53,6 +54,8 @@ struct AccountView {
     webview: WebView,
     /// A native WhatsApp account's connection.
     native: Option<native::Session>,
+    /// An account shown in its own Chrome window (for calls).
+    chrome: Option<ChromeWindow>,
     _context: Box<WebContext>,
     container: gtk::Box,
     status: AccountStatus,
@@ -305,6 +308,42 @@ popover.zd separator {{ background-color: {outline}; margin: 2px 6px; }}",
     )
 }
 
+fn browser_name(file: &str) -> &'static str {
+    match file {
+        f if f.contains("edge") => "Edge",
+        f if f.contains("brave") => "Brave",
+        f if f.contains("vivaldi") => "Vivaldi",
+        f if f.contains("chromium") => "Chromium",
+        _ => "Chrome",
+    }
+}
+
+/// The page shown in ZapDark's window for an account that lives in its own Chrome window.
+fn chrome_html(pal: &Palette, acc: &Account, browser: &str) -> String {
+    let base = placeholder_html(
+        pal,
+        Some(acc),
+        &format!("{} opens in its own {browser} window", acc.name),
+        &format!(
+            "Calls, meetings and screen sharing need {browser}'s engine: the one built into Linux has no calling support. \
+             Unread messages still show on the account bar here. Choose “Inside ZapDark” under Settings → Accounts to keep {} in this window without calls.",
+            acc.service_label()
+        ),
+    );
+    let button = r#"<div style="margin-top:18px;display:flex;gap:10px;justify-content:center"><button id="show" style="border:none;border-radius:20px;padding:10px 22px;font:600 15px sans-serif;cursor:pointer;background:var(--acc);color:var(--on)">Show window</button></div><p id="st" style="margin-top:12px;opacity:.8"></p>"#;
+    let script = r#"<script>
+document.getElementById("show").onclick = () => { try { window.ipc.postMessage("show"); } catch (e) {} };
+window.zdChrome = (open, err) => {
+  document.getElementById("show").textContent = open ? "Show window" : "Open window";
+  document.getElementById("st").textContent = err ? err : (open ? "" : "The window is closed.");
+};
+</script>"#;
+    let style = format!(":root{{--acc:{};--on:{};}}", hex(pal.accent), hex(pal.on_accent));
+    base.replacen("<div class=\"bar\"><b></b></div>", button, 1)
+        .replacen("</style>", &format!("{style}</style>"), 1)
+        .replacen("</body>", &format!("{script}</body>"), 1)
+}
+
 /// Colours of a native WhatsApp account's page, as CSS variables.
 fn native_vars(p: &Palette) -> serde_json::Value {
     serde_json::json!({
@@ -373,6 +412,8 @@ struct Shell {
     shot_parts: Rc<RefCell<(Option<cairo::Surface>, Option<cairo::Surface>, Option<String>)>>,
     shot_requested: bool,
     started: Instant,
+    /// A Chromium-based browser for accounts that need calls (Linux has none in its own engine).
+    chrome_bin: Option<PathBuf>,
 }
 
 impl Shell {
@@ -382,6 +423,10 @@ impl Shell {
         }
         if acc.is_native() {
             self.load_native(acc);
+            return;
+        }
+        if acc.uses_chrome(self.chrome_bin.is_some()) {
+            self.load_chrome(acc);
             return;
         }
         let id = acc.id;
@@ -581,7 +626,7 @@ impl Shell {
             status.save(id);
             let _ = std::fs::remove_file(config::command_path(id));
         }
-        self.views.insert(id, AccountView { webview, native: None, _context: context, container, status, custom_js, js_due });
+        self.views.insert(id, AccountView { webview, native: None, chrome: None, _context: context, container, status, custom_js, js_due });
     }
 
     /// WhatsApp's colours for one account: whether it's dark, and the CSS to add.
@@ -653,7 +698,7 @@ impl Shell {
         }
         // Changes baked into a page when it is created need the page rebuilt.
         for acc in &s.accounts {
-            let rebuild = old.account(acc.id).map(|o| o.user_agent != acc.user_agent || o.service != acc.service).unwrap_or(false)
+            let rebuild = old.account(acc.id).map(|o| o.user_agent != acc.user_agent || o.service != acc.service || o.engine != acc.engine).unwrap_or(false)
                 || old.webrtc_protection != s.webrtc_protection;
             if rebuild && self.views.contains_key(&acc.id) {
                 // Let the old page release the account's data before a new one opens it.
@@ -726,6 +771,7 @@ impl Shell {
             "version": env!("CARGO_PKG_VERSION"),
             "download_folder": self.settings.download_folder().display().to_string(),
             "max_accounts": config::MAX_ACCOUNTS,
+            "chrome": self.chrome_bin.as_ref().and_then(|b| b.file_name()).map(|n| browser_name(&n.to_string_lossy())),
             "user_agents": config::USER_AGENTS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
             "accents": theme::ACCENTS.iter().map(|(n, c, _)| (n.to_string(), hex(*c))).collect::<Vec<_>>(),
             "avatars": AVATARS.iter().map(|(b, f)| (hex(*b), hex(*f))).collect::<Vec<_>>(),
@@ -973,6 +1019,14 @@ impl Shell {
         if self.demo {
             return;
         }
+        if let Some(w) = self.views.get_mut(&id).and_then(|v| v.chrome.take()) {
+            // Close the window, forget its profile (sign-in and all), and open it fresh.
+            w.close(Duration::from_secs(3));
+            drop(w);
+            let _ = std::fs::remove_dir_all(config::account_dir(id).join("chrome"));
+            self.open_chrome(id);
+            return;
+        }
         if let Some(session) = self.views.get_mut(&id).and_then(|v| {
             v.status.unread = 0;
             v.status.needs_login = v.native.is_some();
@@ -1139,6 +1193,15 @@ impl Shell {
             return;
         }
         match act {
+            "chrome_show" => self.open_chrome(id),
+            "chrome_closed" => {
+                if let Some(v) = self.views.get_mut(&id) {
+                    v.chrome = None;
+                    v.status.unread = 0;
+                    let _ = v.webview.evaluate_script("window.zdChrome && zdChrome(false)");
+                }
+                self.render_rail();
+            }
             "show" => self.select(id),
             "reload" => {
                 if let Some(v) = self.views.get(&id) {
@@ -1183,6 +1246,66 @@ impl Shell {
             ),
             "remove_yes" => self.remove_account(id),
             _ => {}
+        }
+    }
+
+    /// An account that needs calls: its own Chrome window, and a small page here that says so.
+    fn load_chrome(&mut self, acc: &Account) {
+        let id = acc.id;
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        container.set_hexpand(true);
+        container.set_vexpand(true);
+        self.stack.add_named(&container, &id.to_string());
+        container.show();
+        let mut context = Box::new(WebContext::new(None));
+        let p = self.proxy.clone();
+        let bg = self.pal.window;
+        let browser = self.chrome_bin.as_ref().and_then(|b| b.file_name()).map(|n| browser_name(&n.to_string_lossy())).unwrap_or("Chrome");
+        let built = WebViewBuilder::new_with_web_context(&mut context)
+            .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+            .with_html(chrome_html(&self.pal, acc, browser))
+            .with_ipc_handler(move |req| {
+                let _ = p.send_event(Ev::Menu(id, format!("chrome_{}", req.body())));
+            })
+            .with_navigation_handler(|url| url.starts_with("about:") || url.starts_with("data:"))
+            .build_gtk(&container);
+        let Ok(webview) = built else {
+            self.stack.remove(&container);
+            return;
+        };
+        container.show_all();
+        self.views.insert(id, AccountView { webview, native: None, chrome: None, _context: context, container, status: AccountStatus::default(), custom_js: String::new(), js_due: None });
+        self.open_chrome(id);
+    }
+
+    /// Starts (or brings forward) an account's Chrome window.
+    fn open_chrome(&mut self, id: u32) {
+        if self.demo {
+            return;
+        }
+        let Some(acc) = self.settings.account(id).cloned() else { return };
+        let Some(bin) = self.chrome_bin.clone() else { return };
+        let Some(v) = self.views.get_mut(&id) else { return };
+        if let Some(w) = v.chrome.as_ref().filter(|w| w.is_open()) {
+            w.show();
+            return;
+        }
+        let p = self.proxy.clone();
+        let events: Arc<dyn Fn(ChromeEvent) + Send + Sync> = Arc::new(move |e| {
+            let _ = p.send_event(match e {
+                ChromeEvent::Title(title) => Ev::Title { id, title },
+                ChromeEvent::Closed => Ev::Menu(id, "chrome_closed".into()),
+            });
+        });
+        let dark = !matches!(self.settings.theme, ThemeChoice::Light);
+        match ChromeWindow::start(&bin, &config::account_dir(id).join("chrome"), acc.home_url(), dark, events) {
+            Ok(w) => {
+                v.chrome = Some(w);
+                let _ = v.webview.evaluate_script("window.zdChrome && zdChrome(true)");
+            }
+            Err(e) => {
+                let _ = v.webview.evaluate_script(&format!("window.zdChrome && zdChrome(false, {})", serde_json::json!(e)));
+            }
         }
     }
 
@@ -1250,7 +1373,7 @@ impl Shell {
             }
         };
         let status = AccountStatus { needs_login: session.is_some(), ..Default::default() };
-        self.views.insert(id, AccountView { webview, native: session, _context: context, container, status, custom_js: String::new(), js_due: None });
+        self.views.insert(id, AccountView { webview, native: session, chrome: None, _context: context, container, status, custom_js: String::new(), js_due: None });
     }
 
     /// A message from a native account's page.
@@ -1390,7 +1513,11 @@ impl Shell {
         self.settings.selected = id;
         self.in_settings = false;
         if let Some(acc) = self.settings.account(id).cloned() {
+            let had = self.views.contains_key(&id);
             self.load_account(&acc);
+            if had && self.views.get(&id).map(|v| v.chrome.is_some()).unwrap_or(false) {
+                self.open_chrome(id);
+            }
         }
         self.show_selected();
         // Remember the choice for next time without overwriting other changes.
@@ -1912,6 +2039,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
         shot_parts: Rc::new(RefCell::new((None, None, None))),
         shot_requested: false,
         started: Instant::now(),
+        chrome_bin: config::chrome_path(),
     };
     // Load the selected account first so its chats appear soonest, then the rest.
     if let Some(acc) = shell.settings.account(shell.settings.selected).cloned() {
@@ -2013,6 +2141,9 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     }
             }
             Event::UserEvent(Ev::Title { id, title }) => {
+                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                    eprintln!("title {id}: {title}");
+                }
                 if cfg!(debug_assertions) && title.starts_with("PROBE ") {
                     eprintln!("probe {id}: {title}");
                 }
