@@ -344,7 +344,8 @@ pub(crate) fn unread_from_title(title: &str) -> u32 {
 }
 
 pub(crate) fn notify(settings: &Settings, account_name: &str, title: &str, body: &str) -> Option<notify_rust::NotificationHandle> {
-    if !settings.notifications {
+    // Off, or inside "Do not disturb" quiet hours.
+    if !settings.notifications || settings.quiet_now() {
         return None;
     }
     let summary = if settings.notify_name && !title.is_empty() {

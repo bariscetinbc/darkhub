@@ -25,6 +25,8 @@ mod shell;
 mod theme;
 #[cfg(target_os = "linux")]
 mod tray;
+#[cfg(target_os = "linux")]
+mod voice;
 #[cfg(not(target_os = "linux"))]
 mod ui;
 mod web;

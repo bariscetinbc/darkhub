@@ -10,6 +10,7 @@ keywords = ["whatsapp", "messenger", "desktop", "dark-theme"]
 categories = ["gui"]
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 directories = "6"
 ecolor = "0.37"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
@@ -25,10 +26,11 @@ whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "719f
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 gtk = "0.19"
 # Chromium (CEF), drawn inside the window for accounts that need calls: Linux's own engine has no WebRTC.
 cef = { version = "158", default-features = false }
+# Recording voice messages (GStreamer is already needed by the web engine).
+gstreamer = "0.25"
 ksni = { version = "0.3.8", features = ["blocking"] }
 signal-hook = "0.3"
 webkit2gtk = "3"

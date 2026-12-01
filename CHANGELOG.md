@@ -2,6 +2,11 @@
 
 ## Next
 
+- Native WhatsApp: **pin, mute and archive chats** and **mark as read / unread** (right-click a chat), plus
+  "Mark all as read" — synced with your phone; muted chats don't notify or count in the badge; archived chats
+  sit in an "Archived" folder. **Forward** messages to up to five chats. **Record voice messages** with the
+  microphone button (up to 15 minutes). **Ctrl+K** jumps to any chat by name.
+- **Do not disturb**: quiet hours for notifications, in Settings → Notifications.
 - Native WhatsApp: filter the chat list (All / Unread / Groups / People); what you type stays with each
   chat until you send it ("Draft:" in the list); search in a chat with Ctrl+F or 🔍 (Enter for older matches).
 - Fixed: recently used emoji are now remembered (they are kept with the account).

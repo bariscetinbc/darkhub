@@ -1421,6 +1421,15 @@ impl Shell {
             (_, Some("older")) => native::Cmd::Older(s("chat")),
             (_, Some("export")) => native::Cmd::Export(s("chat")),
             (_, Some("pref")) => native::Cmd::Pref { key: s("key"), value: s("value") },
+            (_, Some("chat")) => native::Cmd::ChatAction { chat: s("chat"), action: s("action"), hours: v["hours"].as_i64().unwrap_or(0) },
+            (_, Some("readall")) => native::Cmd::ReadAll,
+            (_, Some("forward")) => native::Cmd::Forward {
+                chat: s("chat"),
+                id: s("id"),
+                to: v["to"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+            },
+            (_, Some("record")) => native::Cmd::RecordStart(s("chat")),
+            (_, Some("recordstop")) => native::Cmd::RecordStop { send: v["send"].as_bool().unwrap_or(false) },
             (_, Some("phone")) => native::Cmd::PairPhone(s("phone")),
             (_, Some("qr")) => native::Cmd::UseQr,
             _ => return,
@@ -1438,9 +1447,10 @@ impl Shell {
         }
         let now = config::now_secs() as i64;
         let chats = serde_json::json!([
-            {"id":"1@s.whatsapp.net","name":"Maya","ts":now-120,"unread":2,"last":"See you at seven?","last_me":false},
-            {"id":"2@g.us","name":"Weekend hike","ts":now-3600,"unread":0,"last":"I'll bring the map","last_me":true},
-            {"id":"3@s.whatsapp.net","name":"Jonas","ts":now-90000,"unread":0,"last":"Thanks!","last_me":false},
+            {"id":"1@s.whatsapp.net","name":"Maya","ts":now-120,"unread":2,"last":"See you at seven?","last_me":false,"pinned":true},
+            {"id":"2@g.us","name":"Weekend hike","group":true,"ts":now-3600,"unread":5,"last":"I'll bring the map","last_me":true,"muted":true},
+            {"id":"3@s.whatsapp.net","name":"Jonas","ts":now-90000,"unread":0,"last":"Thanks!","last_me":false,"marked":true},
+            {"id":"4@g.us","name":"Old school friends","group":true,"ts":now-400000,"unread":1,"last":"Reunion photos 📷","last_me":false,"archived":true},
         ]);
         // A drawn picture for the sample photo (no real media in pictures of the window).
         const DEMO_PIC: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='400'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ff9a5a'/%3E%3Cstop offset='.6' stop-color='%23c2456e'/%3E%3Cstop offset='1' stop-color='%23302050'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='400' fill='url(%23g)'/%3E%3Ccircle cx='320' cy='250' r='70' fill='%23ffd27a'/%3E%3Crect y='290' width='640' height='110' fill='%23203a5a'/%3E%3C/svg%3E";
@@ -1456,7 +1466,14 @@ impl Shell {
             {"id":"j","me":false,"text":"🎉😄","ts":now-90,"sender":""},
             {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
-        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_FIND").is_some() {
+        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_SWITCH").is_some() {
+                // Development check of the quick switcher and the chat menu.
+                ";setTimeout(() => { const c = document.querySelectorAll('#list .chat')[1]; const r = c.getBoundingClientRect(); \
+                 c.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + 120, clientY: r.top + 30})); \
+                 setTimeout(() => { document.body.click(); zdNative.recording({on: true}); \
+                   document.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', ctrlKey: true, bubbles: true})); \
+                   const t = document.getElementById('swText'); t.value = 'we'; t.dispatchEvent(new Event('input')); }, 150); }, 300)"
+            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_FIND").is_some() {
                 // Development check of the chat search, the filters and a draft.
                 ";setTimeout(() => { zdNative.prefs({'draft:3@s.whatsapp.net': 'Let me check the photos'}); \
                  document.querySelector('#filters [data-f=people]').click(); document.getElementById('findBtn').click(); \

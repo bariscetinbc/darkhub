@@ -389,6 +389,14 @@ function pNotifications(c) {
     toggle(b, "notify_sound", "Notification sound", "Let the desktop play its alert sound."),
   ];
   enable(rows, S.settings.notifications);
+  b = card(c, "Do not disturb", "No notifications during these hours, every day. Messages still arrive and the unread counts still show.");
+  let quiet = [];
+  toggle(b, "dnd", "Quiet hours", "Hold notifications back between the times below.", (v) => enable(quiet, v));
+  quiet = [
+    text(b, "dnd_from", "From", "Local time, for example 22:00.", "22:00", "time", 140),
+    text(b, "dnd_to", "Until", "Can be the next morning, for example 07:00.", "07:00", "time", 140),
+  ];
+  enable(quiet, S.settings.dnd);
   b = card(c, "Privacy presets", "Quickly choose which details are visible.");
   const preset = (n, p) => { set("notify_name", n); set("notify_preview", p); render(); toast("Preset applied"); };
   b.appendChild(el("div", "wrap")).append(

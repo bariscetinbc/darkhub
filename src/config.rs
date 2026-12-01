@@ -308,6 +308,10 @@ pub struct Settings {
     pub notify_name: bool,
     pub notify_preview: bool,
     pub notify_sound: bool,
+    /// Do not disturb: no notifications between `dnd_from` and `dnd_to` (local time, "HH:MM").
+    pub dnd: bool,
+    pub dnd_from: String,
+    pub dnd_to: String,
     // Network and privacy
     pub proxy_enabled: bool,
     pub proxy_type: String,
@@ -365,6 +369,9 @@ impl Default for Settings {
             notify_name: true,
             notify_preview: true,
             notify_sound: true,
+            dnd: false,
+            dnd_from: "22:00".into(),
+            dnd_to: "07:00".into(),
             proxy_enabled: false,
             proxy_type: "HTTP".into(),
             proxy_host: String::new(),
@@ -576,6 +583,42 @@ impl Account {
             "webkit" => false,
             _ => self.svc().id == "teams",
         }
+    }
+}
+
+impl Settings {
+    /// Whether "Do not disturb" holds notifications back right now.
+    pub fn quiet_now(&self) -> bool {
+        use chrono::Timelike;
+        let now = chrono::Local::now();
+        quiet_at(self.dnd, &self.dnd_from, &self.dnd_to, now.hour() * 60 + now.minute())
+    }
+}
+
+fn minutes(hhmm: &str) -> Option<u32> {
+    let (h, m) = hhmm.trim().split_once(':')?;
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+/// Quiet hours may run past midnight (22:00 → 07:00).
+fn quiet_at(on: bool, from: &str, to: &str, now: u32) -> bool {
+    let (Some(a), Some(b)) = (minutes(from), minutes(to)) else { return false };
+    on && if a <= b { (a..b).contains(&now) } else { now >= a || now < b }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn quiet_hours() {
+        use super::quiet_at;
+        assert!(quiet_at(true, "22:00", "07:00", 23 * 60));
+        assert!(quiet_at(true, "22:00", "07:00", 6 * 60 + 59));
+        assert!(!quiet_at(true, "22:00", "07:00", 7 * 60));
+        assert!(!quiet_at(true, "22:00", "07:00", 12 * 60));
+        assert!(quiet_at(true, "09:00", "17:00", 12 * 60));
+        assert!(!quiet_at(false, "09:00", "17:00", 12 * 60));
+        assert!(!quiet_at(true, "bad", "17:00", 12 * 60));
     }
 }
 

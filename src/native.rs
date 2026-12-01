@@ -58,6 +58,13 @@ pub enum Cmd {
     Export(String),
     /// Remember a small page setting (a draft, recently used emoji); an empty value forgets it.
     Pref { key: String, value: String },
+    /// pin, unpin, mute (`hours`, 0 for always), unmute, archive, unarchive, unread, read.
+    ChatAction { chat: String, action: String, hours: i64 },
+    ReadAll,
+    Forward { chat: String, id: String, to: Vec<String> },
+    RecordStart(String),
+    /// Stop recording; send it or throw it away.
+    RecordStop { send: bool },
     PairPhone(String),
     UseQr,
     Logout,
@@ -144,6 +151,7 @@ fn label(m: &Msg) -> String {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Chat {
     id: String,
     name: String,
@@ -151,6 +159,19 @@ struct Chat {
     ts: i64,
     unread: u32,
     messages: Vec<Msg>,
+    /// When it was pinned (ms), 0 when it isn't.
+    pinned: i64,
+    /// Muted until (ms since 1970); -1 for always, 0 when not muted.
+    mute_until: i64,
+    archived: bool,
+    /// "Mark as unread" from here or the phone.
+    marked_unread: bool,
+}
+
+impl Chat {
+    fn muted(&self) -> bool {
+        self.mute_until == -1 || self.mute_until > chrono_now() * 1000
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -328,13 +349,15 @@ impl Store {
         ids
     }
 
+    /// Unread chats for the badge: muted and archived chats don't count, like on the phone.
     fn unread_total(&self) -> u32 {
-        self.chats.values().filter(|c| c.unread > 0).count() as u32
+        self.chats.values().filter(|c| (c.unread > 0 || c.marked_unread) && !c.muted() && !c.archived).count() as u32
     }
 
     fn list_json(&self) -> serde_json::Value {
         let mut chats: Vec<&Chat> = self.chats.values().filter(|c| !c.messages.is_empty() || !c.name.is_empty()).collect();
-        chats.sort_by(|a, b| b.ts.cmp(&a.ts));
+        // Pinned chats first (most recently pinned on top), then the newest.
+        chats.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
         serde_json::Value::Array(
             chats
                 .iter()
@@ -345,6 +368,7 @@ impl Store {
                         "id": c.id, "name": self.display_name(&c.id), "group": c.group, "ts": c.ts, "unread": c.unread,
                         "last": last.map(|m| { let mut l = m.clone(); l.text = self.render_text(m); label(&l) }).unwrap_or_default(),
                         "last_me": last.map(|m| m.from_me).unwrap_or(false),
+                        "pinned": c.pinned != 0, "muted": c.muted(), "archived": c.archived, "marked": c.marked_unread,
                     })
                 })
                 .collect(),
@@ -690,6 +714,8 @@ enum BotEv {
     Typing { chat: String, sender: String, on: bool },
     /// Something this computer sent (a file), to add to the chat.
     Sent { chat: String, msg: Msg },
+    /// Pinned / muted / archived / read state changed on the phone (None leaves it).
+    ChatState { chat: String, pinned: Option<i64>, mute_until: Option<i64>, archived: Option<bool>, read: Option<bool> },
     Toast(String),
 }
 
@@ -700,7 +726,17 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
         let id = conv.id.clone();
         let group = id.ends_with("@g.us");
         let name = conv.name.clone().or_else(|| conv.display_name.clone()).unwrap_or_default();
-        let mut chat = Chat { id: id.clone(), name, group, unread: conv.unread_count.unwrap_or(0), ..Default::default() };
+        let mut chat = Chat {
+            id: id.clone(),
+            name,
+            group,
+            unread: conv.unread_count.unwrap_or(0),
+            archived: conv.archived.unwrap_or(false),
+            marked_unread: conv.marked_as_unread.unwrap_or(false),
+            pinned: conv.pinned.map(|p| p as i64 * 1000).unwrap_or(0),
+            mute_until: conv.mute_end_time.map(|m| m as i64).filter(|m| *m != 0).map(|m| if m < 0 || m > 4_000_000_000_000 { -1 } else if m < 100_000_000_000 { m * 1000 } else { m }).unwrap_or(0),
+            ..Default::default()
+        };
         for hm in &conv.messages {
             let Some(w) = hm.message.as_option() else { continue };
             let key = &w.key;
@@ -801,6 +837,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
     let mut next_note: u64 = 1;
     // Messages that arrived in the open chat and haven't been seen yet, per chat.
     let mut unseen: HashMap<String, usize> = HashMap::new();
+    // A voice message being recorded: its chat and the recorder.
+    let mut recording: Option<(String, crate::voice::Recorder)> = None;
 
     loop {
         let (etx, mut erx) = unbounded_channel::<BotEv>();
@@ -887,6 +925,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     EventKind::ContactUpdate,
                     EventKind::Receipt,
                     EventKind::ChatPresence,
+                    EventKind::PinUpdate,
+                    EventKind::MuteUpdate,
+                    EventKind::ArchiveUpdate,
+                    EventKind::MarkChatAsReadUpdate,
                 ],
                 move |event, _client| {
                     let ev = match &*event {
@@ -900,6 +942,34 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 _ => None,
                             }
                         }
+                        Event::PinUpdate(u) => Some(BotEv::ChatState {
+                            chat: u.jid.to_string(),
+                            pinned: Some(if u.action.pinned.unwrap_or(false) { u.timestamp.timestamp_millis().max(1) } else { 0 }),
+                            mute_until: None,
+                            archived: None,
+                            read: None,
+                        }),
+                        Event::MuteUpdate(u) => Some(BotEv::ChatState {
+                            chat: u.jid.to_string(),
+                            pinned: None,
+                            mute_until: Some(if u.action.muted.unwrap_or(false) { u.action.mute_end_timestamp.filter(|t| *t > 0).unwrap_or(-1) } else { 0 }),
+                            archived: None,
+                            read: None,
+                        }),
+                        Event::ArchiveUpdate(u) => Some(BotEv::ChatState {
+                            chat: u.jid.to_string(),
+                            pinned: None,
+                            mute_until: None,
+                            archived: Some(u.action.archived.unwrap_or(false)),
+                            read: None,
+                        }),
+                        Event::MarkChatAsReadUpdate(u) => Some(BotEv::ChatState {
+                            chat: u.jid.to_string(),
+                            pinned: None,
+                            mute_until: None,
+                            archived: None,
+                            read: Some(u.action.read.unwrap_or(true)),
+                        }),
                         Event::ChatPresence(p) => Some(BotEv::Typing {
                             chat: p.source.chat.to_string(),
                             sender: p.source.sender.to_string(),
@@ -968,12 +1038,116 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             send_read(&client, &store, &chat, waiting);
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 c.unread = 0;
+                                if std::mem::take(&mut c.marked_unread) {
+                                    chat_action(&client, &sink, &chat, "read", 0);
+                                }
                             }
                             js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat) }));
                             open = Some(chat);
                             js(&sink, "chats", store.list_json());
                             sink(Update::Unread(store.unread_total()));
                             dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::ChatAction { chat, action, hours } => {
+                            let chat = store.canonical(&chat);
+                            if let Some(c) = store.chats.get_mut(&chat) {
+                                match action.as_str() {
+                                    "pin" => c.pinned = chrono_now() * 1000,
+                                    "unpin" => c.pinned = 0,
+                                    "mute" => c.mute_until = if hours > 0 { (chrono_now() + hours * 3600) * 1000 } else { -1 },
+                                    "unmute" => c.mute_until = 0,
+                                    "archive" => c.archived = true,
+                                    "unarchive" => c.archived = false,
+                                    "unread" => c.marked_unread = true,
+                                    "read" => {
+                                        c.marked_unread = false;
+                                        let n = c.unread as usize;
+                                        c.unread = 0;
+                                        send_read(&client, &store, &chat, n);
+                                    }
+                                    _ => continue,
+                                }
+                            }
+                            chat_action(&client, &sink, &chat, &action, hours);
+                            js(&sink, "chats", store.list_json());
+                            sink(Update::Unread(store.unread_total()));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::ReadAll => {
+                            let ids: Vec<String> = store.chats.values().filter(|c| c.unread > 0 || c.marked_unread).map(|c| c.id.clone()).collect();
+                            for id in &ids {
+                                let n = store.chats.get(id).map(|c| c.unread as usize).unwrap_or(0);
+                                send_read(&client, &store, id, n);
+                                if let Some(c) = store.chats.get_mut(id) {
+                                    c.unread = 0;
+                                    c.marked_unread = false;
+                                }
+                                chat_action(&client, &sink, id, "read", 0);
+                            }
+                            js(&sink, "chats", store.list_json());
+                            sink(Update::Unread(store.unread_total()));
+                            js(&sink, "toast", serde_json::json!(if ids.is_empty() { "Nothing unread.".to_string() } else { format!("Marked {} chat{} as read.", ids.len(), if ids.len() == 1 { "" } else { "s" }) }));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::Forward { chat, id, to } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &id).cloned() else { continue };
+                            let Some(message) = forward_message(&m) else {
+                                js(&sink, "toast", serde_json::json!("This message can't be forwarded."));
+                                continue;
+                            };
+                            let targets: Vec<String> = to.iter().map(|t| store.canonical(t)).take(5).collect();
+                            js(&sink, "toast", serde_json::json!(format!("Forwarding to {}…", targets.iter().map(|t| store.display_name(t)).collect::<Vec<_>>().join(", "))));
+                            let (c, tx) = (client.clone(), side.clone());
+                            tokio::spawn(async move {
+                                for target in targets {
+                                    let Ok(jid) = target.parse::<Jid>() else { continue };
+                                    match c.send_message(jid, message.clone()).await {
+                                        Ok(sent) => {
+                                            let mut copy = m.clone();
+                                            copy.id = sent.message_id.to_string();
+                                            copy.from_me = true;
+                                            copy.sender = String::new();
+                                            copy.ts = chrono_now();
+                                            copy.status = 1;
+                                            copy.quote = None;
+                                            copy.reactions.clear();
+                                            copy.edited = false;
+                                            let _ = tx.send(BotEv::Sent { chat: target, msg: copy });
+                                        }
+                                        Err(e) => { let _ = tx.send(BotEv::Toast(format!("Couldn't forward it: {e}"))); }
+                                    }
+                                }
+                            });
+                        }
+                        Cmd::RecordStart(chat) => {
+                            let chat = store.canonical(&chat);
+                            match crate::voice::Recorder::start(&dir.join("media")) {
+                                Ok(r) => {
+                                    recording = Some((chat, r));
+                                    js(&sink, "recording", serde_json::json!({ "on": true }));
+                                }
+                                Err(e) => js(&sink, "recording", serde_json::json!({ "on": false, "error": e })),
+                            }
+                        }
+                        Cmd::RecordStop { send } => {
+                            let Some((chat, r)) = recording.take() else { continue };
+                            js(&sink, "recording", serde_json::json!({ "on": false }));
+                            let (c, tx, dir) = (client.clone(), side.clone(), dir.clone());
+                            tokio::spawn(async move {
+                                let done = tokio::task::spawn_blocking(move || r.finish()).await;
+                                let Ok(Ok((data, secs))) = done else {
+                                    let _ = tx.send(BotEv::Toast("The recording didn't work.".into()));
+                                    return;
+                                };
+                                if !send || secs < 1 {
+                                    return;
+                                }
+                                match send_voice(&c, &dir, &chat, data, secs).await {
+                                    Ok(msg) => { let _ = tx.send(BotEv::Sent { chat, msg }); }
+                                    Err(e) => { let _ = tx.send(BotEv::Toast(e)); }
+                                }
+                            });
                         }
                         Cmd::Pref { key, value } => {
                             if value.is_empty() {
@@ -1258,6 +1432,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 let entry = store.chats.entry(id.clone()).or_insert_with(|| Chat { id: id.clone(), group: c.group, ..Default::default() });
                                 if !c.name.is_empty() { entry.name = c.name.clone(); }
                                 entry.unread = entry.unread.max(c.unread);
+                                entry.archived |= c.archived;
+                                entry.marked_unread |= c.marked_unread;
+                                if c.pinned != 0 { entry.pinned = c.pinned; }
+                                if c.mute_until != 0 { entry.mute_until = c.mute_until; }
                                 for m in c.messages {
                                     store.add(&id, c.group, m, false);
                                 }
@@ -1418,6 +1596,20 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         BotEv::Toast(t) => js(&sink, "toast", serde_json::json!(t)),
+                        BotEv::ChatState { chat, pinned, mute_until, archived, read } => {
+                            let chat = store.canonical(&chat);
+                            let c = store.chats.entry(chat.clone()).or_insert_with(|| Chat { id: chat.clone(), group: chat.ends_with("@g.us"), ..Default::default() });
+                            if let Some(p) = pinned { c.pinned = p; }
+                            if let Some(m) = mute_until { c.mute_until = m; }
+                            if let Some(a) = archived { c.archived = a; }
+                            if let Some(r) = read {
+                                c.marked_unread = !r;
+                                if r { c.unread = 0; }
+                            }
+                            refresh_names = true;
+                            sink(Update::Unread(store.unread_total()));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
                         BotEv::Message { chat, group, push, msg } => {
                             let chat = store.canonical(&chat);
                             if !msg.from_me && !push.is_empty() {
@@ -1431,7 +1623,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
                                 js(&sink, "chats", store.list_json());
                                 sink(Update::Unread(store.unread_total()));
-                                if !msg.from_me {
+                                let muted = store.chats.get(&chat).map(|c| c.muted()).unwrap_or(false);
+                                if !msg.from_me && !muted {
                                     let title = store.display_name(&chat);
                                     let mut shown = msg.clone();
                                     shown.text = store.render_text(&msg);
@@ -1481,6 +1674,117 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         js(&sink, "status", status.clone());
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+/// Tells WhatsApp (and so the phone) about a chat's new state, on the side.
+fn chat_action(client: &Arc<Client>, sink: &Sink, chat: &str, action: &str, hours: i64) {
+    let (c, sink, chat, action) = (client.clone(), sink.clone(), chat.to_string(), action.to_string());
+    tokio::spawn(async move {
+        let Ok(jid) = chat.parse::<Jid>() else { return };
+        let a = c.chat_actions();
+        let done = match action.as_str() {
+            "pin" => a.pin_chat(&jid).await,
+            "unpin" => a.unpin_chat(&jid).await,
+            "mute" if hours > 0 => a.mute_chat_until(&jid, (chrono_now() + hours * 3600) * 1000).await,
+            "mute" => a.mute_chat(&jid).await,
+            "unmute" => a.unmute_chat(&jid).await,
+            "archive" => a.archive_chat(&jid, None).await,
+            "unarchive" => a.unarchive_chat(&jid, None).await,
+            "unread" => a.mark_chat_as_read(&jid, false, None).await,
+            "read" => a.mark_chat_as_read(&jid, true, None).await,
+            _ => return,
+        };
+        if let Err(e) = done {
+            js(&sink, "toast", serde_json::json!(format!("Your phone didn't get that change: {e}")));
+        }
+    });
+}
+
+/// The message to send when forwarding `m` (marked "Forwarded", like on the phone).
+fn forward_message(m: &Msg) -> Option<wa::Message> {
+    use whatsapp_rust::buffa::Message as _;
+    if m.deleted {
+        return None;
+    }
+    let ctx = || {
+        let mut ci = wa::ContextInfo::default();
+        ci.is_forwarded = Some(true);
+        ci.forwarding_score = Some(1);
+        MessageField::some(ci)
+    };
+    let bytes = unb64(&m.media);
+    let mut out = wa::Message::default();
+    match m.kind.as_str() {
+        "" => {
+            let mut et = wa::message::ExtendedTextMessage::default();
+            et.text = Some(m.text.clone());
+            et.context_info = ctx();
+            out.extended_text_message = MessageField::some(et);
+        }
+        "image" => {
+            let mut x = wa::message::ImageMessage::decode_from_slice(&bytes?).ok()?;
+            x.context_info = ctx();
+            out.image_message = MessageField::some(x);
+        }
+        "video" => {
+            let mut x = wa::message::VideoMessage::decode_from_slice(&bytes?).ok()?;
+            x.context_info = ctx();
+            out.video_message = MessageField::some(x);
+        }
+        "audio" => {
+            let mut x = wa::message::AudioMessage::decode_from_slice(&bytes?).ok()?;
+            x.context_info = ctx();
+            out.audio_message = MessageField::some(x);
+        }
+        "document" => {
+            let mut x = wa::message::DocumentMessage::decode_from_slice(&bytes?).ok()?;
+            x.context_info = ctx();
+            out.document_message = MessageField::some(x);
+        }
+        "sticker" => {
+            let mut x = wa::message::StickerMessage::decode_from_slice(&bytes?).ok()?;
+            x.context_info = ctx();
+            out.sticker_message = MessageField::some(x);
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// Uploads a recording and sends it as a voice message.
+async fn send_voice(client: &Client, dir: &Path, chat: &str, data: Vec<u8>, secs: u32) -> Result<Msg, String> {
+    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::download::MediaType;
+    let jid: Jid = chat.parse().map_err(|_| "Unknown chat".to_string())?;
+    let up = client.upload(data.clone(), MediaType::Audio, whatsapp_rust::UploadOptions::default()).await.map_err(|e| format!("Couldn't upload the voice message: {e}"))?;
+    let mut a = wa::message::AudioMessage::default();
+    a.url = Some(up.url.clone());
+    a.direct_path = Some(up.direct_path.clone());
+    a.media_key = Some(up.media_key.to_vec());
+    a.file_enc_sha256 = Some(up.file_enc_sha256.to_vec());
+    a.file_sha256 = Some(up.file_sha256.to_vec());
+    a.file_length = Some(up.file_length);
+    a.media_key_timestamp = Some(up.media_key_timestamp);
+    a.mimetype = Some("audio/ogg; codecs=opus".into());
+    a.seconds = Some(secs);
+    a.ptt = Some(true);
+    let out_media = b64(&a.encode_to_vec());
+    let mut message = wa::Message::default();
+    message.audio_message = MessageField::some(a);
+    let sent = client.send_message(jid, message).await.map_err(|e| format!("Couldn't send the voice message: {e}"))?;
+    let out = Msg {
+        id: sent.message_id.to_string(),
+        from_me: true,
+        ts: chrono_now(),
+        status: 1,
+        kind: "audio".into(),
+        mime: "audio/ogg; codecs=opus".into(),
+        media: out_media,
+        ..Default::default()
+    };
+    let _ = std::fs::create_dir_all(dir.join("media"));
+    let _ = write_private(&dir.join("media").join(format!("{}.ogg", safe_name(&out.id))), &data);
+    Ok(out)
 }
 
 /// Redraws one message in the page.
