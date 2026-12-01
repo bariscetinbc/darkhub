@@ -2,6 +2,9 @@
 
 ## Next
 
+- Native WhatsApp: filter the chat list (All / Unread / Groups / People); what you type stays with each
+  chat until you send it ("Draft:" in the list); search in a chat with Ctrl+F or 🔍 (Enter for older matches).
+- Fixed: recently used emoji are now remembered (they are kept with the account).
 - **Emoji reactions in native WhatsApp, like the phone**: a ☺ button beside every message, right-click a
   message for quick reactions (👍 ❤️ 😂 😮 😢 🙏) plus Reply / Copy / Edit / Delete, and "+" for every emoji in
   categories with "Recently used". Hover a reaction to see who chose it; click yours again to take it back.

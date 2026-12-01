@@ -56,6 +56,8 @@ pub enum Cmd {
     Older(String),
     /// Save the chat as a text file in Downloads.
     Export(String),
+    /// Remember a small page setting (a draft, recently used emoji); an empty value forgets it.
+    Pref { key: String, value: String },
     PairPhone(String),
     UseQr,
     Logout,
@@ -169,6 +171,9 @@ struct Store {
     /// This account's own addresses (phone number and hidden id).
     #[serde(default)]
     me: Vec<String>,
+    /// The page's small settings: drafts per chat, recently used emoji.
+    #[serde(default)]
+    prefs: HashMap<String, String>,
 }
 
 /// An address without its device part: `4915…:12@s.whatsapp.net` → `4915…@s.whatsapp.net`.
@@ -950,6 +955,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             return;
                         }
                         Cmd::Ready => {
+                            js(&sink, "prefs", serde_json::json!(store.prefs));
                             js(&sink, "status", status.clone());
                             js(&sink, "chats", store.list_json());
                             if let Some(o) = &open {
@@ -967,6 +973,14 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             open = Some(chat);
                             js(&sink, "chats", store.list_json());
                             sink(Update::Unread(store.unread_total()));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::Pref { key, value } => {
+                            if value.is_empty() {
+                                store.prefs.remove(&key);
+                            } else if key.len() <= 200 && (store.prefs.len() < 500 || store.prefs.contains_key(&key)) {
+                                store.prefs.insert(key, value.chars().take(8000).collect());
+                            }
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         Cmd::Seen(chat) => {

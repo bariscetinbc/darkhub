@@ -1420,6 +1420,7 @@ impl Shell {
             (_, Some("typing")) => native::Cmd::Typing { chat: s("chat"), on: v["on"].as_bool().unwrap_or(false) },
             (_, Some("older")) => native::Cmd::Older(s("chat")),
             (_, Some("export")) => native::Cmd::Export(s("chat")),
+            (_, Some("pref")) => native::Cmd::Pref { key: s("key"), value: s("value") },
             (_, Some("phone")) => native::Cmd::PairPhone(s("phone")),
             (_, Some("qr")) => native::Cmd::UseQr,
             _ => return,
@@ -1455,7 +1456,12 @@ impl Shell {
             {"id":"j","me":false,"text":"🎉😄","ts":now-90,"sender":""},
             {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
-        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_REACT").is_some() {
+        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_FIND").is_some() {
+                // Development check of the chat search, the filters and a draft.
+                ";setTimeout(() => { zdNative.prefs({'draft:3@s.whatsapp.net': 'Let me check the photos'}); \
+                 document.querySelector('#filters [data-f=people]').click(); document.getElementById('findBtn').click(); \
+                 const f = document.getElementById('findText'); f.value = 'the'; f.dispatchEvent(new Event('input')); }, 300)"
+            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_REACT").is_some() {
                 // Development check of the right-click reaction menu.
                 ";setTimeout(() => { const b = [...document.querySelectorAll('.msg')].find((x) => x.dataset.id === 'c'); const r = b.getBoundingClientRect(); \
                  b.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10})); \
