@@ -35,7 +35,12 @@ jobs:
           path: target/cef
           key: cef-${{ runner.os }}-158.0.6
       - name: Build
-        run: cargo build --release --locked
+        run: |
+          cargo build --release --locked
+          # On a fresh machine Chromium's files arrive while DarkHub builds: a second pass puts them
+          # beside the program (and strips libcef.so).
+          touch build.rs && cargo build --release --locked
+          ls -la target/release/libcef.so target/release/icudtl.dat
       - name: Package tarball
         run: |
           mkdir -p dist/darkhub

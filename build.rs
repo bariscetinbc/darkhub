@@ -28,6 +28,12 @@ fn main() {
         for entry in walk(Path::new(&cef), 3) {
             if entry.file_name().map(|n| n == "libcef.so").unwrap_or(false) {
                 strip_big(&entry);
+                // Also straight from the download, in case the `cef` crate hasn't copied them yet.
+                if let (Some(dir), Some(profile_dir)) = (entry.parent(), build.and_then(Path::parent))
+                    && !profile_dir.join("libcef.so").exists()
+                {
+                    place_runtime(dir, profile_dir);
+                }
             }
         }
     }
