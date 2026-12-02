@@ -43,7 +43,7 @@ own web apps inside DarkHub. Its source is in `android/`. Not there yet: recordi
 
 ## Download
 
-Grab the latest build from the [Releases](https://github.com/bariscetinbc/zapdark/releases) page:
+Grab the latest build from the [Releases](https://github.com/bariscetinbc/darkhub/releases) page:
 
 | System | File | Notes |
 |---|---|---|
