@@ -1294,6 +1294,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "darkhub"
+version = "1.5.0"
+dependencies = [
+ "base64 0.22.1",
+ "cef",
+ "chrono",
+ "directories",
+ "ecolor",
+ "eframe",
+ "gstreamer",
+ "gtk",
+ "image",
+ "ksni",
+ "notify-rust",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "sha2",
+ "signal-hook",
+ "tao",
+ "tokio",
+ "ureq",
+ "webkit2gtk",
+ "whatsapp-rust",
+ "winit",
+ "wry",
+]
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6859,35 +6888,6 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "synstructure",
-]
-
-[[package]]
-name = "zapdark"
-version = "1.5.0"
-dependencies = [
- "base64 0.22.1",
- "cef",
- "chrono",
- "directories",
- "ecolor",
- "eframe",
- "gstreamer",
- "gtk",
- "image",
- "ksni",
- "notify-rust",
- "qrcode",
- "serde",
- "serde_json",
- "sha2",
- "signal-hook",
- "tao",
- "tokio",
- "ureq",
- "webkit2gtk",
- "whatsapp-rust",
- "winit",
- "wry",
 ]
 
 [[package]]

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **ZapDark is now DarkHub.** Your accounts, settings and logins move over by themselves the first time
+  DarkHub starts (start with the system is moved too).
+- **DarkHub for Android, first preview**: a Beeper-style unified inbox with no chat server in between.
+  Native WhatsApp runs on the phone itself (QR or phone code), with the desktop's chat screen made for
+  phones; Telegram, Google Messages, Teams, Slack, Discord, Messenger, Instagram, Google Chat and Element
+  open their web apps inside DarkHub. Notifications, unread badges, Back to close a chat.
+- Fixed: the Linux release build stopped on a package conflict (libunwind) on the build server.
+
 ## 1.5.0 (2026-12-02)
 
 - Native WhatsApp: **create polls** (⋮ → Create poll…) and **Alt+↑ / Alt+↓** to move between chats.

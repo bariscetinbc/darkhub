@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 //! The main window: accounts, the account page and every settings page.
 
 use crate::config::{self, Account, AccountStatus, CloseBehavior, DownloadBehavior, Settings, ThemeChoice};

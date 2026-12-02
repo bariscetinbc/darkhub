@@ -428,7 +428,7 @@ function pNotifications(c) {
 }
 
 function pLock(c) {
-  const b = card(c, "App lock", S.settings.lock_hash ? "A PIN is set. Ctrl+L locks ZapDark at any time." : "Hide your chats behind a PIN when someone else uses this computer.");
+  const b = card(c, "App lock", S.settings.lock_hash ? "A PIN is set. Ctrl+L locks DarkHub at any time." : "Hide your chats behind a PIN when someone else uses this computer.");
   const pin = el("input"); pin.type = "password"; pin.placeholder = "New PIN (4 or more)"; pin.style.width = "170px";
   const pin2 = el("input"); pin2.type = "password"; pin2.placeholder = "Repeat it"; pin2.style.width = "130px";
   const setBtn = button(S.settings.lock_hash ? "Change PIN" : "Set PIN", "primary", () => {
@@ -438,7 +438,7 @@ function pLock(c) {
   });
   row(b, "PIN", "Only a scrambled form is stored. If you forget it, delete lock_hash from settings.json.", group(pin, pin2, setBtn));
   if (S.settings.lock_hash) {
-    toggle(b, "lock_on_start", "Lock when ZapDark starts", "");
+    toggle(b, "lock_on_start", "Lock when DarkHub starts", "");
     const idle = el("select");
     for (const [v, t] of [[0, "Never"], [1, "1 minute"], [5, "5 minutes"], [15, "15 minutes"], [60, "1 hour"]]) {
       const o = el("option", null, t); o.value = v; if ((S.settings.lock_idle || 0) === v) o.selected = true; idle.appendChild(o);

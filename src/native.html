@@ -298,6 +298,19 @@ body.compact .last { margin-top: 1px; font-size: 13px; }
 body.compact .msg { padding: 5px 9px 4px; }
 body.compact #msgs { gap: 1px; }
 body.compact .msg.first { margin-top: 4px; }
+/* Phones and narrow windows: the chat list and the open chat take turns filling the screen. */
+@media (max-width: 720px) {
+  #side { width: 100%; min-width: 0; border-right: none; }
+  #main { display: none; }
+  body.chat-open #side { display: none; }
+  body.chat-open #main { display: flex; }
+  #msgs { padding: 12px 10px; }
+  .msg { max-width: 85%; }
+  .msg:hover .sreact, .msg:hover .acts { display: none; }
+  #panel { width: 100%; }
+  .card { flex-direction: column; gap: 20px; padding: 24px 20px; }
+  .qrbox { flex-basis: auto; }
+}
 .hl { animation: hl 1.4s ease; }
 @keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
@@ -466,7 +479,7 @@ function wantAvatars(list) {
   if (ids.length) post({ t: "native", a: "avatars", ids });
 }
 // What you were typing stays with each chat until it's sent (kept on this computer).
-// Small settings live with the account in ZapDark (this page has no storage of its own).
+// Small settings live with the account in DarkHub (this page has no storage of its own).
 let prefs = {};
 const prefTimers = {};
 function setPref(key, value) {
@@ -522,6 +535,7 @@ function openChat(id) {
   open = id; msgs = {}; cache = {}; asked = new Set(); wantPlay = new Set(); cancelBar(); closeViewer(); forgetBlobs();
   const c = chats.find((x) => x.id === id);
   $("welcome").classList.add("hidden"); $("convo").classList.remove("hidden");
+  document.body.classList.add("chat-open");
   $("title").textContent = c ? c.name : id; $("typing").textContent = "";
   setHeader(c, id);
   closePanel();
@@ -1195,7 +1209,20 @@ window.addEventListener("focus", () => { if (open) post({ t: "native", a: "seen"
 
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3500); }
 
+function closeChat() {
+  open = null; $("convo").classList.add("hidden"); $("welcome").classList.remove("hidden");
+  document.body.classList.remove("chat-open"); renderList();
+}
 window.zdNative = {
+  // The phone's Back button: closes whatever is on top. False when there was nothing to close.
+  back() {
+    if ($("viewer").classList.contains("show")) { closeViewer(); return true; }
+    if (pop.classList.contains("show")) { closePop(); return true; }
+    if ($("panel").classList.contains("show")) { closePanel(); return true; }
+    if ($("switcher").classList.contains("show")) { closeSwitcher(); return true; }
+    if (open) { stopTyping(); cancelBar(); closeChat(); return true; }
+    return false;
+  },
   openChat(id) { $("link").classList.add("gone"); inArchive = false; openChat(id); },
   density(mode) { document.body.classList.toggle("compact", mode === "compact"); },
   prefs(p) { prefs = p || {}; renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
@@ -1301,7 +1328,7 @@ window.zdNative = {
   info(d) {
     const row = (x) => `<div class="pitem"><div class="tx"><div class="a"><span>${esc(x.name)}</span><span>${when(x.ts)} ${hhmm(x.ts)}</span></div></div></div>`;
     let h = "";
-    if (!d.read.length && !d.delivered.length) h = `<div class="empty">${d.status >= 3 ? "Read." : d.status >= 2 ? "Delivered." : "Sent, not delivered yet."} Details appear for messages sent while ZapDark was running.</div>`;
+    if (!d.read.length && !d.delivered.length) h = `<div class="empty">${d.status >= 3 ? "Read." : d.status >= 2 ? "Delivered." : "Sent, not delivered yet."} Details appear for messages sent while DarkHub was running.</div>`;
     if (d.read.length) h += '<div class="psec">Read by</div>' + d.read.map(row).join("");
     if (d.delivered.length) h += '<div class="psec">Delivered to</div>' + d.delivered.map(row).join("");
     openPanel("Message info", h);
@@ -1369,7 +1396,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && pop.classList.contains("show")) { closePop(); return; }
   if (e.key === "Escape" && open && document.activeElement !== $("search")) {
     stopTyping(); cancelBar();
-    open = null; $("convo").classList.add("hidden"); $("welcome").classList.remove("hidden"); renderList();
+    closeChat();
   }
 });
 showMode("qr");

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 //! System tray icon (Linux, StatusNotifierItem) with an unread badge and a small menu.
 
 use std::sync::{Arc, Mutex};

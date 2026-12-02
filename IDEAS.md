@@ -4,6 +4,7 @@ Effort: **S** small (an hour or two), **M** medium (a day), **L** large (several
 
 ## Done
 
+- 1.5.0: create polls; Alt+↑ / Alt+↓ between chats.
 - Chat filters, drafts per chat, search in a chat (Ctrl+F), search across all chats.
 - Pin, mute, archive, mark read / unread, mark all read — synced with the phone.
 - Forward messages; record and send voice messages; Ctrl+K quick switcher.
@@ -43,3 +44,22 @@ Effort: **S** small (an hour or two), **M** medium (a day), **L** large (several
 | Chat wallpaper | A picture or colour behind the messages | S |
 | Keyboard-only navigation | Alt+↑/↓ to move between chats | S |
 | Per-chat notification sounds | Hear who wrote without looking | S |
+
+## Big ones for 2.0
+
+| Idea | What it gives | Effort |
+|---|---|---|
+| Native WhatsApp on Windows and macOS | The in-window WhatsApp everywhere, not only on Linux | L |
+| WhatsApp calls (voice, then video) | Call from DarkHub itself; whatsapp-rust has early call support | L |
+| Telegram native (TDLib) | A real Telegram client in the window, like native WhatsApp | L |
+| End-to-end encrypted backups | Back up to a file or cloud folder with your own password | M |
+| Plugin / script API | Let people add their own buttons and automations safely | L |
+
+## Android next steps
+
+| Idea | What it gives | Effort |
+|---|---|---|
+| Record voice messages on Android | The microphone button works on the phone too | M |
+| Keep WhatsApp connected in the background | Notifications while DarkHub is closed (a foreground service) | M |
+| Telegram native (TDLib) on Android | Telegram's chats in the unified inbox too | L |
+| Signed release APK on GitHub Releases | Install without building it yourself | S |

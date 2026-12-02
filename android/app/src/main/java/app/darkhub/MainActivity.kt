@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 DarkHub contributors
+package app.darkhub
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.StrictMode
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** A messaging network DarkHub can show. Native accounts run the engine; the others are web pages. */
+data class Service(val id: String, val label: String, val url: String, val mark: String, val color: String)
+
+val SERVICES = listOf(
+    Service("whatsapp-native", "WhatsApp", "", "W", "#00a884"),
+    Service("telegram", "Telegram", "https://web.telegram.org/k/", "Tg", "#2aabee"),
+    Service("messages", "Google Messages", "https://messages.google.com/web/", "M", "#1a73e8"),
+    Service("teams", "Microsoft Teams", "https://teams.microsoft.com/v2/", "T", "#5b5fc7"),
+    Service("slack", "Slack", "https://app.slack.com/client", "Sl", "#611f69"),
+    Service("discord", "Discord", "https://discord.com/app", "D", "#5865f2"),
+    Service("messenger", "Facebook Messenger", "https://www.messenger.com/", "Me", "#0866ff"),
+    Service("instagram", "Instagram", "https://www.instagram.com/direct/inbox/", "Ig", "#d6249f"),
+    Service("googlechat", "Google Chat", "https://chat.google.com/", "GC", "#00ac47"),
+    Service("element", "Element (Matrix)", "https://app.element.io/", "E", "#0dbd8b"),
+)
+
+fun service(id: String) = SERVICES.firstOrNull { it.id == id } ?: SERVICES[0]
+
+/** One account as saved on the phone. */
+data class Account(val id: Int, var name: String, val service: String) {
+    fun toJson() = JSONObject().put("id", id).put("name", name).put("service", service)
+}
+
+/** A shown account: its page and, for native WhatsApp, its engine handle. */
+class Loaded(val account: Account, val view: WebView, var handle: Long = 0, var unread: Int = 0)
+
+/**
+ * DarkHub for Android: a unified inbox in the style of Beeper, without any chat server. Native
+ * WhatsApp accounts talk to WhatsApp directly from the phone; other networks are their own web
+ * apps inside DarkHub.
+ */
+class MainActivity : Activity() {
+    private lateinit var root: FrameLayout
+    private lateinit var shell: WebView
+    private val accounts = mutableListOf<Account>()
+    private val loaded = HashMap<Int, Loaded>()
+    /** Notifications from native accounts: id → (account, chat note id). */
+    private val notes = HashMap<Int, Pair<Int, Long>>()
+    private var showing: Int? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingPermission: PermissionRequest? = null
+    private var nextNotification = 1
+
+    private val base = "https://darkhub.local/"
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Files opened with other apps are shared by path for now (a content provider comes later).
+        StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
+        val downloads = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+        Native.init(downloads.absolutePath, object : Native.Host {
+            override fun openExternal(target: String) = runOnUiThread { openOutside(target) }
+        })
+        createChannel()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+
+        root = FrameLayout(this)
+        root.setBackgroundColor(0xFF000000.toInt())
+        shell = makeWebView()
+        shell.addJavascriptInterface(ShellBridge(), "hubBridge")
+        shell.webViewClient = MediaClient(null)
+        root.addView(shell, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+
+        loadAccounts()
+        shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText(), "text/html", "utf-8", null)
+        for (a in accounts) load(a)
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** A tap on a notification: that account's chat. */
+    private fun handleIntent(intent: Intent?) {
+        val acct = intent?.getIntExtra("account", -1) ?: -1
+        val nid = intent?.getLongExtra("nid", -1) ?: -1
+        if (acct < 0) return
+        show(acct)
+        if (nid >= 0) loaded[acct]?.view?.evaluateJavascript("window.__zdNotifyClick && window.__zdNotifyClick($nid)", null)
+    }
+
+    // ---------- accounts ----------
+
+    private fun accountsFile() = File(filesDir, "accounts.json")
+
+    private fun loadAccounts() {
+        accounts.clear()
+        val f = accountsFile()
+        if (!f.exists()) return
+        val arr = JSONArray(f.readText())
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            accounts.add(Account(o.getInt("id"), o.getString("name"), o.getString("service")))
+        }
+    }
+
+    private fun saveAccounts() {
+        val arr = JSONArray()
+        accounts.forEach { arr.put(it.toJson()) }
+        accountsFile().writeText(arr.toString())
+    }
+
+    private fun accountDir(id: Int) = File(filesDir, "accounts/$id")
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun makeWebView(): WebView {
+        val w = WebView(this)
+        w.setBackgroundColor(0xFF000000.toInt())
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.settings.mediaPlaybackRequiresUserGesture = false
+        w.settings.allowFileAccess = false
+        w.settings.setSupportMultipleWindows(false)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        w.webChromeClient = Chrome()
+        return w
+    }
+
+    /** Opens an account's page (once) and, for native WhatsApp, starts its connection. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun load(a: Account) {
+        if (loaded.containsKey(a.id)) return
+        val svc = service(a.service)
+        val view = makeWebView()
+        view.visibility = View.GONE
+        root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val l = Loaded(a, view)
+        loaded[a.id] = l
+        if (svc.id == "whatsapp-native") {
+            view.webViewClient = MediaClient(a.id)
+            view.addJavascriptInterface(PageBridge(a.id), "ipcBridge")
+            val dir = File(accountDir(a.id), "native").apply { mkdirs() }
+            l.handle = Native.start(dir.absolutePath, "DarkHub", object : Native.Callback {
+                override fun onUpdate(kind: String, payload: String) = runOnUiThread { fromEngine(a.id, kind, payload) }
+            })
+            view.loadDataWithBaseURL(base, nativePage(a), "text/html", "utf-8", null)
+        } else {
+            view.webViewClient = WebClient(svc)
+            // The sites' desktop versions work best for messaging; the phone layout is theirs to choose.
+            view.loadUrl(svc.url)
+        }
+    }
+
+    /** The desktop app's chat page, in DarkHub's AMOLED colours, talking to the engine. */
+    private fun nativePage(a: Account): String {
+        val vars = "--window:#000000;--panel:#0a0d0f;--surface:#151b20;--surface-hover:#1b242b;--surface-active:#22303a;" +
+            "--outline:#141c22;--text:#e8edf0;--secondary:#9aa6ad;--dim:#66737b;--accent:#00a884;--on:#00140d;" +
+            "--danger:#f15c6d;--warning:#f5c542;--chat:#000000;--bubble-out:#004a3a;"
+        val bridge = "<script>window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) };</script>"
+        return assets.open("native.html").bufferedReader().readText()
+            .replaceFirst("/*VARS*/", vars)
+            .replaceFirst("<span id=\"acctName\">WhatsApp</span>", "<span id=\"acctName\">${escape(a.name)}</span>")
+            .replaceFirst("<head>", "<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">$bridge")
+            // The page was written for the desktop; here the device is a phone.
+            .replace("Your chats stay on your phone and on this computer.", "Your chats stay on your devices: no server of ours in between.")
+            .replace("this computer", "this phone")
+    }
+
+    private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    /** An update from a native account's engine. */
+    private fun fromEngine(id: Int, kind: String, payload: String) {
+        val l = loaded[id] ?: return
+        when (kind) {
+            // Media addresses become this account's own (served from its folder).
+            "js" -> l.view.evaluateJavascript(payload.replace("zdm://media/", "${base}a$id/"), null)
+            "unread" -> { l.unread = payload.toIntOrNull() ?: 0; pushAccounts() }
+            "login" -> shell.evaluateJavascript("hub.login($id, $payload)", null)
+            "chats" -> shell.evaluateJavascript("hub.chats($id, ${payload.replace("zdm://media/", "${base}a$id/")})", null)
+            "notify" -> notifyMessage(id, JSONObject(payload))
+        }
+    }
+
+    private fun pushAccounts() {
+        val arr = JSONArray()
+        for (a in accounts) {
+            val svc = service(a.service)
+            arr.put(a.toJson().put("label", svc.label).put("mark", svc.mark).put("color", svc.color)
+                .put("native", svc.id == "whatsapp-native").put("unread", loaded[a.id]?.unread ?: 0))
+        }
+        val svcs = JSONArray()
+        SERVICES.forEach { svcs.put(JSONObject().put("id", it.id).put("label", it.label).put("mark", it.mark).put("color", it.color)) }
+        shell.evaluateJavascript("hub.accounts($arr, $svcs)", null)
+    }
+
+    /** Shows one account (null: the inbox). */
+    private fun show(id: Int?) {
+        showing = id
+        for ((k, l) in loaded) l.view.visibility = if (k == id) View.VISIBLE else View.GONE
+        shell.visibility = if (id == null) View.VISIBLE else View.GONE
+        if (id != null) loaded[id]?.view?.requestFocus()
+    }
+
+    private fun addAccount(service: String, name: String) {
+        val id = (accounts.maxOfOrNull { it.id } ?: 0) + 1
+        val a = Account(id, name.ifBlank { service(service).label }, service)
+        accounts.add(a)
+        saveAccounts()
+        load(a)
+        pushAccounts()
+        show(id)
+    }
+
+    private fun removeAccount(id: Int) {
+        val l = loaded.remove(id)
+        if (l != null) {
+            if (l.handle != 0L) Native.forget(l.handle)
+            root.removeView(l.view)
+            l.view.destroy()
+        }
+        accounts.removeAll { it.id == id }
+        saveAccounts()
+        // The engine says goodbye to WhatsApp first; its files go a little later.
+        root.postDelayed({ accountDir(id).deleteRecursively() }, 10_000)
+        shell.evaluateJavascript("hub.removed($id)", null)
+        pushAccounts()
+        show(null)
+    }
+
+    // ---------- notifications ----------
+
+    private fun createChannel() {
+        val ch = NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_HIGH)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+    }
+
+    private fun notifyMessage(account: Int, n: JSONObject) {
+        val id = nextNotification++
+        val nid = n.optLong("nid", -1)
+        notes[id] = account to nid
+        val tap = Intent(this, MainActivity::class.java).putExtra("account", account).putExtra("nid", nid)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(this, id, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notification = Notification.Builder(this, "messages")
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(n.optString("title"))
+            .setContentText(n.optString("body"))
+            .setStyle(Notification.BigTextStyle().bigText(n.optString("body")))
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(id, notification)
+    }
+
+    // ---------- outside the app ----------
+
+    private fun openOutside(target: String) {
+        val uri = if (target.startsWith("/")) Uri.fromFile(File(target)) else Uri.parse(target)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: Exception) {
+            loaded[showing ?: -1]?.view?.evaluateJavascript("window.zdNative && zdNative.toast('No app here opens that.')", null)
+        }
+    }
+
+    @Deprecated("Activity results")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 7) {
+            fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            fileCallback = null
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2) {
+            val req = pendingPermission ?: return
+            pendingPermission = null
+            val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            if (ok) req.grant(req.resources) else req.deny()
+        }
+    }
+
+    @Deprecated("Back handling for API 26+")
+    override fun onBackPressed() {
+        val id = showing
+        if (id == null) {
+            shell.evaluateJavascript("hub.back()") { closed -> if (closed != "true") moveTaskToBack(true) }
+            return
+        }
+        val l = loaded[id] ?: return show(null)
+        if (service(l.account.service).id == "whatsapp-native") {
+            // An open chat closes first (on a phone the chat fills the screen), then the inbox.
+            l.view.evaluateJavascript("window.zdNative && zdNative.back ? zdNative.back() : false") { closed -> if (closed != "true") show(null) }
+        } else if (l.view.canGoBack()) {
+            l.view.goBack()
+        } else {
+            show(null)
+        }
+    }
+
+    // ---------- page clients ----------
+
+    inner class Chrome : WebChromeClient() {
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = callback
+            return try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE), 7)
+                true
+            } catch (e: Exception) {
+                fileCallback = null
+                false
+            }
+        }
+
+        /** Calls in web accounts (Teams, Messenger…): microphone and camera after Android's own question. */
+        override fun onPermissionRequest(request: PermissionRequest) = runOnUiThread {
+            val need = mutableListOf<String>()
+            if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) need.add(Manifest.permission.RECORD_AUDIO)
+            if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) need.add(Manifest.permission.CAMERA)
+            val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isEmpty()) request.grant(request.resources) else {
+                pendingPermission = request
+                requestPermissions(missing.toTypedArray(), 2)
+            }
+        }
+
+        override fun onReceivedTitle(view: WebView, title: String?) {
+            // Web accounts: "(3) Chat | …" carries the unread count.
+            val l = loaded.values.firstOrNull { it.view === view } ?: return
+            if (service(l.account.service).id == "whatsapp-native") return
+            l.unread = Regex("""^\((\d+)\)""").find(title ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            pushAccounts()
+        }
+    }
+
+    /** Pages built here (the inbox, native chat pages): DarkHub's own addresses, links go outside. */
+    inner class MediaClient(private val account: Int?) : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url
+            if (url.host != "darkhub.local") return null
+            // https://darkhub.local/a<id>/<file>: a picture or file from that account's media folder.
+            val parts = url.pathSegments
+            if (parts.size != 2 || !parts[0].startsWith("a")) return null
+            val acct = parts[0].drop(1).toIntOrNull() ?: return null
+            val name = parts[1]
+            if (name.contains('/') || name.startsWith(".")) return null
+            val f = File(accountDir(acct), "native/media/$name")
+            if (!f.isFile) return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
+            val mime = when (f.extension.lowercase()) {
+                "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; "gif" -> "image/gif"
+                "mp4" -> "video/mp4"; "ogg", "opus" -> "audio/ogg"; "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"
+                "pdf" -> "application/pdf"; else -> "application/octet-stream"
+            }
+            return WebResourceResponse(mime, null, 200, "OK", mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store"), f.inputStream())
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val u = request.url
+            if (u.host == "darkhub.local") return false
+            openOutside(u.toString())
+            return true
+        }
+    }
+
+    /** Web accounts: their own site stays inside, other links open in the browser. */
+    inner class WebClient(private val svc: Service) : WebViewClient() {
+        private val home = Uri.parse(svc.url).host ?: ""
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val host = request.url.host ?: return false
+            val same = host == home || host.endsWith("." + home.substringAfter('.')) ||
+                // Sign-in pages of the big providers.
+                listOf("login.microsoftonline.com", "login.live.com", "accounts.google.com", "oauth.telegram.org", "www.facebook.com").any { host.endsWith(it) }
+            if (same || !request.isForMainFrame) return false
+            openOutside(request.url.toString())
+            return true
+        }
+    }
+
+    /** Messages from a native account's chat page, on to its engine. */
+    inner class PageBridge(private val account: Int) {
+        @JavascriptInterface
+        fun postMessage(message: String) {
+            val handle = loaded[account]?.handle ?: return
+            if (message.contains("\"t\":\"key\"")) return
+            Native.send(handle, message)
+        }
+    }
+
+    /** Messages from the inbox page. */
+    inner class ShellBridge {
+        @JavascriptInterface
+        fun post(message: String) = runOnUiThread {
+            val m = JSONObject(message)
+            when (m.optString("t")) {
+                "ready" -> pushAccounts()
+                "open" -> {
+                    val id = m.getInt("account")
+                    show(id)
+                    val chat = m.optString("chat")
+                    if (chat.isNotEmpty()) loaded[id]?.view?.evaluateJavascript("window.zdNative && zdNative.openChat(${JSONObject.quote(chat)})", null)
+                }
+                "add" -> addAccount(m.getString("service"), m.optString("name"))
+                "remove" -> removeAccount(m.getInt("account"))
+                "rename" -> {
+                    accounts.firstOrNull { it.id == m.getInt("account") }?.name = m.optString("name")
+                    saveAccounts(); pushAccounts()
+                }
+                "logout" -> loaded[m.getInt("account")]?.handle?.takeIf { it != 0L }?.let { Native.logout(it) }
+            }
+        }
+    }
+}

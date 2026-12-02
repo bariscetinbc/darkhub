@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Linux: ZapDark finds Chromium's library (libcef.so, copied next to the program by the `cef`
+//! Linux: DarkHub finds Chromium's library (libcef.so, copied next to the program by the `cef`
 //! crate) in its own folder, and that copy is stripped of debugging data (1.5 GB → about 300 MB).
 
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ fn main() {
         return;
     }
     println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
-    // The SQLite built into ZapDark (for native WhatsApp) must stay private: exported, it replaces
+    // The SQLite built into DarkHub (for native WhatsApp) must stay private: exported, it replaces
     // the system's SQLite inside the libraries that use that one (Chromium's certificate store,
     // the web engine's network cache) and crashes them.
     println!("cargo:rustc-link-arg-bins=-Wl,--exclude-libs,ALL");

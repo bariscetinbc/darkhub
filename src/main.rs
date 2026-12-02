@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 // No console window on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-//! ZapDark: a darker desktop app for WhatsApp Web and other messengers, with several accounts,
+//! DarkHub: a darker desktop app for WhatsApp Web and other messengers, with several accounts,
 //! tray, notifications, downloads, spell checking and custom CSS/JavaScript.
 //!
-//! zapdark                       open the main window
-//! zapdark --hidden              start in the tray
-//! zapdark --select <id>         open the main window on an account (Linux)
-//! zapdark --screenshot out.png  save a picture of the window and exit
-//! zapdark --settings [page]     the settings window (Windows and macOS)
-//! zapdark --webview <id>        one account's window (Windows and macOS)
+//! darkhub                       open the main window
+//! darkhub --hidden              start in the tray
+//! darkhub --select <id>         open the main window on an account (Linux)
+//! darkhub --screenshot out.png  save a picture of the window and exit
+//! darkhub --settings [page]     the settings window (Windows and macOS)
+//! darkhub --webview <id>        one account's window (Windows and macOS)
 
 mod config;
 #[cfg(not(target_os = "linux"))]
 mod icons;
 #[cfg(target_os = "linux")]
 mod chromium;
+#[cfg(target_os = "linux")]
+mod host;
 #[cfg(target_os = "linux")]
 mod native;
 #[cfg(target_os = "linux")]
@@ -55,7 +57,7 @@ fn parse_args() -> Args {
                 // still mean the folder the person started it from.
                 a.screenshot = args.get(i + 1).map(|s| {
                     let p = PathBuf::from(s);
-                    match std::env::var("ZAPDARK_CWD") {
+                    match std::env::var("DARKHUB_CWD") {
                         Ok(cwd) if p.is_relative() && !cwd.is_empty() => PathBuf::from(cwd).join(p),
                         _ => p,
                     }
@@ -79,7 +81,7 @@ fn parse_args() -> Args {
                 i += 1;
             }
             "-h" | "--help" => {
-                println!("{} {}\n\nUsage: zapdark [--hidden] [--screenshot FILE.png]", config::APP_NAME, env!("CARGO_PKG_VERSION"));
+                println!("{} {}\n\nUsage: darkhub [--hidden] [--screenshot FILE.png]", config::APP_NAME, env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
             _ => {}
@@ -101,6 +103,7 @@ fn main() {
     if let Some(code) = chromium::run_helper_process() {
         std::process::exit(code);
     }
+    config::migrate_from_old_name();
     let a = parse_args();
     let start_hidden = a.screenshot.is_none() && (a.hidden || config::Settings::load().start_hidden);
     if let Err(e) = shell::run(a.select, a.screenshot, start_hidden) {
@@ -112,6 +115,9 @@ fn main() {
 #[cfg(not(target_os = "linux"))]
 fn main() {
     let a = parse_args();
+    if a.webview.is_none() {
+        config::migrate_from_old_name();
+    }
     if let Some(id) = a.webview {
         if let Err(e) = web::run(id) {
             fail(format!("couldn't open account {id}: {e}"));

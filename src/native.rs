@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
-//! Native WhatsApp inside ZapDark: the whatsapp-rust library (MIT,
+// Copyright (C) 2026 DarkHub contributors
+//! Native WhatsApp inside DarkHub: the whatsapp-rust library (MIT,
 //! https://github.com/oxidezap/whatsapp-rust) speaks WhatsApp's own protocol, with no web page.
 //! Each native account runs one session on a background thread: it links the account (QR code
 //! or phone-number code), keeps the chats on this computer, and sends and receives text.
@@ -25,6 +25,8 @@ pub enum Update {
     /// Unread chats, for the badge, and the unread chats themselves (for "All unread").
     Unread(u32),
     UnreadChats(serde_json::Value),
+    /// The whole chat list (for a unified inbox across accounts, like on Android).
+    Chats(#[cfg_attr(not(target_os = "android"), allow(dead_code))] serde_json::Value),
     /// Whether the account still has to be linked.
     NeedsLogin(bool),
     /// A new message for a desktop notification.
@@ -87,6 +89,63 @@ pub enum Cmd {
     /// Log out and stop: the account is being removed.
     Forget,
     Shutdown,
+}
+
+/// The command a message from the chat page asks for (shared by the desktop and Android apps).
+pub fn command(v: &serde_json::Value) -> Option<Cmd> {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    Some(match (v["t"].as_str(), v["a"].as_str()) {
+            (Some("ready"), _) => Cmd::Ready,
+            (_, Some("open")) => Cmd::Open(s("chat")),
+            (_, Some("send")) => Cmd::Send {
+                chat: s("chat"),
+                text: s("text"),
+                reply: v["reply"].as_str().map(String::from),
+                mentions: v["mentions"].as_array().map(|a| a.iter().filter_map(|m| Some((m["id"].as_str()?.to_string(), m["name"].as_str()?.to_string()))).collect()).unwrap_or_default(),
+            },
+            (_, Some("vote")) => Cmd::Vote { chat: s("chat"), id: s("id"), options: v["options"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() },
+            (_, Some("poll")) => Cmd::CreatePoll {
+                chat: s("chat"),
+                question: s("question"),
+                options: v["options"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+                multi: v["multi"].as_bool().unwrap_or(false),
+            },
+            (_, Some("star")) => Cmd::Star { chat: s("chat"), id: s("id"), on: v["on"].as_bool().unwrap_or(true) },
+            (_, Some("searchall")) => Cmd::SearchAll(s("q")),
+            (_, Some("starred")) => Cmd::Starred,
+            (_, Some("groupinfo")) => Cmd::GroupInfo(s("chat")),
+            (_, Some("timer")) => Cmd::SetTimer { chat: s("chat"), secs: v["secs"].as_u64().unwrap_or(0) as u32 },
+            (_, Some("status")) => Cmd::Status,
+            (_, Some("schedule")) => Cmd::Schedule { chat: s("chat"), text: s("text"), at: v["at"].as_i64().unwrap_or(0) },
+            (_, Some("unschedule")) => Cmd::Unschedule(v["id"].as_u64().unwrap_or(0)),
+            (_, Some("info")) => Cmd::Info { chat: s("chat"), id: s("id") },
+            (_, Some("avatars")) => Cmd::Avatars(v["ids"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()),
+            (_, Some("stickers")) => Cmd::Stickers,
+            (_, Some("sendsticker")) => Cmd::SendSticker { chat: s("chat"), from: s("from"), id: s("id") },
+            (_, Some("seen")) => Cmd::Seen(s("chat")),
+            (_, Some("media")) => Cmd::Media { chat: s("chat"), id: s("id") },
+            (_, Some("file")) => Cmd::File { chat: s("chat"), id: s("id"), save: v["save"].as_bool().unwrap_or(false) },
+            (_, Some("sendfile")) => Cmd::SendFile { chat: s("chat"), name: s("name"), mime: s("mime"), data: s("data"), caption: s("caption") },
+            (_, Some("react")) => Cmd::React { chat: s("chat"), id: s("id"), emoji: s("emoji") },
+            (_, Some("edit")) => Cmd::Edit { chat: s("chat"), id: s("id"), text: s("text") },
+            (_, Some("delete")) => Cmd::Delete { chat: s("chat"), id: s("id") },
+            (_, Some("typing")) => Cmd::Typing { chat: s("chat"), on: v["on"].as_bool().unwrap_or(false) },
+            (_, Some("older")) => Cmd::Older(s("chat")),
+            (_, Some("export")) => Cmd::Export(s("chat")),
+            (_, Some("pref")) => Cmd::Pref { key: s("key"), value: s("value") },
+            (_, Some("chat")) => Cmd::ChatAction { chat: s("chat"), action: s("action"), hours: v["hours"].as_i64().unwrap_or(0) },
+            (_, Some("readall")) => Cmd::ReadAll,
+            (_, Some("forward")) => Cmd::Forward {
+                chat: s("chat"),
+                id: s("id"),
+                to: v["to"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+            },
+            (_, Some("record")) => Cmd::RecordStart(s("chat")),
+            (_, Some("recordstop")) => Cmd::RecordStop { send: v["send"].as_bool().unwrap_or(false) },
+            (_, Some("phone")) => Cmd::PairPhone(s("phone")),
+            (_, Some("qr")) => Cmd::UseQr,
+                        _ => return None,
+    })
 }
 
 /// Messages kept per chat on this computer.
@@ -966,6 +1025,9 @@ impl Drop for Session {
 }
 
 fn js(sink: &Sink, call: &str, arg: serde_json::Value) {
+    if call == "chats" {
+        sink(Update::Chats(arg.clone()));
+    }
     sink(Update::Js(format!("window.zdNative && zdNative.{call}({arg})")));
 }
 
@@ -992,7 +1054,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
     // Messages that arrived in the open chat and haven't been seen yet, per chat.
     let mut unseen: HashMap<String, usize> = HashMap::new();
     // A voice message being recorded: its chat and the recorder.
-    let mut recording: Option<(String, crate::voice::Recorder)> = None;
+    let mut recording: Option<(String, crate::host::Recorder)> = None;
 
     loop {
         let (etx, mut erx) = unbounded_channel::<BotEv>();
@@ -1184,7 +1246,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
             tokio::spawn(async move {
                 while let Some(j) = avatar_rx.recv().await {
                     let r = fetch_avatar(&c, &dir, &j).await;
-                    if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                    if cfg!(debug_assertions) && std::env::var_os("DARKHUB_TRACE").is_some() {
                         eprintln!("avatar {}: {:?}", j.split('@').nth(1).unwrap_or(""), r.as_ref().map(|f| f.is_some()));
                     }
                     let _ = tx.send(BotEv::Avatar { jid: j, file: r.ok().map(|f| f.unwrap_or_default()) });
@@ -1310,7 +1372,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         Cmd::RecordStart(chat) => {
                             let chat = store.canonical(&chat);
-                            match crate::voice::Recorder::start(&dir.join("media")) {
+                            match crate::host::Recorder::start(&dir.join("media")) {
                                 Ok(r) => {
                                     recording = Some((chat, r));
                                     js(&sink, "recording", serde_json::json!({ "on": true }));
@@ -1491,7 +1553,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let id = (chrono_now() as u64) * 1000 + store.scheduled.len() as u64;
                             store.scheduled.push(Scheduled { id, chat, text, at });
                             js(&sink, "scheduled", scheduled_json(&store));
-                            js(&sink, "toast", serde_json::json!("Scheduled. ZapDark sends it at that time if it's running then."));
+                            js(&sink, "toast", serde_json::json!("Scheduled. DarkHub sends it at that time if it's running then."));
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         Cmd::Unschedule(id) => {
@@ -1572,7 +1634,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let Some(m) = store.find(&chat, &id).cloned() else { continue };
                             let (c, sink, dir) = (client.clone(), sink.clone(), dir.clone());
                             tokio::spawn(async move {
-                                // The page reads the file through ZapDark's private zdm:// address (see
+                                // The page reads the file through DarkHub's private zdm:// address (see
                                 // `serve_media`), so even long videos play and seek inside the chat.
                                 match media_file(&c, &dir, &m).await {
                                     Ok(path) => {
@@ -1590,7 +1652,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             tokio::spawn(async move {
                                 match media_file(&c, &dir, &m).await {
                                     Ok(path) if save => {
-                                        let folder = crate::config::Settings::load().download_folder();
+                                        let folder = crate::host::download_folder();
                                         let _ = std::fs::create_dir_all(&folder);
                                         let name = if m.file.is_empty() { format!("WhatsApp {} {}.{}", m.kind, m.ts, ext_for(&m)) } else { m.file.clone() };
                                         let target = unique_path(&folder, &safe_name(&name));
@@ -1599,7 +1661,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                             Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't save it: {e}"))),
                                         }
                                     }
-                                    Ok(path) => crate::config::open_external(&path.display().to_string()),
+                                    Ok(path) => crate::host::open_external(&path.display().to_string()),
                                     Err(e) => js(&sink, "toast", serde_json::json!(e)),
                                 }
                             });
@@ -1698,7 +1760,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         Cmd::Export(chat) => {
                             let chat = store.canonical(&chat);
                             let text = export_text(&store, &chat);
-                            let folder = crate::config::Settings::load().download_folder();
+                            let folder = crate::host::download_folder();
                             let _ = std::fs::create_dir_all(&folder);
                             let target = unique_path(&folder, &safe_name(&format!("WhatsApp chat - {}.txt", store.display_name(&chat))));
                             match write_private(&target, text.as_bytes()) {
@@ -1917,7 +1979,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         BotEv::CheckContacts => {
                             if store.contacts.is_empty() && !store.contacts_synced {
-                                // Linked before ZapDark read contact names: fetch the address book once.
+                                // Linked before DarkHub read contact names: fetch the address book once.
                                 let (c, tx) = (client.clone(), side.clone());
                                 tokio::spawn(async move {
                                     let asked = c.resync_app_state([WAPatchName::CriticalUnblockLow], AppStateResyncMode::Snapshot);

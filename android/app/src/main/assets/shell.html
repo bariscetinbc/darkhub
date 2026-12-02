@@ -1,0 +1,187 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<title>DarkHub</title>
+<style>
+:root { --bg:#000; --panel:#0a0d0f; --surface:#151b20; --hover:#1b242b; --active:#22303a; --line:#141c22;
+  --text:#e8edf0; --sec:#9aa6ad; --dim:#66737b; --accent:#00a884; --on:#00140d; --danger:#f15c6d; }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: Roboto, "Noto Sans", sans-serif; font-size: 15px; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: none; }
+#app { display: flex; flex-direction: column; height: 100%; }
+header { padding: 14px 16px 6px; display: flex; align-items: center; gap: 10px; }
+header h1 { font-size: 24px; font-weight: 700; flex: 1; letter-spacing: .2px; }
+header h1 b { color: var(--accent); }
+#search { margin: 4px 16px 8px; background: var(--surface); border: none; border-radius: 22px; padding: 11px 16px; color: var(--text); outline: none; font-size: 15px; }
+#chips { display: flex; gap: 8px; padding: 0 16px 8px; overflow-x: auto; scrollbar-width: none; }
+#chips::-webkit-scrollbar { display: none; }
+.chip { flex: 0 0 auto; padding: 6px 13px; border-radius: 16px; background: var(--surface); color: var(--sec); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.chip.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); font-weight: 600; }
+.chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+main { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+.row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 14px; }
+.row:active { background: var(--hover); }
+.av { position: relative; flex: 0 0 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 19px; color: #fff; }
+.av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.net { position: absolute; right: -3px; bottom: -3px; min-width: 20px; height: 20px; border-radius: 7px; border: 2px solid var(--bg); color: #fff;
+  font-size: 9px; font-weight: 800; display: flex; align-items: center; justify-content: center; padding: 0 3px; }
+.meta { flex: 1; min-width: 0; }
+.l1, .l2 { display: flex; align-items: baseline; gap: 8px; }
+.name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.time { font-size: 12px; color: var(--dim); }
+.unread .time { color: var(--accent); }
+.last { flex: 1; color: var(--sec); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+.badge { min-width: 21px; height: 21px; border-radius: 11px; background: var(--accent); color: var(--on); font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; padding: 0 6px; margin-top: 3px; }
+.badge.m { background: var(--dim); }
+.sec { color: var(--accent); font-size: 13px; font-weight: 600; margin: 14px 10px 4px; }
+.empty { text-align: center; color: var(--sec); padding: 48px 24px; line-height: 1.6; }
+.empty b { color: var(--text); font-size: 18px; display: block; margin-bottom: 6px; }
+.primary { background: var(--accent); color: var(--on); border-radius: 22px; padding: 12px 22px; font-weight: 700; margin-top: 16px; }
+nav { display: flex; border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+nav button { flex: 1; padding: 10px 0 12px; color: var(--dim); font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+nav button.on { color: var(--accent); }
+nav svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.acct .ctl { display: flex; gap: 4px; }
+.acct .ctl button { color: var(--sec); padding: 8px 10px; border-radius: 10px; font-size: 13px; }
+.acct .ctl button.d { color: var(--danger); }
+.svc { display: flex; align-items: center; gap: 12px; padding: 12px 8px; border-radius: 12px; }
+.svc:active { background: var(--hover); }
+.svc .dot { flex: 0 0 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 13px; }
+.svc small { color: var(--dim); display: block; font-size: 12px; margin-top: 2px; }
+.note { color: var(--dim); font-size: 12px; padding: 8px 10px 16px; line-height: 1.5; }
+#toast { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 20px); opacity: 0; background: var(--active); padding: 10px 16px; border-radius: 10px; transition: all .25s; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style></head><body>
+<div id="app">
+  <header><h1>Dark<b>Hub</b></h1></header>
+  <input id="search" placeholder="Search all chats">
+  <div id="chips"></div>
+  <main id="main"></main>
+  <nav>
+    <button id="tabInbox" class="on"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg>Inbox</button>
+    <button id="tabAccounts"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></svg>Accounts</button>
+    <button id="tabAdd"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Add</button>
+  </nav>
+</div>
+<div id="toast"></div>
+<script>
+(() => {
+const $ = (id) => document.getElementById(id);
+const post = (o) => { try { hubBridge.post(JSON.stringify(o)); } catch (e) {} };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const COLORS = ["#00a884", "#53bdeb", "#ff8a65", "#a78bfa", "#f472b6", "#fbbf24", "#34d399", "#60a5fa", "#f87171"];
+const colorFor = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const initial = (n) => (String(n || "?").trim().charAt(0) || "?").toUpperCase();
+let accounts = [], services = [], chats = {}, tab = "inbox", filter = "all", needsLogin = {};
+
+function when(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  if (now - d < 6 * 864e5) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString();
+}
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 2500); }
+const acct = (id) => accounts.find((a) => a.id === id);
+const netBadge = (a) => `<span class="net" style="background:${a.color}">${esc(a.mark)}</span>`;
+
+// The unified inbox: every native account's chats in one list, newest first, plus web accounts.
+function inbox() {
+  const q = $("search").value.trim().toLowerCase();
+  let rows = [];
+  for (const a of accounts) {
+    if (filter !== "all" && filter !== "unread" && String(a.id) !== filter) continue;
+    if (a.native) {
+      for (const c of chats[a.id] || []) {
+        if (c.archived) continue;
+        if (filter === "unread" && !(c.unread || c.marked)) continue;
+        if (q && !c.name.toLowerCase().includes(q) && !(c.last || "").toLowerCase().includes(q)) continue;
+        rows.push({ a, c, ts: c.ts || 0 });
+      }
+    } else if (!q || a.name.toLowerCase().includes(q) || a.label.toLowerCase().includes(q)) {
+      if (filter === "unread" && !a.unread) continue;
+      rows.push({ a, web: true, ts: a.unread ? Date.now() / 1000 : 0 });
+    }
+  }
+  rows.sort((x, y) => (y.c && y.c.pinned ? 1 : 0) - (x.c && x.c.pinned ? 1 : 0) || y.ts - x.ts);
+  if (!accounts.length) {
+    return `<div class="empty"><b>Welcome to DarkHub</b>All your chats in one dark inbox, right on your phone: no server in between.<br><button class="primary" data-go="add">Add your first account</button></div>`;
+  }
+  const waiting = accounts.filter((a) => a.native && needsLogin[a.id]).map((a) => `<div class="row" data-open="${a.id}">
+    <div class="av" style="background:${a.color}">${esc(initial(a.name))}${netBadge(a)}</div>
+    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">Link it: open it and scan the code with WhatsApp</span></div></div></div>`).join("");
+  if (!rows.length) return waiting + `<div class="empty">${q ? "Nothing matches." : filter === "unread" ? "Nothing unread. 🎉" : "Your chats appear here once your accounts are linked."}</div>`;
+  return waiting + rows.slice(0, 400).map(({ a, c, web }) => web
+    ? `<div class="row${a.unread ? " unread" : ""}" data-open="${a.id}"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
+       <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.unread ? "" : " · open"}</span>${a.unread ? `<span class="badge">${a.unread}</span>` : ""}</div></div></div>`
+    : `<div class="row${c.unread || c.marked ? " unread" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}">
+       <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc(initial(c.name))}${netBadge(a)}</div>
+       <div class="meta"><div class="l1"><span class="name">${c.pinned ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
+       <div class="l2"><span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`).join("");
+}
+
+function accountsPage() {
+  if (!accounts.length) return `<div class="empty">No accounts yet.<br><button class="primary" data-go="add">Add an account</button></div>`;
+  return `<div class="sec">Your accounts</div>` + accounts.map((a) => `<div class="row acct"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
+    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.native ? " · on this phone" : " · web"}</span></div></div>
+    <div class="ctl"><button data-open="${a.id}">Open</button>${a.native ? `<button data-logout="${a.id}">Log out</button>` : ""}<button class="d" data-remove="${a.id}">Remove</button></div></div>`).join("")
+    + `<p class="note">Native WhatsApp talks to WhatsApp straight from this phone. The other networks are their own web apps inside DarkHub; for now each of them can have one account.</p>`;
+}
+
+function addPage() {
+  return `<div class="sec">Add an account</div>` + services.map((s) => `<div class="svc" data-add="${s.id}"><div class="dot" style="background:${s.color}">${esc(s.mark)}</div>
+    <div><b>${esc(s.label)}</b><small>${s.id === "whatsapp-native" ? "Native: no browser, link with a QR code or phone code" : "Its web app, inside DarkHub"}</small></div></div>`).join("")
+    + `<p class="note">DarkHub keeps everything on your phone. Nothing goes through a server of ours.</p>`;
+}
+
+function chipsHtml() {
+  const list = [["all", "All", ""], ["unread", "Unread", ""], ...accounts.map((a) => [String(a.id), a.name, a.color])];
+  return list.map(([v, t, c]) => `<button class="chip${filter === v ? " on" : ""}" data-f="${esc(v)}">${c ? `<i style="background:${c}"></i>` : ""}${esc(t)}</button>`).join("");
+}
+
+function render() {
+  $("chips").style.display = tab === "inbox" ? "" : "none";
+  $("search").style.display = tab === "inbox" ? "" : "none";
+  $("chips").innerHTML = chipsHtml();
+  $("main").innerHTML = tab === "inbox" ? inbox() : tab === "accounts" ? accountsPage() : addPage();
+  for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabAdd", "add"]]) $(id).classList.toggle("on", tab === t);
+}
+function go(t) { tab = t; render(); $("main").scrollTop = 0; }
+$("tabInbox").onclick = () => go("inbox");
+$("tabAccounts").onclick = () => go("accounts");
+$("tabAdd").onclick = () => go("add");
+$("search").oninput = render;
+$("chips").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; render(); } };
+$("main").onclick = (e) => {
+  const t = e.target.closest("[data-go],[data-open],[data-add],[data-remove],[data-logout]"); if (!t) return;
+  if (t.dataset.go) return go(t.dataset.go);
+  if (t.dataset.add) {
+    const s = services.find((x) => x.id === t.dataset.add);
+    if (!s.id.startsWith("whatsapp") && accounts.some((a) => a.service === s.id)) { toast(`${s.label} is already added (one account per web network for now).`); return; }
+    const n = accounts.filter((a) => a.service === s.id).length;
+    post({ t: "add", service: s.id, name: n ? `${s.label} ${n + 1}` : s.label }); go("inbox"); return;
+  }
+  if (t.dataset.remove) {
+    const a = acct(+t.dataset.remove);
+    if (t.dataset.sure) post({ t: "remove", account: a.id }); else { t.dataset.sure = "1"; t.textContent = "Sure?"; setTimeout(() => { delete t.dataset.sure; t.textContent = "Remove"; }, 3000); }
+    return;
+  }
+  if (t.dataset.logout) { post({ t: "logout", account: +t.dataset.logout }); toast("Logged out: open the account to link it again."); return; }
+  if (t.dataset.open) post({ t: "open", account: +t.dataset.open, chat: t.dataset.chat || "" });
+};
+
+window.hub = {
+  accounts(list, svcs) { accounts = list; services = svcs; if (filter !== "all" && filter !== "unread" && !acct(+filter)) filter = "all"; render(); },
+  chats(id, list) { chats[id] = list; if (tab === "inbox") render(); },
+  login(id, needed) { needsLogin[id] = needed; if (tab === "inbox") render(); },
+  removed(id) { delete chats[id]; delete needsLogin[id]; render(); },
+  back() { if (tab !== "inbox") { go("inbox"); return true; } if (filter !== "all" || $("search").value) { filter = "all"; $("search").value = ""; render(); return true; } return false; },
+};
+render();
+post({ t: "ready" });
+})();
+</script>
+</body></html>

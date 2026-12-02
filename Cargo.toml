@@ -1,5 +1,5 @@
 [package]
-name = "zapdark"
+name = "darkhub"
 version = "1.5.0"
 edition = "2024"
 description = "A darker desktop app for WhatsApp Web and other messengers, with several accounts, tray, notifications and AMOLED black"

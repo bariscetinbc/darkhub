@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 //! Settings and accounts, saved as JSON in the user's config folder.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const APP_NAME: &str = "ZapDark";
-pub const APP_ID: &str = "zapdark";
+pub const APP_NAME: &str = "DarkHub";
+pub const APP_ID: &str = "darkhub";
 pub const MAX_ACCOUNTS: usize = 9;
 
 /// Browser identities WhatsApp sees. "Default" is Chrome on Windows (like ZapZap).
@@ -423,6 +423,45 @@ impl Default for Settings {
     }
 }
 
+/// DarkHub was called ZapDark: on the first start its settings, accounts, logins and chats move over
+/// (each folder is renamed, so nothing is copied or lost). Skipped while ZapDark itself is running.
+pub fn migrate_from_old_name() {
+    let (Some(new), Some(old)) = (dirs(), directories::ProjectDirs::from("", "", "zapdark")) else { return };
+    let old_running = std::fs::read_to_string(old.data_dir().join("main.pid"))
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .map(|pid| pid != std::process::id() && pid_alive(pid))
+        .unwrap_or(false);
+    if old_running {
+        return;
+    }
+    let mut moved = false;
+    for (from, to) in [(old.config_dir(), new.config_dir()), (old.data_dir(), new.data_dir()), (old.cache_dir(), new.cache_dir())] {
+        if from.exists() && !to.exists() && from != to {
+            if let Some(parent) = to.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            moved |= std::fs::rename(from, to).is_ok();
+        }
+    }
+    if !moved {
+        return;
+    }
+    // The name the phone shows for newly linked devices, unless it was changed by hand.
+    let mut s = Settings::load();
+    if s.device_name == "ZapDark" {
+        s.device_name = APP_NAME.into();
+        s.save();
+    }
+    // Start-with-the-system now starts DarkHub.
+    if let Some(auto) = directories::BaseDirs::new().map(|b| b.config_dir().join("autostart").join("zapdark.desktop")) {
+        if auto.exists() {
+            let _ = std::fs::remove_file(auto);
+            apply_autostart(s.autostart, s.start_hidden);
+        }
+    }
+}
+
 fn dirs() -> Option<directories::ProjectDirs> {
     directories::ProjectDirs::from("", "", APP_ID)
 }
@@ -606,7 +645,7 @@ impl Account {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn pin_hash(salt: &str, pin: &str) -> String {
     use sha2::Digest;
-    let d = sha2::Sha256::digest(format!("zapdark-lock:{salt}:{pin}").as_bytes());
+    let d = sha2::Sha256::digest(format!("darkhub-lock:{salt}:{pin}").as_bytes());
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 

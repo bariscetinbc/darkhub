@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 //! Recording voice messages for native WhatsApp: the microphone through GStreamer (already
 //! installed for the web engine's audio and video) into Opus in an Ogg file, which is what
 //! WhatsApp uses for voice messages.

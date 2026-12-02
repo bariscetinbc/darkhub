@@ -3,3 +3,10 @@
 /shots
 *.AppImage
 *.dmg
+# Android build output (the engine .so files are rebuilt with cargo-ndk)
+/android/.gradle
+/android/build
+/android/app/build
+/android/local.properties
+/android/core/target
+/android/app/src/main/jniLibs

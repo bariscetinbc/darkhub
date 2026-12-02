@@ -21,6 +21,8 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
+          # GStreamer's dev package needs libunwind-dev, which clashes with the runner's libunwind-14-dev.
+          sudo apt-get remove -y libunwind-14-dev || true
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             libxkbcommon-dev libgl1-mesa-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev \
             file desktop-file-utils patchelf librsvg2-dev \
@@ -36,23 +38,23 @@ jobs:
         run: cargo build --release --locked
       - name: Package tarball
         run: |
-          mkdir -p dist/zapdark
-          cp target/release/zapdark LICENSE README.md assets/icon.png packaging/zapdark.desktop dist/zapdark/
+          mkdir -p dist/darkhub
+          cp target/release/darkhub LICENSE README.md assets/icon.png packaging/darkhub.desktop dist/darkhub/
           # Chromium's engine files sit beside the program (libcef.so is found there).
-          (cd target/release && cp -L libcef.so *.pak icudtl.dat v8_context_snapshot.bin libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json ../../dist/zapdark/ && cp -rL locales ../../dist/zapdark/)
-          cp target/cef/*/cef_linux_x86_64/CREDITS.html dist/zapdark/CHROMIUM-CREDITS.html || true
-          tar -C dist -czf dist/zapdark-linux-x86_64.tar.gz zapdark
+          (cd target/release && cp -L libcef.so *.pak icudtl.dat v8_context_snapshot.bin libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json ../../dist/darkhub/ && cp -rL locales ../../dist/darkhub/)
+          cp target/cef/*/cef_linux_x86_64/CREDITS.html dist/darkhub/CHROMIUM-CREDITS.html || true
+          tar -C dist -czf dist/darkhub-linux-x86_64.tar.gz darkhub
       - name: Package AppImage
         run: |
           set -eux
           APPDIR="$PWD/AppDir"
           mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/512x512/apps"
-          cp target/release/zapdark "$APPDIR/usr/bin/"
+          cp target/release/darkhub "$APPDIR/usr/bin/"
           (cd target/release && cp -L libcef.so *.pak icudtl.dat v8_context_snapshot.bin libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json "$APPDIR/usr/bin/" && cp -rL locales "$APPDIR/usr/bin/")
-          mkdir -p "$APPDIR/usr/share/doc/zapdark"
-          cp target/cef/*/cef_linux_x86_64/CREDITS.html "$APPDIR/usr/share/doc/zapdark/CHROMIUM-CREDITS.html" || true
-          cp packaging/zapdark.desktop "$APPDIR/usr/share/applications/"
-          cp assets/icon.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/zapdark.png"
+          mkdir -p "$APPDIR/usr/share/doc/darkhub"
+          cp target/cef/*/cef_linux_x86_64/CREDITS.html "$APPDIR/usr/share/doc/darkhub/CHROMIUM-CREDITS.html" || true
+          cp packaging/darkhub.desktop "$APPDIR/usr/share/applications/"
+          cp assets/icon.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/darkhub.png"
           # The browser engine's helper programs (web pages and network run in them).
           mkdir -p "$APPDIR/usr/lib/x86_64-linux-gnu"
           cp -r /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 "$APPDIR/usr/lib/x86_64-linux-gnu/"
@@ -70,10 +72,10 @@ jobs:
           export GSTREAMER_PLUGINS_DIR=/usr/lib/x86_64-linux-gnu/gstreamer-1.0
           export GSTREAMER_HELPERS_DIR=/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0
           ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --appdir "$APPDIR" \
-            --executable "$APPDIR/usr/bin/zapdark" \
+            --executable "$APPDIR/usr/bin/darkhub" \
             --deploy-deps-only "$APPDIR/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1" \
             --deploy-deps-only "$APPDIR/usr/lib/gio/modules" \
-            --desktop-file packaging/zapdark.desktop --icon-file assets/icon.png \
+            --desktop-file packaging/darkhub.desktop --icon-file assets/icon.png \
             --plugin gtk --plugin gstreamer
           # Our own start script: it loads the plugins' settings, then starts from the folder the
           # browser engine's helper programs are found relative to.
@@ -85,10 +87,10 @@ jobs:
           ls "$APPDIR/usr/lib" | head -50
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
-          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run "$APPDIR" dist/ZapDark-x86_64.AppImage
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run "$APPDIR" dist/DarkHub-x86_64.AppImage
       - name: Check the AppImage can open a secure website
         run: |
-          ./dist/ZapDark-x86_64.AppImage --appimage-extract >/dev/null
+          ./dist/DarkHub-x86_64.AppImage --appimage-extract >/dev/null
           ls squashfs-root/usr/lib/gio/modules
           test -f squashfs-root/usr/lib/gio/modules/libgiognutls.so
           test -f squashfs-root/usr/bin/libcef.so
@@ -100,20 +102,20 @@ jobs:
         run: |
           sudo apt-get install -y xvfb
           rm -rf squashfs-root
-          xvfb-run -a timeout 120 ./dist/ZapDark-x86_64.AppImage --appimage-extract-and-run --screenshot shot-appimage.png 2>&1 | tee appimage-run.log || true
+          xvfb-run -a timeout 120 ./dist/DarkHub-x86_64.AppImage --appimage-extract-and-run --screenshot shot-appimage.png 2>&1 | tee appimage-run.log || true
           ! grep -q "Unable to spawn" appimage-run.log
           test -s shot-appimage.png
       - name: Smoke test (draws a picture of the window)
         run: |
           sudo apt-get install -y xvfb
-          xvfb-run -a ./target/release/zapdark --screenshot shot-linux.png || true
+          xvfb-run -a ./target/release/darkhub --screenshot shot-linux.png || true
           ls -la shot-linux.png || true
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: |
-            dist/zapdark-linux-x86_64.tar.gz
-            dist/ZapDark-x86_64.AppImage
+            dist/darkhub-linux-x86_64.tar.gz
+            dist/DarkHub-x86_64.AppImage
 
   windows:
     runs-on: windows-latest
@@ -126,14 +128,14 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/ZapDark | Out-Null
-          Copy-Item target/release/zapdark.exe dist/ZapDark/ZapDark.exe
-          Copy-Item LICENSE, README.md dist/ZapDark/
-          Compress-Archive -Path dist/ZapDark/* -DestinationPath dist/zapdark-windows-x86_64.zip
+          New-Item -ItemType Directory -Force dist/DarkHub | Out-Null
+          Copy-Item target/release/darkhub.exe dist/DarkHub/DarkHub.exe
+          Copy-Item LICENSE, README.md dist/DarkHub/
+          Compress-Archive -Path dist/DarkHub/* -DestinationPath dist/darkhub-windows-x86_64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/zapdark-windows-x86_64.zip
+          path: dist/darkhub-windows-x86_64.zip
 
   macos:
     runs-on: macos-latest
@@ -151,10 +153,10 @@ jobs:
         run: |
           set -eux
           VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          APP=dist/ZapDark.app
+          APP=dist/DarkHub.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          lipo -create -output "$APP/Contents/MacOS/zapdark" \
-            target/aarch64-apple-darwin/release/zapdark target/x86_64-apple-darwin/release/zapdark
+          lipo -create -output "$APP/Contents/MacOS/darkhub" \
+            target/aarch64-apple-darwin/release/darkhub target/x86_64-apple-darwin/release/darkhub
           sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
           ICONSET=icon.iconset; mkdir -p $ICONSET
           for s in 16 32 64 128 256 512; do
@@ -163,11 +165,11 @@ jobs:
           done
           iconutil -c icns $ICONSET -o "$APP/Contents/Resources/icon.icns"
           codesign --force --deep --sign - "$APP"
-          hdiutil create -volname ZapDark -srcfolder "$APP" -ov -format UDZO dist/ZapDark-macos.dmg
+          hdiutil create -volname DarkHub -srcfolder "$APP" -ov -format UDZO dist/DarkHub-macos.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: dist/ZapDark-macos.dmg
+          path: dist/DarkHub-macos.dmg
 
   release:
     needs: [linux, windows, macos]

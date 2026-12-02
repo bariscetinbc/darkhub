@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts ZapDark from inside the AppImage.
+# Starts DarkHub from inside the AppImage.
 HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$HERE/usr/lib:$HERE/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -10,7 +10,7 @@ export GIO_MODULE_DIR="$HERE/usr/lib/gio/modules"
 # Always this AppImage's own folder (an inherited value may belong to another AppImage).
 export APPDIR="$HERE"
 # A plugin catalogue of our own, so the bundled GStreamer and the system's don't overwrite each other's.
-GST_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/zapdark"
+GST_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/darkhub"
 mkdir -p "$GST_CACHE" 2>/dev/null
 export GST_REGISTRY_1_0="$GST_CACHE/gstreamer-registry.bin"
 # Settings from the packaging plugins (GTK theme files, GStreamer plugins).
@@ -18,7 +18,7 @@ if [ -d "$HERE/apprun-hooks" ]; then
   for hook in "$HERE"/apprun-hooks/*.sh; do [ -f "$hook" ] && . "$hook"; done
 fi
 # Remember where the person started us, so file names they pass stay relative to it.
-export ZAPDARK_CWD="$PWD"
+export DARKHUB_CWD="$PWD"
 # The bundled browser engine finds its helper programs relative to this folder.
 cd "$HERE/usr" || exit 1
-exec "$HERE/usr/bin/zapdark" "$@"
+exec "$HERE/usr/bin/darkhub" "$@"

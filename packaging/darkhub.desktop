@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=ZapDark
+Name=DarkHub
 GenericName=Messenger
 Comment=WhatsApp Web and other messengers in one dark window
-Exec=zapdark %U
-Icon=zapdark
+Exec=darkhub %U
+Icon=darkhub
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
 Keywords=whatsapp;telegram;teams;messages;chat;
-StartupWMClass=zapdark
+StartupWMClass=darkhub
 StartupNotify=true

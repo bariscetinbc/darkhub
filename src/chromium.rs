@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
-//! A Chromium page inside ZapDark's window, for accounts that need calls (Teams by default).
+// Copyright (C) 2026 DarkHub contributors
+//! A Chromium page inside DarkHub's window, for accounts that need calls (Teams by default).
 //!
 //! The browser engine built into Linux (WebKitGTK) is compiled without WebRTC, so Teams can't
 //! call through it. Chromium comes from the Chromium Embedded Framework (CEF, BSD licence) via the
@@ -25,7 +25,7 @@ pub enum PageEvent {
     Title(String),
     Notify { nid: u64, title: String, body: String },
     Download(Option<PathBuf>, bool),
-    /// A shortcut meant for ZapDark (Ctrl+1…9, Ctrl+, Ctrl+Q, Ctrl+R).
+    /// A shortcut meant for DarkHub (Ctrl+1…9, Ctrl+, Ctrl+Q, Ctrl+R).
     Key(String),
 }
 
@@ -107,7 +107,7 @@ fn pump() {
     PUMPING.with(|p| p.set(false));
 }
 
-/// Where Chromium's own files are: next to ZapDark's program (copied there when it's built).
+/// Where Chromium's own files are: next to DarkHub's program (copied there when it's built).
 fn runtime_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
@@ -169,7 +169,7 @@ fn ensure_started(dark: bool) -> bool {
     ok
 }
 
-/// Closes Chromium before ZapDark exits (pages save their cookies and storage first).
+/// Closes Chromium before DarkHub exits (pages save their cookies and storage first).
 pub fn shutdown() {
     if STARTED.with(|s| s.get()) != Some(true) {
         return;
@@ -214,7 +214,7 @@ pub struct View {
     pub widget: gtk::DrawingArea,
 }
 
-/// The page script: notifications go to ZapDark's own desktop notifications (with click-to-open).
+/// The page script: notifications go to DarkHub's own desktop notifications (with click-to-open).
 const BRIDGE: &str = r#"(() => {
   if (window.__zdBridge) return; window.__zdBridge = true;
   let nid = 0; const shown = {};
@@ -351,7 +351,7 @@ impl View {
 
     pub fn run_script(&self, js: &str) {
         if let Some(f) = self.browser().and_then(|b| b.main_frame()) {
-            f.execute_java_script(Some(&CefString::from(js)), Some(&CefString::from("zapdark://script")), 0);
+            f.execute_java_script(Some(&CefString::from(js)), Some(&CefString::from("darkhub://script")), 0);
         }
     }
 
@@ -548,7 +548,7 @@ fn connect_widget(s: &StdRc<Shared>) {
     area.connect_key_press_event(move |_, e| {
         let state = e.state();
         let keyval = e.keyval();
-        // ZapDark's own shortcuts.
+        // DarkHub's own shortcuts.
         if state.contains(gdk::ModifierType::CONTROL_MASK) && !state.contains(gdk::ModifierType::MOD1_MASK)
             && let Some(c) = keyval.to_unicode().map(|c| c.to_ascii_lowercase())
                 && (c.is_ascii_digit() && c != '0' || matches!(c, ',' | 'q' | 'r' | 'l')) {
@@ -633,7 +633,7 @@ fn edit(s: &Shared, what: &str) {
         "paste" => {
             // Typed in as if the person typed it, so sign-in forms and chat boxes notice it.
             gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
-                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                if cfg!(debug_assertions) && std::env::var_os("DARKHUB_TRACE").is_some() {
                     eprintln!("paste: clipboard has {} characters", text.as_ref().map(|t| t.len()).unwrap_or(0));
                 }
                 let Some(t) = text.filter(|t| !t.is_empty()) else { return };
@@ -642,7 +642,7 @@ fn edit(s: &Shared, what: &str) {
                      if (a && typeof a.setRangeText === 'function') {{ a.setRangeText(t, a.selectionStart, a.selectionEnd, 'end'); a.dispatchEvent(new Event('input', {{ bubbles: true }})); }} }} }})()",
                     serde_json::json!(t)
                 );
-                frame.execute_java_script(Some(&CefString::from(js.as_str())), Some(&CefString::from("zapdark://paste")), 0);
+                frame.execute_java_script(Some(&CefString::from(js.as_str())), Some(&CefString::from("darkhub://paste")), 0);
             });
         }
         "copy" | "cut" => {
@@ -650,7 +650,7 @@ fn edit(s: &Shared, what: &str) {
             let js = r#"(() => { const a = document.activeElement; let t = String(getSelection() || "");
               if (!t && a && typeof a.selectionStart === "number" && a.value !== undefined && a.type !== "password") t = a.value.substring(a.selectionStart, a.selectionEnd);
               if (t) console.log("__zd:" + JSON.stringify({ t: "copy", text: t })); })()"#;
-            frame.execute_java_script(Some(&CefString::from(js)), Some(&CefString::from("zapdark://edit")), 0);
+            frame.execute_java_script(Some(&CefString::from(js)), Some(&CefString::from("darkhub://edit")), 0);
             if what == "copy" { frame.copy() } else { frame.cut() }
         }
         "selectall" => frame.select_all(),
@@ -929,7 +929,7 @@ wrap_render_handler! {
             if cfg!(debug_assertions) && type_ != PaintElementType::POPUP {
                 thread_local! { static LAST: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; }
                 let due = LAST.with(|l| l.get().map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(true));
-                if let (true, Some(path)) = (due, std::env::var_os("ZAPDARK_CEF_SHOT")) {
+                if let (true, Some(path)) = (due, std::env::var_os("DARKHUB_CEF_SHOT")) {
                     LAST.with(|l| l.set(Some(std::time::Instant::now())));
                     let path = PathBuf::from(path);
                     let tmp = path.with_extension("tmp.png");
@@ -1071,7 +1071,7 @@ wrap_load_handler! {
             let _ = &self.h;
             if let Some(f) = frame
                 && f.is_main() == 1 {
-                    f.execute_java_script(Some(&CefString::from(BRIDGE)), Some(&CefString::from("zapdark://bridge")), 0);
+                    f.execute_java_script(Some(&CefString::from(BRIDGE)), Some(&CefString::from("darkhub://bridge")), 0);
                 }
         }
     }

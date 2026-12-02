@@ -1,0 +1,30 @@
+[package]
+name = "darkhub-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+description = "DarkHub for Android: the native WhatsApp engine shared with the desktop app, behind JNI"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+# The same engine as the desktop app (src/native.rs), so both behave alike.
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "719f29498124acaede51c555c8f1c7a1c423fb3d" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3"
+sha2 = "0.11"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+jni = "0.21"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

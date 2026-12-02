@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 //! Colours: a darker "Midnight" palette (the default), the classic dark one and a light one.
 
 use crate::config::ThemeChoice;
@@ -216,7 +216,7 @@ pub fn whatsapp_css(p: &Palette) -> String {
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
     format!(
         r#"
-html.zapdark-dark, html.zapdark-dark body, body.dark {{
+html.darkhub-dark, html.darkhub-dark body, body.dark {{
   --background-default: {win} !important;
   --background-default-hover: {hover} !important;
   --background-default-active: {active} !important;
@@ -254,14 +254,14 @@ html.zapdark-dark, html.zapdark-dark body, body.dark {{
   --WDS-background-wash-plain: {win} !important;
   --WDS-background-wash-inset: {win} !important;
 }}
-html.zapdark-dark, html.zapdark-dark body {{ background: {win} !important; }}
-html.zapdark-dark #app, html.zapdark-dark #app > div {{ background-color: {win}; }}
-html.zapdark-dark ::-webkit-scrollbar {{ width: 8px; height: 8px; background: transparent; }}
-html.zapdark-dark ::-webkit-scrollbar-thumb {{ background: {active}; border-radius: 4px; }}
+html.darkhub-dark, html.darkhub-dark body {{ background: {win} !important; }}
+html.darkhub-dark #app, html.darkhub-dark #app > div {{ background-color: {win}; }}
+html.darkhub-dark ::-webkit-scrollbar {{ width: 8px; height: 8px; background: transparent; }}
+html.darkhub-dark ::-webkit-scrollbar-thumb {{ background: {active}; border-radius: 4px; }}
 /* WhatsApp's login (QR) page is always light: turn it dark, and turn the code back so it still scans. */
-html.zapdark-dark.zd-landing {{ background: {win} !important; }}
-html.zapdark-dark.zd-landing body {{ filter: invert(0.96) hue-rotate(180deg) !important; }}
-html.zapdark-dark.zd-landing body canvas, html.zapdark-dark.zd-landing body img, html.zapdark-dark.zd-landing body video {{ filter: invert(1) hue-rotate(180deg) !important; }}
+html.darkhub-dark.zd-landing {{ background: {win} !important; }}
+html.darkhub-dark.zd-landing body {{ filter: invert(0.96) hue-rotate(180deg) !important; }}
+html.darkhub-dark.zd-landing body canvas, html.darkhub-dark.zd-landing body img, html.darkhub-dark.zd-landing body video {{ filter: invert(1) hue-rotate(180deg) !important; }}
 "#,
         win = hex(p.window),
         panel = hex(p.panel),

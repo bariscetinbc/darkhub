@@ -1,11 +1,11 @@
-<p align="center"><img src="assets/icon.png" width="96" alt="ZapDark icon"></p>
+<p align="center"><img src="assets/icon.png" width="96" alt="DarkHub icon"></p>
 
-<h1 align="center">ZapDark</h1>
+<h1 align="center">DarkHub</h1>
 
 <p align="center"><b>WhatsApp Web and other messengers in one dark window.</b><br>
 Several accounts, tray, notifications and a true AMOLED black theme. Written in Rust.</p>
 
-> ZapDark is an independent, unofficial app. It is not made by, affiliated with or endorsed by
+> DarkHub is an independent, unofficial app. It is not made by, affiliated with or endorsed by
 > WhatsApp, Meta, Microsoft, Google, Telegram, Slack, Discord or Element. It shows each service's
 > own website; your messages never pass through any server of ours.
 
@@ -15,7 +15,7 @@ Several accounts, tray, notifications and a true AMOLED black theme. Written in 
   Discord, Facebook Messenger, Instagram, Google Chat and Element (Matrix). Each account keeps its
   own login on your computer; add the same service more than once.
 - **Native WhatsApp (Linux)** – a "WhatsApp (native)" account talks to WhatsApp directly, with no browser,
-  right in ZapDark's window: link with a QR code or an 8-character phone code, then chat with pictures, videos,
+  right in DarkHub's window: link with a QR code or an 8-character phone code, then chat with pictures, videos,
   voice messages (play and record), files, replies, reactions, polls, stars, mentions, forwarding, scheduled
   messages, profile pictures, group details, pin / mute / archive (synced with the phone) and notifications.
   Built on [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) (MIT).
@@ -34,16 +34,23 @@ Several accounts, tray, notifications and a true AMOLED black theme. Written in 
   pictures, pick dictionaries, decide which permissions sites get, route traffic through a proxy.
 - **Your own CSS and JavaScript** – for all accounts or just one.
 
+## Android (early preview)
+
+DarkHub for Android is a Beeper-style phone app **without any chat server in between**: one dark inbox
+that merges the chats of every account, with a chip per network. Native WhatsApp runs the same Rust engine
+as the desktop app, right on the phone (link with a QR code or a phone code); the other networks open their
+own web apps inside DarkHub. Its source is in `android/`. Not there yet: recording voice messages.
+
 ## Download
 
 Grab the latest build from the [Releases](https://github.com/bariscetinbc/zapdark/releases) page:
 
 | System | File | Notes |
 |---|---|---|
-| Linux (any) | `ZapDark-x86_64.AppImage` | `chmod +x` it and run. |
-| Linux | `zapdark-linux-x86_64.tar.gz` | Needs WebKitGTK 4.1 and GTK 3 installed. |
-| Windows 10/11 | `zapdark-windows-x86_64.zip` | Uses the built-in WebView2. |
-| macOS 11+ | `ZapDark-macos.dmg` | Not signed: right-click the app and choose **Open** the first time. |
+| Linux (any) | `DarkHub-x86_64.AppImage` | `chmod +x` it and run. |
+| Linux | `darkhub-linux-x86_64.tar.gz` | Needs WebKitGTK 4.1 and GTK 3 installed. |
+| Windows 10/11 | `darkhub-windows-x86_64.zip` | Uses the built-in WebView2. |
+| macOS 11+ | `DarkHub-macos.dmg` | Not signed: right-click the app and choose **Open** the first time. |
 
 On Linux everything lives in one window. On Windows and macOS this first version opens each account
 in its own window, managed from the main window.
@@ -57,7 +64,15 @@ See [CHANGELOG.md](CHANGELOG.md), including the known limitations.
 ```sh
 # Linux (Debian/Ubuntu): sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxkbcommon-dev
 cargo build --release
-./target/release/zapdark
+./target/release/darkhub
+```
+
+Android (needs the Android SDK with NDK 27, JDK 17 and `cargo install cargo-ndk`):
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cd android/core && cargo ndk -t arm64-v8a -t x86_64 -P 26 -o ../app/src/main/jniLibs build --release
+cd .. && ./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Useful options: `--hidden` (start in the tray), `--select <id>` (open on an account),
@@ -77,7 +92,7 @@ of the window and exit).
 ## Credits
 
 The feature set follows [ZapZap](https://github.com/rafatosta/zapzap) (GPL-3.0) and the dark look takes its
-inspiration and colour values from [ZapFast](https://github.com/crmne/zapfast) (MIT). ZapDark is an
+inspiration and colour values from [ZapFast](https://github.com/crmne/zapfast) (MIT). DarkHub is an
 independent rewrite of ZapZap's features. Native WhatsApp uses the
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) library (MIT licence), the same one ZapFast is built on.
 
@@ -92,7 +107,7 @@ Built with [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/ta
 
 ## License
 
-ZapDark is free software: you can redistribute it and/or modify it under the terms of the
+DarkHub is free software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License as published by the Free Software Foundation, either **version 2 of the
 License, or (at your option) any later version**. See [LICENSE](LICENSE).
 

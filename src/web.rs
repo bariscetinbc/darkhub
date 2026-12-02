@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 //! One account's WhatsApp Web window: its own browser profile, the darker styles,
 //! notifications, downloads, permissions and custom CSS/JavaScript.
-//! Runs as its own process (`zapdark --webview <id>`), started by the main window.
+//! Runs as its own process (`darkhub --webview <id>`), started by the main window.
 
 use crate::config::{self, Settings};
 #[cfg(not(target_os = "linux"))]
@@ -122,7 +122,7 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
   }}
   function zdRemap(force) {{
     const z = window.__zd, R = z.dark && z.darken ? z.remap : null;
-    let el = document.getElementById("zapdark-remap");
+    let el = document.getElementById("darkhub-remap");
     if (!R) {{ if (el) el.textContent = ""; zdSheets.clear(); return; }}
     if (!document.head) return;
     let changed = !!force;
@@ -130,7 +130,7 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
     const live = new Set();
     for (const sh of Array.from(document.styleSheets)) {{
       const owner = sh.ownerNode;
-      if (owner && owner.id && owner.id.indexOf("zapdark") === 0) continue;
+      if (owner && owner.id && owner.id.indexOf("darkhub") === 0) continue;
       live.add(sh);
       let n = 0; try {{ n = sh.cssRules.length; }} catch (e) {{ continue; }}
       const prev = zdSheets.get(sh);
@@ -138,7 +138,7 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
     }}
     for (const k of Array.from(zdSheets.keys())) if (!live.has(k)) {{ zdSheets.delete(k); changed = true; }}
     if (!changed) return;
-    if (!el) {{ el = document.createElement("style"); el.id = "zapdark-remap"; }}
+    if (!el) {{ el = document.createElement("style"); el.id = "darkhub-remap"; }}
     if (el.parentNode !== document.head || el !== document.head.lastElementChild) document.head.appendChild(el);
     el.textContent = Array.from(zdSheets.values()).map(x => x.css).join("\n");
   }}
@@ -148,12 +148,12 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
     const z = window.__zd;
     if (!document.documentElement) return;
     const want = z.dark && z.darken;
-    if (document.documentElement.classList.contains("zapdark-dark") !== want)
-      document.documentElement.classList.toggle("zapdark-dark", want);
-    let s = document.getElementById("zapdark-style");
+    if (document.documentElement.classList.contains("darkhub-dark") !== want)
+      document.documentElement.classList.toggle("darkhub-dark", want);
+    let s = document.getElementById("darkhub-style");
     if (!s) {{
       s = document.createElement("style");
-      s.id = "zapdark-style";
+      s.id = "darkhub-style";
       (document.head || document.documentElement).appendChild(s);
     }}
     // Compare by reference: reading textContent back on every page change is slow.
@@ -251,7 +251,7 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
   // or make calls right now… restarting the app" again and again. Close that box and say why once,
   // with a way to take a call in the web browser.
   if (/(^|\.)(teams\.microsoft\.com|teams\.live\.com|teams\.cloud\.microsoft|microsoftonline\.com)$/.test(location.hostname)) {{
-    const NOTE_KEY = "zapdark-calls-note";
+    const NOTE_KEY = "darkhub-calls-note";
     const explain = () => {{
       if (sessionStorage.getItem(NOTE_KEY) || document.getElementById("zd-calls-note")) return;
       sessionStorage.setItem(NOTE_KEY, "1");

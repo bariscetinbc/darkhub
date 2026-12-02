@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Copyright (C) 2026 ZapDark contributors
+// Copyright (C) 2026 DarkHub contributors
 //! The main window: a dark account bar on the left and the selected account's
 //! WhatsApp Web chats beside it, all in one window. Every turned-on account keeps
 //! its chats loaded (its own login and profile), so notifications and unread
@@ -388,7 +388,7 @@ input:focus {{ border-color:{acc}; }}
 button {{ display:block; margin:14px auto 0; border:none; border-radius:20px; padding:10px 28px; background:{acc}; color:{on}; font:600 15px sans-serif; cursor:pointer; }}
 .shake {{ animation: shake .4s; }} @keyframes shake {{ 25% {{ transform:translateX(-8px); }} 75% {{ transform:translateX(8px); }} }}
 #err {{ color:{danger}; min-height:20px; margin-top:10px; }}
-</style></head><body><form class="box" id="f"><div class="ic">🔒</div><h1>ZapDark is locked</h1><p>Type your PIN to open your chats.</p>
+</style></head><body><form class="box" id="f"><div class="ic">🔒</div><h1>DarkHub is locked</h1><p>Type your PIN to open your chats.</p>
 <input id="pin" type="password" autocomplete="off" autofocus><button>Unlock</button><div id="err"></div></form><script>
 const f = document.getElementById("f"), pin = document.getElementById("pin");
 f.onsubmit = (e) => {{ e.preventDefault(); window.ipc.postMessage("unlock:" + pin.value); }};
@@ -1413,8 +1413,8 @@ impl Shell {
         });
         let dark = !matches!(self.settings.theme, ThemeChoice::Light);
         let profile = chromium::profile_dir(id);
-        // Development check: open another page instead (ZAPDARK_CEF_URL).
-        let test_url = std::env::var("ZAPDARK_CEF_URL").ok().filter(|_| cfg!(debug_assertions));
+        // Development check: open another page instead (DARKHUB_CEF_URL).
+        let test_url = std::env::var("DARKHUB_CEF_URL").ok().filter(|_| cfg!(debug_assertions));
         let url = test_url.as_deref().unwrap_or(acc.home_url());
         let Some(view) = chromium::View::new(url, &profile, dark, sink, self.live.clone(), acc.svc().sign_in) else {
             return false;
@@ -1497,6 +1497,8 @@ impl Shell {
                     native::Update::Js(js) => Ev::NativeJs(id, js),
                     native::Update::Unread(count) => Ev::Unread { id, count },
                     native::Update::UnreadChats(list) => Ev::Menu(id, format!("unreadchats:{list}")),
+                    // The desktop shows each account's own list; nothing to do with the whole list here.
+                    native::Update::Chats(_) => return,
                     native::Update::NeedsLogin(needed) => Ev::Login { id, needed },
                     native::Update::Notify { nid, title, body } => Ev::Notify { id, nid, title, body },
                 };
@@ -1529,7 +1531,7 @@ impl Shell {
             eprintln!("native-debug {id}: {body}");
             return;
         }
-        if cfg!(debug_assertions) && v["t"] == "ready" && std::env::var_os("ZAPDARK_MEDIA_TEST").is_some() {
+        if cfg!(debug_assertions) && v["t"] == "ready" && std::env::var_os("DARKHUB_MEDIA_TEST").is_some() {
             // Development check: can the page play files from the account's media folder?
             if let Some(view) = self.views.get(&id) {
                 let _ = view.webview.evaluate_script(r#"(() => { const rep = (o) => window.ipc.postMessage(JSON.stringify(Object.assign({t:"debug"}, o)));
@@ -1544,70 +1546,19 @@ impl Shell {
             }
         }
         let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
-        let cmd = match (v["t"].as_str(), v["a"].as_str()) {
-            (Some("ready"), _) => {
-                if let Some(v) = self.views.get(&id) {
-                    let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.density({})", serde_json::json!(self.settings.density)));
-                }
-                native::Cmd::Ready
+        if v["t"] == "ready" {
+            if let Some(view) = self.views.get(&id) {
+                let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.density({})", serde_json::json!(self.settings.density)));
             }
-            (_, Some("open")) => native::Cmd::Open(s("chat")),
-            (_, Some("send")) => native::Cmd::Send {
-                chat: s("chat"),
-                text: s("text"),
-                reply: v["reply"].as_str().map(String::from),
-                mentions: v["mentions"].as_array().map(|a| a.iter().filter_map(|m| Some((m["id"].as_str()?.to_string(), m["name"].as_str()?.to_string()))).collect()).unwrap_or_default(),
-            },
-            (_, Some("vote")) => native::Cmd::Vote { chat: s("chat"), id: s("id"), options: v["options"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() },
-            (_, Some("poll")) => native::Cmd::CreatePoll {
-                chat: s("chat"),
-                question: s("question"),
-                options: v["options"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
-                multi: v["multi"].as_bool().unwrap_or(false),
-            },
-            (_, Some("star")) => native::Cmd::Star { chat: s("chat"), id: s("id"), on: v["on"].as_bool().unwrap_or(true) },
-            (_, Some("searchall")) => native::Cmd::SearchAll(s("q")),
-            (_, Some("starred")) => native::Cmd::Starred,
-            (_, Some("groupinfo")) => native::Cmd::GroupInfo(s("chat")),
-            (_, Some("timer")) => native::Cmd::SetTimer { chat: s("chat"), secs: v["secs"].as_u64().unwrap_or(0) as u32 },
-            (_, Some("status")) => native::Cmd::Status,
-            (_, Some("schedule")) => native::Cmd::Schedule { chat: s("chat"), text: s("text"), at: v["at"].as_i64().unwrap_or(0) },
-            (_, Some("unschedule")) => native::Cmd::Unschedule(v["id"].as_u64().unwrap_or(0)),
-            (_, Some("info")) => native::Cmd::Info { chat: s("chat"), id: s("id") },
-            (_, Some("avatars")) => native::Cmd::Avatars(v["ids"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()),
-            (_, Some("stickers")) => native::Cmd::Stickers,
-            (_, Some("sendsticker")) => native::Cmd::SendSticker { chat: s("chat"), from: s("from"), id: s("id") },
-            (_, Some("seen")) => native::Cmd::Seen(s("chat")),
-            (_, Some("media")) => native::Cmd::Media { chat: s("chat"), id: s("id") },
-            (_, Some("file")) => native::Cmd::File { chat: s("chat"), id: s("id"), save: v["save"].as_bool().unwrap_or(false) },
-            (_, Some("sendfile")) => native::Cmd::SendFile { chat: s("chat"), name: s("name"), mime: s("mime"), data: s("data"), caption: s("caption") },
-            (_, Some("react")) => native::Cmd::React { chat: s("chat"), id: s("id"), emoji: s("emoji") },
-            (_, Some("edit")) => native::Cmd::Edit { chat: s("chat"), id: s("id"), text: s("text") },
-            (_, Some("delete")) => native::Cmd::Delete { chat: s("chat"), id: s("id") },
-            (_, Some("typing")) => native::Cmd::Typing { chat: s("chat"), on: v["on"].as_bool().unwrap_or(false) },
-            (_, Some("older")) => native::Cmd::Older(s("chat")),
-            (_, Some("export")) => native::Cmd::Export(s("chat")),
-            (_, Some("pref")) => native::Cmd::Pref { key: s("key"), value: s("value") },
-            (_, Some("chat")) => native::Cmd::ChatAction { chat: s("chat"), action: s("action"), hours: v["hours"].as_i64().unwrap_or(0) },
-            (_, Some("readall")) => native::Cmd::ReadAll,
-            (_, Some("forward")) => native::Cmd::Forward {
-                chat: s("chat"),
-                id: s("id"),
-                to: v["to"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
-            },
-            (_, Some("record")) => native::Cmd::RecordStart(s("chat")),
-            (_, Some("recordstop")) => native::Cmd::RecordStop { send: v["send"].as_bool().unwrap_or(false) },
-            (_, Some("phone")) => native::Cmd::PairPhone(s("phone")),
-            (_, Some("qr")) => native::Cmd::UseQr,
-            _ => return,
-        };
+        }
+        let Some(cmd) = native::command(&v) else { return };
         session.send(cmd);
     }
 
     /// Sample chats for pictures of the window (`--screenshot`).
     fn native_demo(&self, id: u32) {
         let Some(v) = self.views.get(&id) else { return };
-        if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_LINK").is_some() {
+        if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_LINK").is_some() {
             let st = serde_json::json!({ "state": "qr", "svg": native::qr_svg("2@demo-code-for-a-picture-only") });
             let _ = v.webview.evaluate_script(&format!("zdNative.status({st})"));
             return;
@@ -1637,32 +1588,32 @@ impl Shell {
             {"id":"n","me":false,"kind":"contact","text":"Lena","ts":now-62,"sender":"","extra":{"contacts":[{"name":"Lena Fischer","phones":[{"shown":"+49 170 1234567","wa":"491701234567"}]}]}},
             {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
-        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_POLL").is_some() {
+        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_POLL").is_some() {
                 ";setTimeout(() => { document.getElementById('moreBtn').click(); document.querySelector('#pop [data-menu=poll]').click(); \
                  document.querySelector('#pop .pq').value = 'Where shall we eat?'; const o = document.querySelectorAll('#pop .po'); o[0].value = 'Pizza'; o[1].value = 'Sushi'; }, 300)"
-            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_PANEL").is_some() {
+            } else if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_PANEL").is_some() {
                 // Development check of the details panel.
                 ";setTimeout(() => { document.getElementById('cav').click(); zdNative.groupInfo({chat: '1@s.whatsapp.net', group: true, name: 'Maya', \
                  desc: 'Dinner club 🍝', ephemeral: 604800, members: [{id: 'a', name: 'Maya', admin: true, number: '+491701111111'}, \
                  {id: 'b', name: 'You', me: true, number: '+491702222222'}, {id: 'c', name: 'Jonas', number: '+491703333333'}]}); }, 300)"
-            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_SWITCH").is_some() {
+            } else if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_SWITCH").is_some() {
                 // Development check of the quick switcher and the chat menu.
                 ";setTimeout(() => { const c = document.querySelectorAll('#list .chat')[1]; const r = c.getBoundingClientRect(); \
                  c.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + 120, clientY: r.top + 30})); \
                  setTimeout(() => { document.body.click(); zdNative.recording({on: true}); \
                    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', ctrlKey: true, bubbles: true})); \
                    const t = document.getElementById('swText'); t.value = 'we'; t.dispatchEvent(new Event('input')); }, 150); }, 300)"
-            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_FIND").is_some() {
+            } else if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_FIND").is_some() {
                 // Development check of the chat search, the filters and a draft.
                 ";setTimeout(() => { zdNative.prefs({'draft:3@s.whatsapp.net': 'Let me check the photos'}); \
                  document.querySelector('#filters [data-f=people]').click(); document.getElementById('findBtn').click(); \
                  const f = document.getElementById('findText'); f.value = 'the'; f.dispatchEvent(new Event('input')); }, 300)"
-            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_REACT").is_some() {
+            } else if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_REACT").is_some() {
                 // Development check of the right-click reaction menu.
                 ";setTimeout(() => { const b = [...document.querySelectorAll('.msg')].find((x) => x.dataset.id === 'c'); const r = b.getBoundingClientRect(); \
                  b.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10})); \
                  if (location.hash !== '#menu') setTimeout(() => document.querySelector('#pop [data-more]').click(), 150); }, 300)"
-            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_ZOOM").is_some() {
+            } else if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_ZOOM").is_some() {
                 // Development check of the picture viewer's Ctrl + wheel zoom.
                 ";setTimeout(() => { const p = [...document.querySelectorAll('.msg')].find((b) => b.dataset.id === 'p').querySelector('.pic'); p.click(); \
                  setTimeout(() => { const v = document.getElementById('viewer'); for (let i = 0; i < 4; i++) v.dispatchEvent(new WheelEvent('wheel', {deltaY: -100, ctrlKey: true, clientX: 700, clientY: 420, bubbles: true, cancelable: true})); }, 200); }, 100)"
@@ -1890,7 +1841,7 @@ impl Shell {
         let title = if backup { "Back up native WhatsApp" } else { "Restore native WhatsApp" };
         let dialog = gtk::FileChooserNative::new(Some(title), None::<&gtk::Window>, action, None, None);
         if backup {
-            dialog.set_current_name(&format!("ZapDark {} backup.tar.gz", acc.name));
+            dialog.set_current_name(&format!("DarkHub {} backup.tar.gz", acc.name));
             dialog.set_do_overwrite_confirmation(true);
         }
         let p = self.proxy.clone();
@@ -1930,7 +1881,7 @@ impl Shell {
             (true, true) => format!("Backed up to {file}. Keep it safe: it holds the account's link and chats."),
             (false, true) => "Restored. The account reconnects with the restored link and chats.".to_string(),
             (true, false) => "The backup didn't work.".to_string(),
-            (false, false) => "That file couldn't be restored (it must be a ZapDark native WhatsApp backup).".to_string(),
+            (false, false) => "That file couldn't be restored (it must be a DarkHub native WhatsApp backup).".to_string(),
         };
         let _ = self.settings_view.evaluate_script(&format!("window.zdToast && window.zdToast({})", serde_json::json!(msg)));
     }
@@ -2410,8 +2361,8 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     if shell.settings.lock_on_start && !shell.settings.lock_hash.is_empty() && !demo {
         shell.lock();
     }
-    // Development check: a picture of a settings page (ZAPDARK_DEMO_SETTINGS=network).
-    if let Some(page) = std::env::var("ZAPDARK_DEMO_SETTINGS").ok().filter(|_| cfg!(debug_assertions) && demo) {
+    // Development check: a picture of a settings page (DARKHUB_DEMO_SETTINGS=network).
+    if let Some(page) = std::env::var("DARKHUB_DEMO_SETTINGS").ok().filter(|_| cfg!(debug_assertions) && demo) {
         shell.open_settings_page(&page);
     }
     if shell.settings.open_on_start {
@@ -2448,7 +2399,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     let exe = config::program_path();
                     let _ = std::process::Command::new("sh").arg("-c").arg("sleep 1; exec \"$0\"").arg(exe).spawn();
                 }
-                // Chromium pages save their cookies and storage before ZapDark goes.
+                // Chromium pages save their cookies and storage before DarkHub goes.
                 chromium::shutdown();
                 *control_flow = ControlFlow::Exit;
                 return;
@@ -2504,7 +2455,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
             }
             Event::UserEvent(Ev::PageLoaded(id)) => {
-                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_PROBE").is_some() {
+                if cfg!(debug_assertions) && std::env::var_os("DARKHUB_PROBE").is_some() {
                     // Development check: which calling features does the page see?
                     if let Some(v) = shell.views.get(&id) {
                         let _ = v.webview.evaluate_script(r#"setTimeout(async () => { const r = { rtc: typeof RTCPeerConnection, gum: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
@@ -2527,7 +2478,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     }
             }
             Event::UserEvent(Ev::Title { id, title }) => {
-                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_CEF_PASTE_TEST").is_some() && title == "paste" {
+                if cfg!(debug_assertions) && std::env::var_os("DARKHUB_CEF_PASTE_TEST").is_some() && title == "paste" {
                     // Development check: paste from the desktop clipboard into a field, then copy it back.
                     gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text("hello-paste-123");
                     if let Some(Page::Chromium(c)) = shell.views.get(&id).map(|v| &v.webview) {
@@ -2537,7 +2488,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     gtk::glib::timeout_add_local_once(Duration::from_millis(800), move || { let _ = p.send_event(Ev::Menu(id, "debugpaste".into())); });
                 }
 
-                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                if cfg!(debug_assertions) && std::env::var_os("DARKHUB_TRACE").is_some() {
                     eprintln!("title {id}: {title}");
                 }
                 if cfg!(debug_assertions) && title.starts_with("PROBE ") {
@@ -2629,7 +2580,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 shell.push_settings_state();
             }
             Event::UserEvent(Ev::NativeJs(id, js)) => {
-                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                if cfg!(debug_assertions) && std::env::var_os("DARKHUB_TRACE").is_some() {
                     eprintln!("native {id}: {}", js.chars().take(110).collect::<String>());
                 }
                 if let Some(v) = shell.views.get(&id) {
