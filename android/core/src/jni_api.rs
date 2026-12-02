@@ -35,6 +35,26 @@ pub fn call_host(method: &str, arg: &str) {
     let _ = env.exception_clear();
 }
 
+/// Calls a `Host` method that answers with text (empty when all went well).
+pub fn call_host_text(method: &str, arg: &str) -> String {
+    let (Some(vm), Some(host)) = (VM.get(), HOST.get()) else { return "DarkHub isn't ready yet.".into() };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return "DarkHub isn't ready yet.".into() };
+    let out = env.new_string(arg).ok().and_then(|a| {
+        let r = env.call_method(host.as_obj(), method, "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&a)]).ok()?;
+        let o = r.l().ok()?;
+        if o.is_null() {
+            return Some(String::new());
+        }
+        let js = jni::objects::JString::from(o);
+        env.get_string(&js).ok().map(String::from)
+    });
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+        return "Something went wrong with the microphone.".into();
+    }
+    out.unwrap_or_else(|| "Something went wrong with the microphone.".into())
+}
+
 /// `Native.init(downloads: String, host: Host)`: once, when the app starts.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_darkhub_Native_init(mut env: JNIEnv, _class: JClass, downloads: JString, host: JObject) {

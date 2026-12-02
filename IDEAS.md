@@ -59,7 +59,25 @@ Effort: **S** small (an hour or two), **M** medium (a day), **L** large (several
 
 | Idea | What it gives | Effort |
 |---|---|---|
-| Record voice messages on Android | The microphone button works on the phone too | M |
-| Keep WhatsApp connected in the background | Notifications while DarkHub is closed (a foreground service) | M |
+| Stay connected after DarkHub is swiped away | Today the connection ends when the app is closed from the recent apps list | M |
 | Telegram native (TDLib) on Android | Telegram's chats in the unified inbox too | L |
+| Preview before sending shared files | Add a caption or cancel, like WhatsApp | S |
 | Signed release APK on GitHub Releases | Install without building it yourself | S |
+
+## Still missing compared with WhatsApp and Beeper
+
+| Idea | Why it's not in yet | Effort |
+|---|---|---|
+| Calls (voice, video) | whatsapp-rust's call support is still early | L |
+| Communities and channels | Needs new parts of the WhatsApp protocol | L |
+| View-once photos, pinned messages in a chat | Need new message kinds from the engine | M |
+| Reminders / snooze a chat (Beeper) | Bring a chat back at a chosen time | S |
+| Merge the same person across networks (Beeper) | One contact for their WhatsApp and Telegram | M |
+| GIF search | Needs an outside GIF service and a key | M |
+
+## iOS
+
+GitHub can build an iPhone app on its Mac build machines (the Rust engine compiles for iOS). Two limits:
+installing it needs Apple's signing (the Apple Developer Program, about $99 a year, for TestFlight; or a free
+Apple ID with a sideloading tool, renewed every 7 days), and iOS stops apps in the background, so without a
+push server of our own, messages only arrive while DarkHub is open.

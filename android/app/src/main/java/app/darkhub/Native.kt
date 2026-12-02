@@ -14,6 +14,10 @@ object Native {
     /** What the engine asks of the app (from any thread). */
     interface Host {
         fun openExternal(target: String)
+        /** Starts recording a voice message into [path]; empty when it started, else why not. */
+        fun startRecording(path: String): String
+        /** Stops the recording; empty when the file is ready, else why not. */
+        fun stopRecording(unused: String): String
     }
 
     /** Updates from one account: kind is js, unread, login, notify, chats or unreadchats. */

@@ -5,7 +5,7 @@
 :root { /*VARS*/ }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--window); color: var(--text);
-  font-family: Inter, "Noto Sans", Ubuntu, Cantarell, sans-serif; font-size: 15px; }
+  font-family: Inter, "Noto Sans", Ubuntu, Cantarell, sans-serif, "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji"; font-size: 15px; }
 button { font: inherit; color: inherit; border: none; background: none; cursor: pointer; }
 input, textarea { font: inherit; color: var(--text); }
 .hidden { display: none !important; }
@@ -170,7 +170,7 @@ input, textarea { font: inherit; color: var(--text); }
 .aud .pbtn { width: 42px; height: 42px; border-radius: 50%; background: var(--accent); color: var(--on); display: flex; align-items: center;
   justify-content: center; font-size: 17px; flex: 0 0 auto; position: relative; }
 .aud .info { color: var(--secondary); font-size: 13px; }
-.aud audio { width: 290px; height: 40px; }
+.aud audio { width: min(290px, 58vw); height: 40px; }
 .media-err { padding: 14px; color: var(--secondary); font-size: 13px; text-align: center; white-space: normal; }
 .media-err button { color: var(--accent); font-weight: 600; margin-top: 6px; display: block; margin-inline: auto; }
 #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 30; display: none; align-items: center; justify-content: center; }
@@ -204,6 +204,31 @@ input, textarea { font: inherit; color: var(--text); }
 #pop .tabs { display: flex; gap: 1px; border-bottom: 1px solid var(--outline); margin-bottom: 4px; padding-bottom: 3px; }
 #pop .tabs button { width: 33px; height: 32px; font-size: 18px; border-radius: 8px; opacity: .6; transition: opacity .15s, background-color .15s; }
 #pop .tabs button.on, #pop .tabs button:hover { opacity: 1; background: var(--surface-hover); }
+#pop .ehead { display: flex; gap: 6px; align-items: center; margin-bottom: 5px; }
+#pop .esearch { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--outline); border-radius: 8px; padding: 7px 10px; outline: none; font-size: 14px; }
+#pop .esearch:focus { border-color: var(--accent); }
+#pop .etone { font-size: 20px; width: 36px; height: 34px; border-radius: 8px; flex: 0 0 auto; }
+#pop .etone:hover, #pop .etones button.on { background: var(--surface-active); }
+#pop .etones { display: flex; justify-content: space-between; margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--outline); }
+#pop .etones button { font-size: 22px; width: 42px; height: 40px; border-radius: 8px; }
+#pop .tabs button { flex: 1 1 0; min-width: 0; width: auto; }
+#pop .emo.stk { grid-template-columns: repeat(4, 76px); }
+#pop .emo button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#pop .emo button, #pop .quick button, #pop .etones button, #pop .etone, .sg {
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif; }
+#pop .menu button.sel { background: var(--surface-hover); }
+#pop .menu .sg { font-size: 20px; margin-right: 10px; vertical-align: -3px; }
+#down { position: absolute; right: 18px; width: 42px; height: 42px; border-radius: 50%; background: var(--surface-active); color: var(--text);
+  font-size: 20px; box-shadow: 0 4px 14px rgba(0,0,0,.45); z-index: 5; display: flex; align-items: center; justify-content: center; }
+#down.hidden { display: none; }
+#downN { position: absolute; top: -6px; right: -4px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--on);
+  font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
+#downN.hidden { display: none; }
+.unreadline { align-self: center; background: var(--surface); color: var(--accent); font-size: 12.5px; padding: 4px 14px; border-radius: 8px; margin: 8px 0; }
+.aud .speed { flex: 0 0 auto; min-width: 40px; height: 28px; border-radius: 14px; background: var(--surface-active); font-size: 12.5px; font-weight: 700; }
+#msgs { touch-action: pan-y; }
+body.touch .msg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.msg.swiped { box-shadow: -3px 0 0 var(--accent); }
 #pop .emo .none { grid-column: 1 / -1; color: var(--dim); font-size: 13px; padding: 12px; text-align: center; }
 #filters { display: flex; gap: 6px; padding: 0 14px 8px; flex-wrap: wrap; }
 #filters button { padding: 4px 12px; border-radius: 14px; background: var(--surface); color: var(--secondary); font-size: 13px; transition: background-color .15s, color .15s; }
@@ -368,6 +393,7 @@ body.compact .msg.first { margin-top: 4px; }
       <div id="find"><input id="findText" placeholder="Search in this chat"><span id="findCount"></span>
         <button class="iconbtn" id="findUp" title="Older match (Enter)">↑</button><button class="iconbtn" id="findDown" title="Newer match (Shift+Enter)">↓</button><button class="iconbtn" id="findX" title="Close (Esc)">✕</button></div>
       <div id="msgs"></div>
+      <button id="down" class="hidden" title="Go to the newest message"><span id="downN" class="hidden"></span><svg width="22" height="22" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div id="drop">Drop files to send them</div>
       <div id="panel"><header><b id="panelTitle"></b><button class="iconbtn" id="panelX" title="Close">✕</button></header><div id="panelBody"></div></div>
       <div id="bar"><div class="q" id="barQ"></div><button class="iconbtn" id="barX" title="Cancel">✕</button></div>
@@ -402,6 +428,9 @@ const colorFor = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCode
 const initial = (n) => (n || "?").trim().charAt(0).toUpperCase() || "?";
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let chats = [], open = null, mode = "qr", notes = {};
+// Phones and tablets: Enter makes a new line, long-press opens menus, swipe a message to reply.
+const touchUi = !!window.zdTouch || (matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches);
+if (touchUi) document.body.classList.add("touch");
 
 function hhmm(ts) { const d = new Date(ts * 1000); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function when(ts) {
@@ -555,7 +584,8 @@ function openChat(id) {
   renderList();
   post({ t: "native", a: "open", chat: id });
   $("text").value = draftOf(id); grow();
-  $("text").focus();
+  unreadAt = c ? c.unread || 0 : 0; newBelow = 0;
+  if (!touchUi) $("text").focus();
 }
 
 // *bold* _italic_ ~strike~ `code` ```code``` and links, like WhatsApp.
@@ -649,6 +679,16 @@ function bubbleEl(id) { return [...$("msgs").querySelectorAll(".msg")].find((b) 
 let stickBottom = true;
 $("msgs").addEventListener("scroll", () => { stickBottom = nearBottom(); }, { passive: true });
 $("msgs").addEventListener("load", (e) => { if (e.target.tagName === "IMG" && stickBottom) $("msgs").scrollTop = $("msgs").scrollHeight; }, true);
+let newBelow = 0, unreadAt = 0;
+function downBtn() {
+  const m = $("msgs"), show = !nearBottom() && !!open;
+  if (!show) newBelow = 0;
+  $("down").classList.toggle("hidden", !show);
+  $("downN").textContent = newBelow || ""; $("downN").classList.toggle("hidden", !newBelow);
+  $("down").style.bottom = ($("convo").clientHeight - m.offsetTop - m.clientHeight + 14) + "px";
+}
+$("msgs").addEventListener("scroll", () => { atBottom = nearBottom(); downBtn(); }, { passive: true });
+$("down").onclick = () => { newBelow = 0; $("msgs").scrollTo({ top: $("msgs").scrollHeight, behavior: "smooth" }); };
 function nearBottom() { const el = $("msgs"); return el.scrollHeight - el.scrollTop - el.clientHeight < 160; }
 
 // Pictures load when they scroll into view.
@@ -691,6 +731,27 @@ function showPlayer(b, m, src) {
     el.onerror = () => fail(box);
     box.innerHTML = ""; box.style.cursor = "default";
     el.src = url; box.appendChild(el);
+    if (m.kind === "audio") {
+      // 1× / 1.5× / 2×, kept for every voice message; the next voice message plays after this one.
+      const rate = +(prefs["voice-speed"] || 1);
+      el.defaultPlaybackRate = el.playbackRate = rate;
+      el.onloadedmetadata = () => { el.playbackRate = +(prefs["voice-speed"] || 1); };
+      const sp = document.createElement("button"); sp.className = "speed"; sp.title = "Playback speed"; sp.textContent = rate + "×";
+      sp.onclick = (ev) => {
+        ev.stopPropagation();
+        const n = { 1: 1.5, 1.5: 2, 2: 1 }[+(prefs["voice-speed"] || 1)] || 1;
+        setPref("voice-speed", String(n));
+        document.querySelectorAll(".aud audio").forEach((a) => { a.defaultPlaybackRate = a.playbackRate = n; });
+        document.querySelectorAll(".aud .speed").forEach((x) => { x.textContent = n + "×"; });
+      };
+      box.appendChild(sp);
+      el.onended = () => {
+        let n = b.nextElementSibling; while (n && !n.classList.contains("msg")) n = n.nextElementSibling;
+        if (!n || !n.querySelector(".aud")) return;
+        const a = n.querySelector(".aud audio");
+        if (a) { a.currentTime = 0; a.play().catch(() => {}); } else { const nm = msgs[n.dataset.id]; if (nm) play(nm.id); }
+      };
+    }
   }, () => { delete box.dataset.loading; fail(box); });
 }
 
@@ -790,7 +851,20 @@ function send() {
 }
 $("send").onclick = send;
 $("text").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  // Suggestions (@mentions, :emoji): ↑ ↓ choose, Enter or Tab take one, Escape closes.
+  if (pop.classList.contains("show") && popFor && (popFor.mention || popFor.sug)) {
+    const items = [...pop.querySelectorAll(".menu button")];
+    let i = items.findIndex((b) => b.classList.contains("sel"));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); i = (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items.forEach((b, j) => b.classList.toggle("sel", j === i)); items[i].scrollIntoView({ block: "nearest" }); return;
+    }
+    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); items[Math.max(0, i)].click(); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePop(); return; }
+  }
+  // Letters still being put together by the keyboard (accents, emoji pickers, Android keyboards).
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === "Enter" && !e.shiftKey && !touchUi) { e.preventDefault(); send(); }
   if (e.key === "Escape" && (replyTo || editing)) { e.stopPropagation(); if (editing) { $("text").value = ""; grow(); } cancelBar(); }
 });
 // The microphone button shows while the box is empty, the send button once there's text.
@@ -812,7 +886,13 @@ function recordingUi(on) {
   } else { $("send").title = "Send"; micOrSend(); }
 }
 function grow() {
-  micOrSend(); const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
+  micOrSend(); const t = $("text");
+  // A hidden page (another account on screen) measures nothing; it grows again when shown.
+  if (!t.offsetWidth) return;
+  t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
+// The keyboard opening (phones) or the window shrinking keeps the newest message in view.
+let atBottom = true;
+addEventListener("resize", () => { grow(); if (!open) return; if (atBottom) $("msgs").scrollTop = $("msgs").scrollHeight; downBtn(); });
 $("text").addEventListener("input", () => {
   grow();
   saveDraft();
@@ -841,34 +921,2056 @@ $("convo").addEventListener("drop", (e) => { e.preventDefault(); $("convo").clas
 $("text").addEventListener("paste", (e) => { const f = e.clipboardData && e.clipboardData.files; if (f && f.length) { e.preventDefault(); sendFiles(f); } });
 
 // Pop-ups: emoji picker, reactions and menus.
-const EMOJI_SETS = [
-  ["🕘", "Recently used", ""],
-  ["😀", "Smileys", "😀 😃 😄 😁 😆 😅 😂 🤣 🥲 ☺️ 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🫣 🤗 🫡 🤔 🫢 🤭 🤫 🤥 😶 😐 😑 😬 🫠 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 👽 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾"],
-  ["👋", "People", "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 👂 👃 🧠 👀 👁️ 👅 👄 💋 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 🙋 🙆 🙅 🤷 🤦 🙇 💁 🙎 🙍 👮 🧑‍💻 🧑‍🍳 🧑‍🎓 🧑‍⚕️ 👰 🤵 🎅 🤶 💃 🕺 👯 🚶 🏃 👫 👪 💏 💑"],
-  ["🐶", "Animals and nature", "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🦎 🐙 🦑 🦀 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦒 🐪 🐄 🐎 🐑 🐐 🦌 🐕 🐈 🐓 🦃 🕊️ 🐇 🐁 🐿️ 🦔 🌵 🎄 🌲 🌳 🌴 🌱 🌿 ☘️ 🍀 🍁 🍂 🍃 🌷 🌹 🥀 🌺 🌸 🌼 🌻 🌞 🌝 🌚 🌙 ⭐ 🌟 ✨ ⚡ 🔥 🌈 ☀️ ⛅ ☁️ 🌧️ ⛈️ ❄️ ☃️ 🌊"],
-  ["🍔", "Food and drink", "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🌽 🥕 🧄 🧅 🥔 🥐 🥯 🍞 🥖 🧀 🥚 🍳 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍰 🎂 🧁 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🥜 🍯 🥛 ☕ 🍵 🧃 🥤 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🍾 🧊"],
-  ["⚽", "Activities", "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🏒 🥊 🥋 ⛳ 🏹 🎣 🤿 🎽 🛹 ⛸️ 🎿 🏂 🏋️ 🤸 ⛹️ 🤺 🏊 🚴 🧘 🏆 🥇 🥈 🥉 🏅 🎖️ 🎗️ 🎫 🎟️ 🎪 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩 🎉 🎊 🎈 🎁 🎀 🪅"],
-  ["🚗", "Travel and places", "🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🚚 🚛 🚜 🛵 🏍️ 🚲 🛴 🚨 🚍 🚘 🚖 🚡 🚠 🚃 🚋 🚄 🚅 🚂 🚆 🚇 🚊 ✈️ 🛫 🛬 💺 🚀 🛸 🚁 🛶 ⛵ 🚤 🛳️ 🚢 ⚓ ⛽ 🚧 🚦 🗺️ 🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ 🏠 🏡 🏘️ 🏗️ 🏭 🏢 🏬 🏥 🏦 🏨 🏪 🏫 💒 🏛️ ⛪ 🕌 🕍 🌍 🌎 🌏"],
-  ["💡", "Objects", "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 🎙️ ⏰ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 💸 💵 💶 💷 💰 💳 💎 ⚖️ 🧰 🔧 🔨 🛠️ 🔩 ⚙️ 🧱 🔮 💊 💉 🩺 🧬 🧪 🌡️ 🧹 🧺 🧻 🛁 🔑 🗝️ 🚪 🛋️ 🛏️ 🧸 🖼️ 🛍️ 🛒 🎁 ✉️ 📩 📨 📧 📦 📫 📮 📜 📄 📑 📊 📈 📉 🗒️ 📆 📅 📋 📁 📂 📰 📓 📕 📗 📘 📙 📚 📖 🔖 🔗 📎 📐 📏 📌 📍 ✂️ 🖊️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔐 🔒 🔓"],
-  ["❤️", "Symbols", "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ☮️ ✝️ ☪️ 🕉️ ☯️ ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⚛️ ☢️ ☣️ 🆚 🆘 ❌ ⭕ 🛑 ⛔ 🚫 💯 💢 ♨️ 🔞 📵 🚭 ❗ ❓ ‼️ ⁉️ ⚠️ 🚸 ♻️ ✅ ❎ 🌐 💠 🌀 💤 ♿ 🅿️ 🆗 🆙 🆒 🆕 🆓 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 ▶️ ⏸️ ⏹️ ⏺️ ⏭️ ⏮️ ⏩ ⏪ 🔀 🔁 🔂 🔼 🔽 ➡️ ⬅️ ⬆️ ⬇️ ↗️ ↘️ ↙️ ↖️ ↕️ ↔️ ↪️ ↩️ 🔄 🎵 🎶 ➕ ➖ ➗ ✖️ ♾️ 💲 ™️ ©️ ®️ 〰️ ✔️ ☑️ 🔘 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔸 🔹 🔶 🔷 🟥 🟧 🟨 🟩 🟦 🟪 ⬛ ⬜ 🟫 🔔 🔕 📣 📢 💬 💭 🗯️ ♠️ ♣️ ♥️ ♦️ 🃏"],
-  ["🏁", "Flags", "🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏴‍☠️ 🇹🇷 🇩🇪 🇬🇧 🇺🇸 🇫🇷 🇪🇸 🇮🇹 🇳🇱 🇧🇪 🇦🇹 🇨🇭 🇵🇱 🇸🇪 🇳🇴 🇩🇰 🇫🇮 🇮🇪 🇵🇹 🇬🇷 🇨🇿 🇭🇺 🇷🇴 🇧🇬 🇺🇦 🇷🇺 🇦🇿 🇬🇪 🇨🇾 🇮🇱 🇸🇦 🇦🇪 🇶🇦 🇪🇬 🇲🇦 🇹🇳 🇮🇷 🇮🇶 🇸🇾 🇮🇳 🇵🇰 🇨🇳 🇯🇵 🇰🇷 🇮🇩 🇹🇭 🇻🇳 🇵🇭 🇲🇾 🇸🇬 🇦🇺 🇳🇿 🇨🇦 🇲🇽 🇧🇷 🇦🇷 🇨🇱 🇨🇴 🇿🇦 🇳🇬 🇰🇪"],
-];
+// Every emoji, grouped like a phone keyboard: "emoji;name;flags" lines, groups split by "#" lines.
+// Written by tools/emoji.py from Unicode's emoji list; flags: t<i> takes a skin tone, n is newer.
+const EMOJI_RAW = /*EMOJI-DATA*/`😀;Smileys and emotions
+😀;grinning face;
+😃;grinning face with big eyes;
+😄;grinning face with smiling eyes;
+😁;beaming face with smiling eyes;
+😆;grinning squinting face;
+😅;grinning face with sweat;
+🤣;rolling on the floor laughing;
+😂;face with tears of joy;
+🙂;slightly smiling face;
+🙃;upside-down face;
+🫠;melting face;n
+😉;winking face;
+😊;smiling face with smiling eyes;
+😇;smiling face with halo;
+🥰;smiling face with hearts;
+😍;smiling face with heart-eyes;
+🤩;star-struck;
+😘;face blowing a kiss;
+😗;kissing face;
+☺️;smiling face;
+😚;kissing face with closed eyes;
+😙;kissing face with smiling eyes;
+🥲;smiling face with tear;n
+😋;face savoring food;
+😛;face with tongue;
+😜;winking face with tongue;
+🤪;zany face;
+😝;squinting face with tongue;
+🤑;money-mouth face;
+🤗;smiling face with open hands;
+🤭;face with hand over mouth;
+🫢;face with open eyes and hand over mouth;n
+🫣;face with peeking eye;n
+🤫;shushing face;
+🤔;thinking face;
+🫡;saluting face;n
+🤐;zipper-mouth face;
+🤨;face with raised eyebrow;
+😐;neutral face;
+😑;expressionless face;
+😶;face without mouth;
+🫥;dotted line face;n
+😶‍🌫️;face in clouds;n
+😏;smirking face;
+😒;unamused face;
+🙄;face with rolling eyes;
+😬;grimacing face;
+😮‍💨;face exhaling;n
+🤥;lying face;
+🫨;shaking face;n
+🙂‍↔️;head shaking horizontally;n
+🙂‍↕️;head shaking vertically;n
+😌;relieved face;
+😔;pensive face;
+😪;sleepy face;
+🤤;drooling face;
+😴;sleeping face;
+😷;face with medical mask;
+🤒;face with thermometer;
+🤕;face with head-bandage;
+🤢;nauseated face;
+🤮;face vomiting;
+🤧;sneezing face;
+🥵;hot face;
+🥶;cold face;
+🥴;woozy face;
+😵;face with crossed-out eyes;
+😵‍💫;face with spiral eyes;n
+🤯;exploding head;
+🤠;cowboy hat face;
+🥳;partying face;
+🥸;disguised face;n
+😎;smiling face with sunglasses;
+🤓;nerd face;
+🧐;face with monocle;
+😕;confused face;
+🫤;face with diagonal mouth;n
+😟;worried face;
+🙁;slightly frowning face;
+☹️;frowning face;
+😮;face with open mouth;
+😯;hushed face;
+😲;astonished face;
+😳;flushed face;
+🥺;pleading face;
+🥹;face holding back tears;n
+😦;frowning face with open mouth;
+😧;anguished face;
+😨;fearful face;
+😰;anxious face with sweat;
+😥;sad but relieved face;
+😢;crying face;
+😭;loudly crying face;
+😱;face screaming in fear;
+😖;confounded face;
+😣;persevering face;
+😞;disappointed face;
+😓;downcast face with sweat;
+😩;weary face;
+😫;tired face;
+🥱;yawning face;
+😤;face with steam from nose;
+😡;enraged face;
+😠;angry face;
+🤬;face with symbols on mouth;
+😈;smiling face with horns;
+👿;angry face with horns;
+💀;skull;
+☠️;skull and crossbones;
+💩;pile of poo;
+🤡;clown face;
+👹;ogre;
+👺;goblin;
+👻;ghost;
+👽;alien;
+👾;alien monster;
+🤖;robot;
+😺;grinning cat;
+😸;grinning cat with smiling eyes;
+😹;cat with tears of joy;
+😻;smiling cat with heart-eyes;
+😼;cat with wry smile;
+😽;kissing cat;
+🙀;weary cat;
+😿;crying cat;
+😾;pouting cat;
+🙈;see-no-evil monkey;
+🙉;hear-no-evil monkey;
+🙊;speak-no-evil monkey;
+💌;love letter;
+💘;heart with arrow;
+💝;heart with ribbon;
+💖;sparkling heart;
+💗;growing heart;
+💓;beating heart;
+💞;revolving hearts;
+💕;two hearts;
+💟;heart decoration;
+❣️;heart exclamation;
+💔;broken heart;
+❤️‍🔥;heart on fire;n
+❤️‍🩹;mending heart;n
+❤️;red heart;
+🩷;pink heart;n
+🧡;orange heart;
+💛;yellow heart;
+💚;green heart;
+💙;blue heart;
+🩵;light blue heart;n
+💜;purple heart;
+🤎;brown heart;
+🖤;black heart;
+🩶;grey heart;n
+🤍;white heart;
+💋;kiss mark;
+💯;hundred points;
+💢;anger symbol;
+💥;collision;
+💫;dizzy;
+💦;sweat droplets;
+💨;dashing away;
+🕳️;hole;
+💬;speech balloon;
+👁️‍🗨️;eye in speech bubble;
+🗨️;left speech bubble;
+🗯️;right anger bubble;
+💭;thought balloon;
+💤;ZZZ;
+#
+👋;People
+👋;waving hand;t1
+🤚;raised back of hand;t1
+🖐️;hand with fingers splayed;t1
+✋;raised hand;t1
+🖖;vulcan salute;t1
+🫱;rightwards hand;t1n
+🫲;leftwards hand;t1n
+🫳;palm down hand;t1n
+🫴;palm up hand;t1n
+🫷;leftwards pushing hand;t1n
+🫸;rightwards pushing hand;t1n
+👌;OK hand;t1
+🤌;pinched fingers;t1n
+🤏;pinching hand;t1
+✌️;victory hand;t1
+🤞;crossed fingers;t1
+🫰;hand with index finger and thumb crossed;t1n
+🤟;love-you gesture;t1
+🤘;sign of the horns;t1
+🤙;call me hand;t1
+👈;backhand index pointing left;t1
+👉;backhand index pointing right;t1
+👆;backhand index pointing up;t1
+🖕;middle finger;t1
+👇;backhand index pointing down;t1
+☝️;index pointing up;t1
+🫵;index pointing at the viewer;t1n
+👍;thumbs up;t1
+👎;thumbs down;t1
+✊;raised fist;t1
+👊;oncoming fist;t1
+🤛;left-facing fist;t1
+🤜;right-facing fist;t1
+👏;clapping hands;t1
+🙌;raising hands;t1
+🫶;heart hands;t1n
+👐;open hands;t1
+🤲;palms up together;t1
+🤝;handshake;t1
+🙏;folded hands;t1
+✍️;writing hand;t1
+💅;nail polish;t1
+🤳;selfie;t1
+💪;flexed biceps;t1
+🦾;mechanical arm;
+🦿;mechanical leg;
+🦵;leg;t1
+🦶;foot;t1
+👂;ear;t1
+🦻;ear with hearing aid;t1
+👃;nose;t1
+🧠;brain;
+🫀;anatomical heart;n
+🫁;lungs;n
+🦷;tooth;
+🦴;bone;
+👀;eyes;
+👁️;eye;
+👅;tongue;
+👄;mouth;
+🫦;biting lip;n
+👶;baby;t1
+🧒;child;t1
+👦;boy;t1
+👧;girl;t1
+🧑;person;t1
+👱;person: blond hair;
+👨;man;t1
+🧔;person: beard;
+🧔‍♂️;man: beard;n
+🧔‍♀️;woman: beard;n
+👨‍🦰;man: red hair;
+👨‍🦱;man: curly hair;
+👨‍🦳;man: white hair;
+👨‍🦲;man: bald;
+👩;woman;t1
+👩‍🦰;woman: red hair;
+🧑‍🦰;person: red hair;
+👩‍🦱;woman: curly hair;
+🧑‍🦱;person: curly hair;
+👩‍🦳;woman: white hair;
+🧑‍🦳;person: white hair;
+👩‍🦲;woman: bald;
+🧑‍🦲;person: bald;
+👱‍♀️;woman: blond hair;
+👱‍♂️;man: blond hair;
+🧓;older person;t1
+👴;old man;t1
+👵;old woman;t1
+🙍;person frowning;t1
+🙍‍♂️;man frowning;t1
+🙍‍♀️;woman frowning;t1
+🙎;person pouting;t1
+🙎‍♂️;man pouting;t1
+🙎‍♀️;woman pouting;t1
+🙅;person gesturing NO;t1
+🙅‍♂️;man gesturing NO;t1
+🙅‍♀️;woman gesturing NO;t1
+🙆;person gesturing OK;t1
+🙆‍♂️;man gesturing OK;t1
+🙆‍♀️;woman gesturing OK;t1
+💁;person tipping hand;t1
+💁‍♂️;man tipping hand;t1
+💁‍♀️;woman tipping hand;t1
+🙋;person raising hand;t1
+🙋‍♂️;man raising hand;t1
+🙋‍♀️;woman raising hand;t1
+🧏;deaf person;t1
+🧏‍♂️;deaf man;t1
+🧏‍♀️;deaf woman;t1
+🙇;person bowing;t1
+🙇‍♂️;man bowing;t1
+🙇‍♀️;woman bowing;t1
+🤦;person facepalming;t1
+🤦‍♂️;man facepalming;t1
+🤦‍♀️;woman facepalming;t1
+🤷;person shrugging;t1
+🤷‍♂️;man shrugging;t1
+🤷‍♀️;woman shrugging;t1
+🧑‍⚕️;health worker;t1
+👨‍⚕️;man health worker;t1
+👩‍⚕️;woman health worker;t1
+🧑‍🎓;student;t1
+👨‍🎓;man student;t1
+👩‍🎓;woman student;t1
+🧑‍🏫;teacher;t1
+👨‍🏫;man teacher;t1
+👩‍🏫;woman teacher;t1
+🧑‍⚖️;judge;t1
+👨‍⚖️;man judge;t1
+👩‍⚖️;woman judge;t1
+🧑‍🌾;farmer;t1
+👨‍🌾;man farmer;t1
+👩‍🌾;woman farmer;t1
+🧑‍🍳;cook;t1
+👨‍🍳;man cook;t1
+👩‍🍳;woman cook;t1
+🧑‍🔧;mechanic;t1
+👨‍🔧;man mechanic;t1
+👩‍🔧;woman mechanic;t1
+🧑‍🏭;factory worker;t1
+👨‍🏭;man factory worker;t1
+👩‍🏭;woman factory worker;t1
+🧑‍💼;office worker;t1
+👨‍💼;man office worker;t1
+👩‍💼;woman office worker;t1
+🧑‍🔬;scientist;t1
+👨‍🔬;man scientist;t1
+👩‍🔬;woman scientist;t1
+🧑‍💻;technologist;t1
+👨‍💻;man technologist;t1
+👩‍💻;woman technologist;t1
+🧑‍🎤;singer;t1
+👨‍🎤;man singer;t1
+👩‍🎤;woman singer;t1
+🧑‍🎨;artist;t1
+👨‍🎨;man artist;t1
+👩‍🎨;woman artist;t1
+🧑‍✈️;pilot;t1
+👨‍✈️;man pilot;t1
+👩‍✈️;woman pilot;t1
+🧑‍🚀;astronaut;t1
+👨‍🚀;man astronaut;t1
+👩‍🚀;woman astronaut;t1
+🧑‍🚒;firefighter;t1
+👨‍🚒;man firefighter;t1
+👩‍🚒;woman firefighter;t1
+👮;police officer;t1
+👮‍♂️;man police officer;t1
+👮‍♀️;woman police officer;t1
+🕵️;detective;t1
+🕵️‍♂️;man detective;t1
+🕵️‍♀️;woman detective;t1
+💂;guard;t1
+💂‍♂️;man guard;t1
+💂‍♀️;woman guard;t1
+🥷;ninja;t1n
+👷;construction worker;t1
+👷‍♂️;man construction worker;t1
+👷‍♀️;woman construction worker;t1
+🫅;person with crown;t1n
+🤴;prince;t1
+👸;princess;t1
+👳;person wearing turban;t1
+👳‍♂️;man wearing turban;t1
+👳‍♀️;woman wearing turban;t1
+👲;person with skullcap;t1
+🧕;woman with headscarf;t1
+🤵;person in tuxedo;t1
+🤵‍♂️;man in tuxedo;t1n
+🤵‍♀️;woman in tuxedo;t1n
+👰;person with veil;t1
+👰‍♂️;man with veil;t1n
+👰‍♀️;woman with veil;t1n
+🤰;pregnant woman;t1
+🫃;pregnant man;t1n
+🫄;pregnant person;t1n
+🤱;breast-feeding;t1
+👩‍🍼;woman feeding baby;t1n
+👨‍🍼;man feeding baby;t1n
+🧑‍🍼;person feeding baby;t1n
+👼;baby angel;t1
+🎅;Santa Claus;t1
+🤶;Mrs. Claus;t1
+🧑‍🎄;Mx Claus;t1n
+🦸;superhero;t1
+🦸‍♂️;man superhero;t1
+🦸‍♀️;woman superhero;t1
+🦹;supervillain;t1
+🦹‍♂️;man supervillain;t1
+🦹‍♀️;woman supervillain;t1
+🧙;mage;t1
+🧙‍♂️;man mage;t1
+🧙‍♀️;woman mage;t1
+🧚;fairy;t1
+🧚‍♂️;man fairy;t1
+🧚‍♀️;woman fairy;t1
+🧛;vampire;t1
+🧛‍♂️;man vampire;t1
+🧛‍♀️;woman vampire;t1
+🧜;merperson;t1
+🧜‍♂️;merman;t1
+🧜‍♀️;mermaid;t1
+🧝;elf;t1
+🧝‍♂️;man elf;t1
+🧝‍♀️;woman elf;t1
+🧞;genie;
+🧞‍♂️;man genie;
+🧞‍♀️;woman genie;
+🧟;zombie;
+🧟‍♂️;man zombie;
+🧟‍♀️;woman zombie;
+🧌;troll;n
+💆;person getting massage;t1
+💆‍♂️;man getting massage;t1
+💆‍♀️;woman getting massage;t1
+💇;person getting haircut;t1
+💇‍♂️;man getting haircut;t1
+💇‍♀️;woman getting haircut;t1
+🚶;person walking;t1
+🚶‍♂️;man walking;t1
+🚶‍♀️;woman walking;t1
+🚶‍➡️;person walking facing right;t1n
+🚶‍♀️‍➡️;woman walking facing right;t1n
+🚶‍♂️‍➡️;man walking facing right;t1n
+🧍;person standing;t1
+🧍‍♂️;man standing;t1
+🧍‍♀️;woman standing;t1
+🧎;person kneeling;t1
+🧎‍♂️;man kneeling;t1
+🧎‍♀️;woman kneeling;t1
+🧎‍➡️;person kneeling facing right;t1n
+🧎‍♀️‍➡️;woman kneeling facing right;t1n
+🧎‍♂️‍➡️;man kneeling facing right;t1n
+🧑‍🦯;person with white cane;t1
+🧑‍🦯‍➡️;person with white cane facing right;t1n
+👨‍🦯;man with white cane;t1
+👨‍🦯‍➡️;man with white cane facing right;t1n
+👩‍🦯;woman with white cane;t1
+👩‍🦯‍➡️;woman with white cane facing right;t1n
+🧑‍🦼;person in motorized wheelchair;t1
+🧑‍🦼‍➡️;person in motorized wheelchair facing right;t1n
+👨‍🦼;man in motorized wheelchair;t1
+👨‍🦼‍➡️;man in motorized wheelchair facing right;t1n
+👩‍🦼;woman in motorized wheelchair;t1
+👩‍🦼‍➡️;woman in motorized wheelchair facing right;t1n
+🧑‍🦽;person in manual wheelchair;t1
+🧑‍🦽‍➡️;person in manual wheelchair facing right;t1n
+👨‍🦽;man in manual wheelchair;t1
+👨‍🦽‍➡️;man in manual wheelchair facing right;t1n
+👩‍🦽;woman in manual wheelchair;t1
+👩‍🦽‍➡️;woman in manual wheelchair facing right;t1n
+🏃;person running;t1
+🏃‍♂️;man running;t1
+🏃‍♀️;woman running;t1
+🏃‍➡️;person running facing right;t1n
+🏃‍♀️‍➡️;woman running facing right;t1n
+🏃‍♂️‍➡️;man running facing right;t1n
+💃;woman dancing;t1
+🕺;man dancing;t1
+🕴️;person in suit levitating;t1
+👯;people with bunny ears;t1
+👯‍♂️;men with bunny ears;t1
+👯‍♀️;women with bunny ears;t1
+🧖;person in steamy room;t1
+🧖‍♂️;man in steamy room;t1
+🧖‍♀️;woman in steamy room;t1
+🧗;person climbing;t1
+🧗‍♂️;man climbing;t1
+🧗‍♀️;woman climbing;t1
+🤺;person fencing;
+🏇;horse racing;t1
+⛷️;skier;
+🏂;snowboarder;t1
+🏌️;person golfing;t1
+🏌️‍♂️;man golfing;t1
+🏌️‍♀️;woman golfing;t1
+🏄;person surfing;t1
+🏄‍♂️;man surfing;t1
+🏄‍♀️;woman surfing;t1
+🚣;person rowing boat;t1
+🚣‍♂️;man rowing boat;t1
+🚣‍♀️;woman rowing boat;t1
+🏊;person swimming;t1
+🏊‍♂️;man swimming;t1
+🏊‍♀️;woman swimming;t1
+⛹️;person bouncing ball;t1
+⛹️‍♂️;man bouncing ball;t1
+⛹️‍♀️;woman bouncing ball;t1
+🏋️;person lifting weights;t1
+🏋️‍♂️;man lifting weights;t1
+🏋️‍♀️;woman lifting weights;t1
+🚴;person biking;t1
+🚴‍♂️;man biking;t1
+🚴‍♀️;woman biking;t1
+🚵;person mountain biking;t1
+🚵‍♂️;man mountain biking;t1
+🚵‍♀️;woman mountain biking;t1
+🤸;person cartwheeling;t1
+🤸‍♂️;man cartwheeling;t1
+🤸‍♀️;woman cartwheeling;t1
+🤼;people wrestling;t1
+🤼‍♂️;men wrestling;t1
+🤼‍♀️;women wrestling;t1
+🤽;person playing water polo;t1
+🤽‍♂️;man playing water polo;t1
+🤽‍♀️;woman playing water polo;t1
+🤾;person playing handball;t1
+🤾‍♂️;man playing handball;t1
+🤾‍♀️;woman playing handball;t1
+🤹;person juggling;t1
+🤹‍♂️;man juggling;t1
+🤹‍♀️;woman juggling;t1
+🧘;person in lotus position;t1
+🧘‍♂️;man in lotus position;t1
+🧘‍♀️;woman in lotus position;t1
+🛀;person taking bath;t1
+🛌;person in bed;t1
+🧑‍🤝‍🧑;people holding hands;
+👭;women holding hands;t1
+👫;woman and man holding hands;t1
+👬;men holding hands;t1
+💏;kiss;t1
+👩‍❤️‍💋‍👨;kiss: woman, man;
+👨‍❤️‍💋‍👨;kiss: man, man;
+👩‍❤️‍💋‍👩;kiss: woman, woman;
+💑;couple with heart;t1
+👩‍❤️‍👨;couple with heart: woman, man;
+👨‍❤️‍👨;couple with heart: man, man;
+👩‍❤️‍👩;couple with heart: woman, woman;
+👨‍👩‍👦;family: man, woman, boy;
+👨‍👩‍👧;family: man, woman, girl;
+👨‍👩‍👧‍👦;family: man, woman, girl, boy;
+👨‍👩‍👦‍👦;family: man, woman, boy, boy;
+👨‍👩‍👧‍👧;family: man, woman, girl, girl;
+👨‍👨‍👦;family: man, man, boy;
+👨‍👨‍👧;family: man, man, girl;
+👨‍👨‍👧‍👦;family: man, man, girl, boy;
+👨‍👨‍👦‍👦;family: man, man, boy, boy;
+👨‍👨‍👧‍👧;family: man, man, girl, girl;
+👩‍👩‍👦;family: woman, woman, boy;
+👩‍👩‍👧;family: woman, woman, girl;
+👩‍👩‍👧‍👦;family: woman, woman, girl, boy;
+👩‍👩‍👦‍👦;family: woman, woman, boy, boy;
+👩‍👩‍👧‍👧;family: woman, woman, girl, girl;
+👨‍👦;family: man, boy;
+👨‍👦‍👦;family: man, boy, boy;
+👨‍👧;family: man, girl;
+👨‍👧‍👦;family: man, girl, boy;
+👨‍👧‍👧;family: man, girl, girl;
+👩‍👦;family: woman, boy;
+👩‍👦‍👦;family: woman, boy, boy;
+👩‍👧;family: woman, girl;
+👩‍👧‍👦;family: woman, girl, boy;
+👩‍👧‍👧;family: woman, girl, girl;
+🗣️;speaking head;
+👤;bust in silhouette;
+👥;busts in silhouette;
+🫂;people hugging;n
+👪;family;
+🧑‍🧑‍🧒;family: adult, adult, child;n
+🧑‍🧑‍🧒‍🧒;family: adult, adult, child, child;n
+🧑‍🧒;family: adult, child;n
+🧑‍🧒‍🧒;family: adult, child, child;n
+👣;footprints;
+#
+🐶;Animals and nature
+🐵;monkey face;
+🐒;monkey;
+🦍;gorilla;
+🦧;orangutan;
+🐶;dog face;
+🐕;dog;
+🦮;guide dog;
+🐕‍🦺;service dog;
+🐩;poodle;
+🐺;wolf;
+🦊;fox;
+🦝;raccoon;
+🐱;cat face;
+🐈;cat;
+🐈‍⬛;black cat;n
+🦁;lion;
+🐯;tiger face;
+🐅;tiger;
+🐆;leopard;
+🐴;horse face;
+🫎;moose;n
+🫏;donkey;n
+🐎;horse;
+🦄;unicorn;
+🦓;zebra;
+🦌;deer;
+🦬;bison;n
+🐮;cow face;
+🐂;ox;
+🐃;water buffalo;
+🐄;cow;
+🐷;pig face;
+🐖;pig;
+🐗;boar;
+🐽;pig nose;
+🐏;ram;
+🐑;ewe;
+🐐;goat;
+🐪;camel;
+🐫;two-hump camel;
+🦙;llama;
+🦒;giraffe;
+🐘;elephant;
+🦣;mammoth;n
+🦏;rhinoceros;
+🦛;hippopotamus;
+🐭;mouse face;
+🐁;mouse;
+🐀;rat;
+🐹;hamster;
+🐰;rabbit face;
+🐇;rabbit;
+🐿️;chipmunk;
+🦫;beaver;n
+🦔;hedgehog;
+🦇;bat;
+🐻;bear;
+🐻‍❄️;polar bear;n
+🐨;koala;
+🐼;panda;
+🦥;sloth;
+🦦;otter;
+🦨;skunk;
+🦘;kangaroo;
+🦡;badger;
+🐾;paw prints;
+🦃;turkey;
+🐔;chicken;
+🐓;rooster;
+🐣;hatching chick;
+🐤;baby chick;
+🐥;front-facing baby chick;
+🐦;bird;
+🐧;penguin;
+🕊️;dove;
+🦅;eagle;
+🦆;duck;
+🦢;swan;
+🦉;owl;
+🦤;dodo;n
+🪶;feather;n
+🦩;flamingo;
+🦚;peacock;
+🦜;parrot;
+🪽;wing;n
+🐦‍⬛;black bird;n
+🪿;goose;n
+🐦‍🔥;phoenix;n
+🐸;frog;
+🐊;crocodile;
+🐢;turtle;
+🦎;lizard;
+🐍;snake;
+🐲;dragon face;
+🐉;dragon;
+🦕;sauropod;
+🦖;T-Rex;
+🐳;spouting whale;
+🐋;whale;
+🐬;dolphin;
+🦭;seal;n
+🐟;fish;
+🐠;tropical fish;
+🐡;blowfish;
+🦈;shark;
+🐙;octopus;
+🐚;spiral shell;
+🪸;coral;n
+🪼;jellyfish;n
+🦀;crab;
+🦞;lobster;
+🦐;shrimp;
+🦑;squid;
+🦪;oyster;
+🐌;snail;
+🦋;butterfly;
+🐛;bug;
+🐜;ant;
+🐝;honeybee;
+🪲;beetle;n
+🐞;lady beetle;
+🦗;cricket;
+🪳;cockroach;n
+🕷️;spider;
+🕸️;spider web;
+🦂;scorpion;
+🦟;mosquito;
+🪰;fly;n
+🪱;worm;n
+🦠;microbe;
+💐;bouquet;
+🌸;cherry blossom;
+💮;white flower;
+🪷;lotus;n
+🏵️;rosette;
+🌹;rose;
+🥀;wilted flower;
+🌺;hibiscus;
+🌻;sunflower;
+🌼;blossom;
+🌷;tulip;
+🪻;hyacinth;n
+🌱;seedling;
+🪴;potted plant;n
+🌲;evergreen tree;
+🌳;deciduous tree;
+🌴;palm tree;
+🌵;cactus;
+🌾;sheaf of rice;
+🌿;herb;
+☘️;shamrock;
+🍀;four leaf clover;
+🍁;maple leaf;
+🍂;fallen leaf;
+🍃;leaf fluttering in wind;
+🪹;empty nest;n
+🪺;nest with eggs;n
+🍄;mushroom;
+#
+🍔;Food and drink
+🍇;grapes;
+🍈;melon;
+🍉;watermelon;
+🍊;tangerine;
+🍋;lemon;
+🍋‍🟩;lime;n
+🍌;banana;
+🍍;pineapple;
+🥭;mango;
+🍎;red apple;
+🍏;green apple;
+🍐;pear;
+🍑;peach;
+🍒;cherries;
+🍓;strawberry;
+🫐;blueberries;n
+🥝;kiwi fruit;
+🍅;tomato;
+🫒;olive;n
+🥥;coconut;
+🥑;avocado;
+🍆;eggplant;
+🥔;potato;
+🥕;carrot;
+🌽;ear of corn;
+🌶️;hot pepper;
+🫑;bell pepper;n
+🥒;cucumber;
+🥬;leafy green;
+🥦;broccoli;
+🧄;garlic;
+🧅;onion;
+🥜;peanuts;
+🫘;beans;n
+🌰;chestnut;
+🫚;ginger root;n
+🫛;pea pod;n
+🍄‍🟫;brown mushroom;n
+🍞;bread;
+🥐;croissant;
+🥖;baguette bread;
+🫓;flatbread;n
+🥨;pretzel;
+🥯;bagel;
+🥞;pancakes;
+🧇;waffle;
+🧀;cheese wedge;
+🍖;meat on bone;
+🍗;poultry leg;
+🥩;cut of meat;
+🥓;bacon;
+🍔;hamburger;
+🍟;french fries;
+🍕;pizza;
+🌭;hot dog;
+🥪;sandwich;
+🌮;taco;
+🌯;burrito;
+🫔;tamale;n
+🥙;stuffed flatbread;
+🧆;falafel;
+🥚;egg;
+🍳;cooking;
+🥘;shallow pan of food;
+🍲;pot of food;
+🫕;fondue;n
+🥣;bowl with spoon;
+🥗;green salad;
+🍿;popcorn;
+🧈;butter;
+🧂;salt;
+🥫;canned food;
+🍱;bento box;
+🍘;rice cracker;
+🍙;rice ball;
+🍚;cooked rice;
+🍛;curry rice;
+🍜;steaming bowl;
+🍝;spaghetti;
+🍠;roasted sweet potato;
+🍢;oden;
+🍣;sushi;
+🍤;fried shrimp;
+🍥;fish cake with swirl;
+🥮;moon cake;
+🍡;dango;
+🥟;dumpling;
+🥠;fortune cookie;
+🥡;takeout box;
+🍦;soft ice cream;
+🍧;shaved ice;
+🍨;ice cream;
+🍩;doughnut;
+🍪;cookie;
+🎂;birthday cake;
+🍰;shortcake;
+🧁;cupcake;
+🥧;pie;
+🍫;chocolate bar;
+🍬;candy;
+🍭;lollipop;
+🍮;custard;
+🍯;honey pot;
+🍼;baby bottle;
+🥛;glass of milk;
+☕;hot beverage;
+🫖;teapot;n
+🍵;teacup without handle;
+🍶;sake;
+🍾;bottle with popping cork;
+🍷;wine glass;
+🍸;cocktail glass;
+🍹;tropical drink;
+🍺;beer mug;
+🍻;clinking beer mugs;
+🥂;clinking glasses;
+🥃;tumbler glass;
+🫗;pouring liquid;n
+🥤;cup with straw;
+🧋;bubble tea;n
+🧃;beverage box;
+🧉;mate;
+🧊;ice;
+🥢;chopsticks;
+🍽️;fork and knife with plate;
+🍴;fork and knife;
+🥄;spoon;
+🔪;kitchen knife;
+🫙;jar;n
+🏺;amphora;
+#
+⚽;Activities
+🎃;jack-o-lantern;
+🎄;Christmas tree;
+🎆;fireworks;
+🎇;sparkler;
+🧨;firecracker;
+✨;sparkles;
+🎈;balloon;
+🎉;party popper;
+🎊;confetti ball;
+🎋;tanabata tree;
+🎍;pine decoration;
+🎎;Japanese dolls;
+🎏;carp streamer;
+🎐;wind chime;
+🎑;moon viewing ceremony;
+🧧;red envelope;
+🎀;ribbon;
+🎁;wrapped gift;
+🎗️;reminder ribbon;
+🎟️;admission tickets;
+🎫;ticket;
+🎖️;military medal;
+🏆;trophy;
+🏅;sports medal;
+🥇;1st place medal;
+🥈;2nd place medal;
+🥉;3rd place medal;
+⚽;soccer ball;
+⚾;baseball;
+🥎;softball;
+🏀;basketball;
+🏐;volleyball;
+🏈;american football;
+🏉;rugby football;
+🎾;tennis;
+🥏;flying disc;
+🎳;bowling;
+🏏;cricket game;
+🏑;field hockey;
+🏒;ice hockey;
+🥍;lacrosse;
+🏓;ping pong;
+🏸;badminton;
+🥊;boxing glove;
+🥋;martial arts uniform;
+🥅;goal net;
+⛳;flag in hole;
+⛸️;ice skate;
+🎣;fishing pole;
+🤿;diving mask;
+🎽;running shirt;
+🎿;skis;
+🛷;sled;
+🥌;curling stone;
+🎯;bullseye;
+🪀;yo-yo;
+🪁;kite;
+🔫;water pistol;
+🎱;pool 8 ball;
+🔮;crystal ball;
+🪄;magic wand;n
+🎮;video game;
+🕹️;joystick;
+🎰;slot machine;
+🎲;game die;
+🧩;puzzle piece;
+🧸;teddy bear;
+🪅;piñata;n
+🪩;mirror ball;n
+🪆;nesting dolls;n
+♠️;spade suit;
+♥️;heart suit;
+♦️;diamond suit;
+♣️;club suit;
+♟️;chess pawn;
+🃏;joker;
+🀄;mahjong red dragon;
+🎴;flower playing cards;
+🎭;performing arts;
+🖼️;framed picture;
+🎨;artist palette;
+🧵;thread;
+🪡;sewing needle;n
+🧶;yarn;
+🪢;knot;n
+#
+🚗;Travel and places
+🌍;globe showing Europe-Africa;
+🌎;globe showing Americas;
+🌏;globe showing Asia-Australia;
+🌐;globe with meridians;
+🗺️;world map;
+🗾;map of Japan;
+🧭;compass;
+🏔️;snow-capped mountain;
+⛰️;mountain;
+🌋;volcano;
+🗻;mount fuji;
+🏕️;camping;
+🏖️;beach with umbrella;
+🏜️;desert;
+🏝️;desert island;
+🏞️;national park;
+🏟️;stadium;
+🏛️;classical building;
+🏗️;building construction;
+🧱;brick;
+🪨;rock;n
+🪵;wood;n
+🛖;hut;n
+🏘️;houses;
+🏚️;derelict house;
+🏠;house;
+🏡;house with garden;
+🏢;office building;
+🏣;Japanese post office;
+🏤;post office;
+🏥;hospital;
+🏦;bank;
+🏨;hotel;
+🏩;love hotel;
+🏪;convenience store;
+🏫;school;
+🏬;department store;
+🏭;factory;
+🏯;Japanese castle;
+🏰;castle;
+💒;wedding;
+🗼;Tokyo tower;
+🗽;Statue of Liberty;
+⛪;church;
+🕌;mosque;
+🛕;hindu temple;
+🕍;synagogue;
+⛩️;shinto shrine;
+🕋;kaaba;
+⛲;fountain;
+⛺;tent;
+🌁;foggy;
+🌃;night with stars;
+🏙️;cityscape;
+🌄;sunrise over mountains;
+🌅;sunrise;
+🌆;cityscape at dusk;
+🌇;sunset;
+🌉;bridge at night;
+♨️;hot springs;
+🎠;carousel horse;
+🛝;playground slide;n
+🎡;ferris wheel;
+🎢;roller coaster;
+💈;barber pole;
+🎪;circus tent;
+🚂;locomotive;
+🚃;railway car;
+🚄;high-speed train;
+🚅;bullet train;
+🚆;train;
+🚇;metro;
+🚈;light rail;
+🚉;station;
+🚊;tram;
+🚝;monorail;
+🚞;mountain railway;
+🚋;tram car;
+🚌;bus;
+🚍;oncoming bus;
+🚎;trolleybus;
+🚐;minibus;
+🚑;ambulance;
+🚒;fire engine;
+🚓;police car;
+🚔;oncoming police car;
+🚕;taxi;
+🚖;oncoming taxi;
+🚗;automobile;
+🚘;oncoming automobile;
+🚙;sport utility vehicle;
+🛻;pickup truck;n
+🚚;delivery truck;
+🚛;articulated lorry;
+🚜;tractor;
+🏎️;racing car;
+🏍️;motorcycle;
+🛵;motor scooter;
+🦽;manual wheelchair;
+🦼;motorized wheelchair;
+🛺;auto rickshaw;
+🚲;bicycle;
+🛴;kick scooter;
+🛹;skateboard;
+🛼;roller skate;n
+🚏;bus stop;
+🛣️;motorway;
+🛤️;railway track;
+🛢️;oil drum;
+⛽;fuel pump;
+🛞;wheel;n
+🚨;police car light;
+🚥;horizontal traffic light;
+🚦;vertical traffic light;
+🛑;stop sign;
+🚧;construction;
+⚓;anchor;
+🛟;ring buoy;n
+⛵;sailboat;
+🛶;canoe;
+🚤;speedboat;
+🛳️;passenger ship;
+⛴️;ferry;
+🛥️;motor boat;
+🚢;ship;
+✈️;airplane;
+🛩️;small airplane;
+🛫;airplane departure;
+🛬;airplane arrival;
+🪂;parachute;
+💺;seat;
+🚁;helicopter;
+🚟;suspension railway;
+🚠;mountain cableway;
+🚡;aerial tramway;
+🛰️;satellite;
+🚀;rocket;
+🛸;flying saucer;
+🛎️;bellhop bell;
+🧳;luggage;
+⌛;hourglass done;
+⏳;hourglass not done;
+⌚;watch;
+⏰;alarm clock;
+⏱️;stopwatch;
+⏲️;timer clock;
+🕰️;mantelpiece clock;
+🕛;twelve o’clock;
+🕧;twelve-thirty;
+🕐;one o’clock;
+🕜;one-thirty;
+🕑;two o’clock;
+🕝;two-thirty;
+🕒;three o’clock;
+🕞;three-thirty;
+🕓;four o’clock;
+🕟;four-thirty;
+🕔;five o’clock;
+🕠;five-thirty;
+🕕;six o’clock;
+🕡;six-thirty;
+🕖;seven o’clock;
+🕢;seven-thirty;
+🕗;eight o’clock;
+🕣;eight-thirty;
+🕘;nine o’clock;
+🕤;nine-thirty;
+🕙;ten o’clock;
+🕥;ten-thirty;
+🕚;eleven o’clock;
+🕦;eleven-thirty;
+🌑;new moon;
+🌒;waxing crescent moon;
+🌓;first quarter moon;
+🌔;waxing gibbous moon;
+🌕;full moon;
+🌖;waning gibbous moon;
+🌗;last quarter moon;
+🌘;waning crescent moon;
+🌙;crescent moon;
+🌚;new moon face;
+🌛;first quarter moon face;
+🌜;last quarter moon face;
+🌡️;thermometer;
+☀️;sun;
+🌝;full moon face;
+🌞;sun with face;
+🪐;ringed planet;
+⭐;star;
+🌟;glowing star;
+🌠;shooting star;
+🌌;milky way;
+☁️;cloud;
+⛅;sun behind cloud;
+⛈️;cloud with lightning and rain;
+🌤️;sun behind small cloud;
+🌥️;sun behind large cloud;
+🌦️;sun behind rain cloud;
+🌧️;cloud with rain;
+🌨️;cloud with snow;
+🌩️;cloud with lightning;
+🌪️;tornado;
+🌫️;fog;
+🌬️;wind face;
+🌀;cyclone;
+🌈;rainbow;
+🌂;closed umbrella;
+☂️;umbrella;
+☔;umbrella with rain drops;
+⛱️;umbrella on ground;
+⚡;high voltage;
+❄️;snowflake;
+☃️;snowman;
+⛄;snowman without snow;
+☄️;comet;
+🔥;fire;
+💧;droplet;
+🌊;water wave;
+#
+💡;Objects
+👓;glasses;
+🕶️;sunglasses;
+🥽;goggles;
+🥼;lab coat;
+🦺;safety vest;
+👔;necktie;
+👕;t-shirt;
+👖;jeans;
+🧣;scarf;
+🧤;gloves;
+🧥;coat;
+🧦;socks;
+👗;dress;
+👘;kimono;
+🥻;sari;
+🩱;one-piece swimsuit;
+🩲;briefs;
+🩳;shorts;
+👙;bikini;
+👚;woman’s clothes;
+🪭;folding hand fan;n
+👛;purse;
+👜;handbag;
+👝;clutch bag;
+🛍️;shopping bags;
+🎒;backpack;
+🩴;thong sandal;n
+👞;man’s shoe;
+👟;running shoe;
+🥾;hiking boot;
+🥿;flat shoe;
+👠;high-heeled shoe;
+👡;woman’s sandal;
+🩰;ballet shoes;
+👢;woman’s boot;
+🪮;hair pick;n
+👑;crown;
+👒;woman’s hat;
+🎩;top hat;
+🎓;graduation cap;
+🧢;billed cap;
+🪖;military helmet;n
+⛑️;rescue worker’s helmet;
+📿;prayer beads;
+💄;lipstick;
+💍;ring;
+💎;gem stone;
+🔇;muted speaker;
+🔈;speaker low volume;
+🔉;speaker medium volume;
+🔊;speaker high volume;
+📢;loudspeaker;
+📣;megaphone;
+📯;postal horn;
+🔔;bell;
+🔕;bell with slash;
+🎼;musical score;
+🎵;musical note;
+🎶;musical notes;
+🎙️;studio microphone;
+🎚️;level slider;
+🎛️;control knobs;
+🎤;microphone;
+🎧;headphone;
+📻;radio;
+🎷;saxophone;
+🎺;trumpet;
+🪗;accordion;n
+🎸;guitar;
+🎹;musical keyboard;
+🎻;violin;
+🪕;banjo;
+🥁;drum;
+🪘;long drum;n
+🪇;maracas;n
+🪈;flute;n
+📱;mobile phone;
+📲;mobile phone with arrow;
+☎️;telephone;
+📞;telephone receiver;
+📟;pager;
+📠;fax machine;
+🔋;battery;
+🪫;low battery;n
+🔌;electric plug;
+💻;laptop;
+🖥️;desktop computer;
+🖨️;printer;
+⌨️;keyboard;
+🖱️;computer mouse;
+🖲️;trackball;
+💽;computer disk;
+💾;floppy disk;
+💿;optical disk;
+📀;dvd;
+🧮;abacus;
+🎥;movie camera;
+🎞️;film frames;
+📽️;film projector;
+🎬;clapper board;
+📺;television;
+📷;camera;
+📸;camera with flash;
+📹;video camera;
+📼;videocassette;
+🔍;magnifying glass tilted left;
+🔎;magnifying glass tilted right;
+🕯️;candle;
+💡;light bulb;
+🔦;flashlight;
+🏮;red paper lantern;
+🪔;diya lamp;
+📔;notebook with decorative cover;
+📕;closed book;
+📖;open book;
+📗;green book;
+📘;blue book;
+📙;orange book;
+📚;books;
+📓;notebook;
+📒;ledger;
+📃;page with curl;
+📜;scroll;
+📄;page facing up;
+📰;newspaper;
+🗞️;rolled-up newspaper;
+📑;bookmark tabs;
+🔖;bookmark;
+🏷️;label;
+🪙;coin;n
+💰;money bag;
+💴;yen banknote;
+💵;dollar banknote;
+💶;euro banknote;
+💷;pound banknote;
+💸;money with wings;
+💳;credit card;
+🧾;receipt;
+💹;chart increasing with yen;
+✉️;envelope;
+📧;e-mail;
+📨;incoming envelope;
+📩;envelope with arrow;
+📤;outbox tray;
+📥;inbox tray;
+📦;package;
+📫;closed mailbox with raised flag;
+📪;closed mailbox with lowered flag;
+📬;open mailbox with raised flag;
+📭;open mailbox with lowered flag;
+📮;postbox;
+🗳️;ballot box with ballot;
+✏️;pencil;
+✒️;black nib;
+🖋️;fountain pen;
+🖊️;pen;
+🖌️;paintbrush;
+🖍️;crayon;
+📝;memo;
+💼;briefcase;
+📁;file folder;
+📂;open file folder;
+🗂️;card index dividers;
+📅;calendar;
+📆;tear-off calendar;
+🗒️;spiral notepad;
+🗓️;spiral calendar;
+📇;card index;
+📈;chart increasing;
+📉;chart decreasing;
+📊;bar chart;
+📋;clipboard;
+📌;pushpin;
+📍;round pushpin;
+📎;paperclip;
+🖇️;linked paperclips;
+📏;straight ruler;
+📐;triangular ruler;
+✂️;scissors;
+🗃️;card file box;
+🗄️;file cabinet;
+🗑️;wastebasket;
+🔒;locked;
+🔓;unlocked;
+🔏;locked with pen;
+🔐;locked with key;
+🔑;key;
+🗝️;old key;
+🔨;hammer;
+🪓;axe;
+⛏️;pick;
+⚒️;hammer and pick;
+🛠️;hammer and wrench;
+🗡️;dagger;
+⚔️;crossed swords;
+💣;bomb;
+🪃;boomerang;n
+🏹;bow and arrow;
+🛡️;shield;
+🪚;carpentry saw;n
+🔧;wrench;
+🪛;screwdriver;n
+🔩;nut and bolt;
+⚙️;gear;
+🗜️;clamp;
+⚖️;balance scale;
+🦯;white cane;
+🔗;link;
+⛓️‍💥;broken chain;n
+⛓️;chains;
+🪝;hook;n
+🧰;toolbox;
+🧲;magnet;
+🪜;ladder;n
+⚗️;alembic;
+🧪;test tube;
+🧫;petri dish;
+🧬;dna;
+🔬;microscope;
+🔭;telescope;
+📡;satellite antenna;
+💉;syringe;
+🩸;drop of blood;
+💊;pill;
+🩹;adhesive bandage;
+🩼;crutch;n
+🩺;stethoscope;
+🩻;x-ray;n
+🚪;door;
+🛗;elevator;n
+🪞;mirror;n
+🪟;window;n
+🛏️;bed;
+🛋️;couch and lamp;
+🪑;chair;
+🚽;toilet;
+🪠;plunger;n
+🚿;shower;
+🛁;bathtub;
+🪤;mouse trap;n
+🪒;razor;
+🧴;lotion bottle;
+🧷;safety pin;
+🧹;broom;
+🧺;basket;
+🧻;roll of paper;
+🪣;bucket;n
+🧼;soap;
+🫧;bubbles;n
+🪥;toothbrush;n
+🧽;sponge;
+🧯;fire extinguisher;
+🛒;shopping cart;
+🚬;cigarette;
+⚰️;coffin;
+🪦;headstone;n
+⚱️;funeral urn;
+🧿;nazar amulet;
+🪬;hamsa;n
+🗿;moai;
+🪧;placard;n
+🪪;identification card;n
+#
+❤️;Symbols
+🏧;ATM sign;
+🚮;litter in bin sign;
+🚰;potable water;
+♿;wheelchair symbol;
+🚹;men’s room;
+🚺;women’s room;
+🚻;restroom;
+🚼;baby symbol;
+🚾;water closet;
+🛂;passport control;
+🛃;customs;
+🛄;baggage claim;
+🛅;left luggage;
+⚠️;warning;
+🚸;children crossing;
+⛔;no entry;
+🚫;prohibited;
+🚳;no bicycles;
+🚭;no smoking;
+🚯;no littering;
+🚱;non-potable water;
+🚷;no pedestrians;
+📵;no mobile phones;
+🔞;no one under eighteen;
+☢️;radioactive;
+☣️;biohazard;
+⬆️;up arrow;
+↗️;up-right arrow;
+➡️;right arrow;
+↘️;down-right arrow;
+⬇️;down arrow;
+↙️;down-left arrow;
+⬅️;left arrow;
+↖️;up-left arrow;
+↕️;up-down arrow;
+↔️;left-right arrow;
+↩️;right arrow curving left;
+↪️;left arrow curving right;
+⤴️;right arrow curving up;
+⤵️;right arrow curving down;
+🔃;clockwise vertical arrows;
+🔄;counterclockwise arrows button;
+🔙;BACK arrow;
+🔚;END arrow;
+🔛;ON! arrow;
+🔜;SOON arrow;
+🔝;TOP arrow;
+🛐;place of worship;
+⚛️;atom symbol;
+🕉️;om;
+✡️;star of David;
+☸️;wheel of dharma;
+☯️;yin yang;
+✝️;latin cross;
+☦️;orthodox cross;
+☪️;star and crescent;
+☮️;peace symbol;
+🕎;menorah;
+🔯;dotted six-pointed star;
+🪯;khanda;n
+♈;Aries;
+♉;Taurus;
+♊;Gemini;
+♋;Cancer;
+♌;Leo;
+♍;Virgo;
+♎;Libra;
+♏;Scorpio;
+♐;Sagittarius;
+♑;Capricorn;
+♒;Aquarius;
+♓;Pisces;
+⛎;Ophiuchus;
+🔀;shuffle tracks button;
+🔁;repeat button;
+🔂;repeat single button;
+▶️;play button;
+⏩;fast-forward button;
+⏭️;next track button;
+⏯️;play or pause button;
+◀️;reverse button;
+⏪;fast reverse button;
+⏮️;last track button;
+🔼;upwards button;
+⏫;fast up button;
+🔽;downwards button;
+⏬;fast down button;
+⏸️;pause button;
+⏹️;stop button;
+⏺️;record button;
+⏏️;eject button;
+🎦;cinema;
+🔅;dim button;
+🔆;bright button;
+📶;antenna bars;
+🛜;wireless;n
+📳;vibration mode;
+📴;mobile phone off;
+♀️;female sign;
+♂️;male sign;
+⚧️;transgender symbol;n
+✖️;multiply;
+➕;plus;
+➖;minus;
+➗;divide;
+🟰;heavy equals sign;n
+♾️;infinity;
+‼️;double exclamation mark;
+⁉️;exclamation question mark;
+❓;red question mark;
+❔;white question mark;
+❕;white exclamation mark;
+❗;red exclamation mark;
+〰️;wavy dash;
+💱;currency exchange;
+💲;heavy dollar sign;
+⚕️;medical symbol;
+♻️;recycling symbol;
+⚜️;fleur-de-lis;
+🔱;trident emblem;
+📛;name badge;
+🔰;Japanese symbol for beginner;
+⭕;hollow red circle;
+✅;check mark button;
+☑️;check box with check;
+✔️;check mark;
+❌;cross mark;
+❎;cross mark button;
+➰;curly loop;
+➿;double curly loop;
+〽️;part alternation mark;
+✳️;eight-spoked asterisk;
+✴️;eight-pointed star;
+❇️;sparkle;
+©️;copyright;
+®️;registered;
+™️;trade mark;
+#️⃣;keycap: #;
+*️⃣;keycap: *;
+0️⃣;keycap: 0;
+1️⃣;keycap: 1;
+2️⃣;keycap: 2;
+3️⃣;keycap: 3;
+4️⃣;keycap: 4;
+5️⃣;keycap: 5;
+6️⃣;keycap: 6;
+7️⃣;keycap: 7;
+8️⃣;keycap: 8;
+9️⃣;keycap: 9;
+🔟;keycap: 10;
+🔠;input latin uppercase;
+🔡;input latin lowercase;
+🔢;input numbers;
+🔣;input symbols;
+🔤;input latin letters;
+🅰️;A button (blood type);
+🆎;AB button (blood type);
+🅱️;B button (blood type);
+🆑;CL button;
+🆒;COOL button;
+🆓;FREE button;
+ℹ️;information;
+🆔;ID button;
+Ⓜ️;circled M;
+🆕;NEW button;
+🆖;NG button;
+🅾️;O button (blood type);
+🆗;OK button;
+🅿️;P button;
+🆘;SOS button;
+🆙;UP! button;
+🆚;VS button;
+🈁;Japanese “here” button;
+🈂️;Japanese “service charge” button;
+🈷️;Japanese “monthly amount” button;
+🈶;Japanese “not free of charge” button;
+🈯;Japanese “reserved” button;
+🉐;Japanese “bargain” button;
+🈹;Japanese “discount” button;
+🈚;Japanese “free of charge” button;
+🈲;Japanese “prohibited” button;
+🉑;Japanese “acceptable” button;
+🈸;Japanese “application” button;
+🈴;Japanese “passing grade” button;
+🈳;Japanese “vacancy” button;
+㊗️;Japanese “congratulations” button;
+㊙️;Japanese “secret” button;
+🈺;Japanese “open for business” button;
+🈵;Japanese “no vacancy” button;
+🔴;red circle;
+🟠;orange circle;
+🟡;yellow circle;
+🟢;green circle;
+🔵;blue circle;
+🟣;purple circle;
+🟤;brown circle;
+⚫;black circle;
+⚪;white circle;
+🟥;red square;
+🟧;orange square;
+🟨;yellow square;
+🟩;green square;
+🟦;blue square;
+🟪;purple square;
+🟫;brown square;
+⬛;black large square;
+⬜;white large square;
+◼️;black medium square;
+◻️;white medium square;
+◾;black medium-small square;
+◽;white medium-small square;
+▪️;black small square;
+▫️;white small square;
+🔶;large orange diamond;
+🔷;large blue diamond;
+🔸;small orange diamond;
+🔹;small blue diamond;
+🔺;red triangle pointed up;
+🔻;red triangle pointed down;
+💠;diamond with a dot;
+🔘;radio button;
+🔳;white square button;
+🔲;black square button;
+#
+🏁;Flags
+🏁;chequered flag;
+🚩;triangular flag;
+🎌;crossed flags;
+🏴;black flag;
+🏳️;white flag;
+🏳️‍🌈;rainbow flag;
+🏳️‍⚧️;transgender flag;n
+🏴‍☠️;pirate flag;
+🇦🇨;flag: Ascension Island;
+🇦🇩;flag: Andorra;
+🇦🇪;flag: United Arab Emirates;
+🇦🇫;flag: Afghanistan;
+🇦🇬;flag: Antigua & Barbuda;
+🇦🇮;flag: Anguilla;
+🇦🇱;flag: Albania;
+🇦🇲;flag: Armenia;
+🇦🇴;flag: Angola;
+🇦🇶;flag: Antarctica;
+🇦🇷;flag: Argentina;
+🇦🇸;flag: American Samoa;
+🇦🇹;flag: Austria;
+🇦🇺;flag: Australia;
+🇦🇼;flag: Aruba;
+🇦🇽;flag: Åland Islands;
+🇦🇿;flag: Azerbaijan;
+🇧🇦;flag: Bosnia & Herzegovina;
+🇧🇧;flag: Barbados;
+🇧🇩;flag: Bangladesh;
+🇧🇪;flag: Belgium;
+🇧🇫;flag: Burkina Faso;
+🇧🇬;flag: Bulgaria;
+🇧🇭;flag: Bahrain;
+🇧🇮;flag: Burundi;
+🇧🇯;flag: Benin;
+🇧🇱;flag: St. Barthélemy;
+🇧🇲;flag: Bermuda;
+🇧🇳;flag: Brunei;
+🇧🇴;flag: Bolivia;
+🇧🇶;flag: Caribbean Netherlands;
+🇧🇷;flag: Brazil;
+🇧🇸;flag: Bahamas;
+🇧🇹;flag: Bhutan;
+🇧🇻;flag: Bouvet Island;
+🇧🇼;flag: Botswana;
+🇧🇾;flag: Belarus;
+🇧🇿;flag: Belize;
+🇨🇦;flag: Canada;
+🇨🇨;flag: Cocos (Keeling) Islands;
+🇨🇩;flag: Congo - Kinshasa;
+🇨🇫;flag: Central African Republic;
+🇨🇬;flag: Congo - Brazzaville;
+🇨🇭;flag: Switzerland;
+🇨🇮;flag: Côte d’Ivoire;
+🇨🇰;flag: Cook Islands;
+🇨🇱;flag: Chile;
+🇨🇲;flag: Cameroon;
+🇨🇳;flag: China;
+🇨🇴;flag: Colombia;
+🇨🇵;flag: Clipperton Island;
+🇨🇷;flag: Costa Rica;
+🇨🇺;flag: Cuba;
+🇨🇻;flag: Cape Verde;
+🇨🇼;flag: Curaçao;
+🇨🇽;flag: Christmas Island;
+🇨🇾;flag: Cyprus;
+🇨🇿;flag: Czechia;
+🇩🇪;flag: Germany;
+🇩🇬;flag: Diego Garcia;
+🇩🇯;flag: Djibouti;
+🇩🇰;flag: Denmark;
+🇩🇲;flag: Dominica;
+🇩🇴;flag: Dominican Republic;
+🇩🇿;flag: Algeria;
+🇪🇦;flag: Ceuta & Melilla;
+🇪🇨;flag: Ecuador;
+🇪🇪;flag: Estonia;
+🇪🇬;flag: Egypt;
+🇪🇭;flag: Western Sahara;
+🇪🇷;flag: Eritrea;
+🇪🇸;flag: Spain;
+🇪🇹;flag: Ethiopia;
+🇪🇺;flag: European Union;
+🇫🇮;flag: Finland;
+🇫🇯;flag: Fiji;
+🇫🇰;flag: Falkland Islands;
+🇫🇲;flag: Micronesia;
+🇫🇴;flag: Faroe Islands;
+🇫🇷;flag: France;
+🇬🇦;flag: Gabon;
+🇬🇧;flag: United Kingdom;
+🇬🇩;flag: Grenada;
+🇬🇪;flag: Georgia;
+🇬🇫;flag: French Guiana;
+🇬🇬;flag: Guernsey;
+🇬🇭;flag: Ghana;
+🇬🇮;flag: Gibraltar;
+🇬🇱;flag: Greenland;
+🇬🇲;flag: Gambia;
+🇬🇳;flag: Guinea;
+🇬🇵;flag: Guadeloupe;
+🇬🇶;flag: Equatorial Guinea;
+🇬🇷;flag: Greece;
+🇬🇸;flag: South Georgia & South Sandwich Islands;
+🇬🇹;flag: Guatemala;
+🇬🇺;flag: Guam;
+🇬🇼;flag: Guinea-Bissau;
+🇬🇾;flag: Guyana;
+🇭🇰;flag: Hong Kong SAR China;
+🇭🇲;flag: Heard & McDonald Islands;
+🇭🇳;flag: Honduras;
+🇭🇷;flag: Croatia;
+🇭🇹;flag: Haiti;
+🇭🇺;flag: Hungary;
+🇮🇨;flag: Canary Islands;
+🇮🇩;flag: Indonesia;
+🇮🇪;flag: Ireland;
+🇮🇱;flag: Israel;
+🇮🇲;flag: Isle of Man;
+🇮🇳;flag: India;
+🇮🇴;flag: British Indian Ocean Territory;
+🇮🇶;flag: Iraq;
+🇮🇷;flag: Iran;
+🇮🇸;flag: Iceland;
+🇮🇹;flag: Italy;
+🇯🇪;flag: Jersey;
+🇯🇲;flag: Jamaica;
+🇯🇴;flag: Jordan;
+🇯🇵;flag: Japan;
+🇰🇪;flag: Kenya;
+🇰🇬;flag: Kyrgyzstan;
+🇰🇭;flag: Cambodia;
+🇰🇮;flag: Kiribati;
+🇰🇲;flag: Comoros;
+🇰🇳;flag: St. Kitts & Nevis;
+🇰🇵;flag: North Korea;
+🇰🇷;flag: South Korea;
+🇰🇼;flag: Kuwait;
+🇰🇾;flag: Cayman Islands;
+🇰🇿;flag: Kazakhstan;
+🇱🇦;flag: Laos;
+🇱🇧;flag: Lebanon;
+🇱🇨;flag: St. Lucia;
+🇱🇮;flag: Liechtenstein;
+🇱🇰;flag: Sri Lanka;
+🇱🇷;flag: Liberia;
+🇱🇸;flag: Lesotho;
+🇱🇹;flag: Lithuania;
+🇱🇺;flag: Luxembourg;
+🇱🇻;flag: Latvia;
+🇱🇾;flag: Libya;
+🇲🇦;flag: Morocco;
+🇲🇨;flag: Monaco;
+🇲🇩;flag: Moldova;
+🇲🇪;flag: Montenegro;
+🇲🇫;flag: St. Martin;
+🇲🇬;flag: Madagascar;
+🇲🇭;flag: Marshall Islands;
+🇲🇰;flag: North Macedonia;
+🇲🇱;flag: Mali;
+🇲🇲;flag: Myanmar (Burma);
+🇲🇳;flag: Mongolia;
+🇲🇴;flag: Macao SAR China;
+🇲🇵;flag: Northern Mariana Islands;
+🇲🇶;flag: Martinique;
+🇲🇷;flag: Mauritania;
+🇲🇸;flag: Montserrat;
+🇲🇹;flag: Malta;
+🇲🇺;flag: Mauritius;
+🇲🇻;flag: Maldives;
+🇲🇼;flag: Malawi;
+🇲🇽;flag: Mexico;
+🇲🇾;flag: Malaysia;
+🇲🇿;flag: Mozambique;
+🇳🇦;flag: Namibia;
+🇳🇨;flag: New Caledonia;
+🇳🇪;flag: Niger;
+🇳🇫;flag: Norfolk Island;
+🇳🇬;flag: Nigeria;
+🇳🇮;flag: Nicaragua;
+🇳🇱;flag: Netherlands;
+🇳🇴;flag: Norway;
+🇳🇵;flag: Nepal;
+🇳🇷;flag: Nauru;
+🇳🇺;flag: Niue;
+🇳🇿;flag: New Zealand;
+🇴🇲;flag: Oman;
+🇵🇦;flag: Panama;
+🇵🇪;flag: Peru;
+🇵🇫;flag: French Polynesia;
+🇵🇬;flag: Papua New Guinea;
+🇵🇭;flag: Philippines;
+🇵🇰;flag: Pakistan;
+🇵🇱;flag: Poland;
+🇵🇲;flag: St. Pierre & Miquelon;
+🇵🇳;flag: Pitcairn Islands;
+🇵🇷;flag: Puerto Rico;
+🇵🇸;flag: Palestinian Territories;
+🇵🇹;flag: Portugal;
+🇵🇼;flag: Palau;
+🇵🇾;flag: Paraguay;
+🇶🇦;flag: Qatar;
+🇷🇪;flag: Réunion;
+🇷🇴;flag: Romania;
+🇷🇸;flag: Serbia;
+🇷🇺;flag: Russia;
+🇷🇼;flag: Rwanda;
+🇸🇦;flag: Saudi Arabia;
+🇸🇧;flag: Solomon Islands;
+🇸🇨;flag: Seychelles;
+🇸🇩;flag: Sudan;
+🇸🇪;flag: Sweden;
+🇸🇬;flag: Singapore;
+🇸🇭;flag: St. Helena;
+🇸🇮;flag: Slovenia;
+🇸🇯;flag: Svalbard & Jan Mayen;
+🇸🇰;flag: Slovakia;
+🇸🇱;flag: Sierra Leone;
+🇸🇲;flag: San Marino;
+🇸🇳;flag: Senegal;
+🇸🇴;flag: Somalia;
+🇸🇷;flag: Suriname;
+🇸🇸;flag: South Sudan;
+🇸🇹;flag: São Tomé & Príncipe;
+🇸🇻;flag: El Salvador;
+🇸🇽;flag: Sint Maarten;
+🇸🇾;flag: Syria;
+🇸🇿;flag: Eswatini;
+🇹🇦;flag: Tristan da Cunha;
+🇹🇨;flag: Turks & Caicos Islands;
+🇹🇩;flag: Chad;
+🇹🇫;flag: French Southern Territories;
+🇹🇬;flag: Togo;
+🇹🇭;flag: Thailand;
+🇹🇯;flag: Tajikistan;
+🇹🇰;flag: Tokelau;
+🇹🇱;flag: Timor-Leste;
+🇹🇲;flag: Turkmenistan;
+🇹🇳;flag: Tunisia;
+🇹🇴;flag: Tonga;
+🇹🇷;flag: Türkiye;
+🇹🇹;flag: Trinidad & Tobago;
+🇹🇻;flag: Tuvalu;
+🇹🇼;flag: Taiwan;
+🇹🇿;flag: Tanzania;
+🇺🇦;flag: Ukraine;
+🇺🇬;flag: Uganda;
+🇺🇲;flag: U.S. Outlying Islands;
+🇺🇳;flag: United Nations;
+🇺🇸;flag: United States;
+🇺🇾;flag: Uruguay;
+🇺🇿;flag: Uzbekistan;
+🇻🇦;flag: Vatican City;
+🇻🇨;flag: St. Vincent & Grenadines;
+🇻🇪;flag: Venezuela;
+🇻🇬;flag: British Virgin Islands;
+🇻🇮;flag: U.S. Virgin Islands;
+🇻🇳;flag: Vietnam;
+🇻🇺;flag: Vanuatu;
+🇼🇫;flag: Wallis & Futuna;
+🇼🇸;flag: Samoa;
+🇽🇰;flag: Kosovo;
+🇾🇪;flag: Yemen;
+🇾🇹;flag: Mayotte;
+🇿🇦;flag: South Africa;
+🇿🇲;flag: Zambia;
+🇿🇼;flag: Zimbabwe;
+🏴󠁧󠁢󠁥󠁮󠁧󠁿;flag: England;
+🏴󠁧󠁢󠁳󠁣󠁴󠁿;flag: Scotland;
+🏴󠁧󠁢󠁷󠁬󠁳󠁿;flag: Wales;`/*END-EMOJI-DATA*/;
+// Words people search for that aren't in an emoji's own name.
+const EMOJI_WORDS = {
+  "face with tears of joy": "lol haha laugh funny", "rolling on the floor laughing": "rofl lol haha laugh", "red heart": "love heart",
+  "smiling face with heart-eyes": "love crush", "smiling face with hearts": "love", "face blowing a kiss": "kiss love", "thumbs up": "like yes ok agree +1",
+  "thumbs down": "dislike no -1", "OK hand": "ok perfect", "folded hands": "thanks please pray thank you", "clapping hands": "applause bravo well done",
+  "loudly crying face": "sad cry sob", "crying face": "sad cry", "pensive face": "sad", "grinning face": "happy smile", "beaming face with smiling eyes": "happy grin",
+  "smiling face with smiling eyes": "happy blush", "winking face": "wink", "thinking face": "hmm think", "face with rolling eyes": "whatever eyeroll",
+  "pouting face": "angry mad", "enraged face": "angry mad", "angry face": "mad", "party popper": "party congrats celebrate tada", "partying face": "party birthday celebrate",
+  "fire": "lit hot", "hundred points": "100 perfect", "sparkles": "magic new", "person facepalming": "facepalm", "person shrugging": "shrug idk dunno",
+  "waving hand": "hi hello bye wave", "flexed biceps": "strong muscle", "smiling face with sunglasses": "cool", "face with open mouth": "wow surprised",
+  "astonished face": "wow shocked", "exploding head": "mind blown wow", "sleeping face": "sleep tired zzz", "zany face": "crazy", "hugging face": "hug",
+  "birthday cake": "birthday", "wrapped gift": "present gift birthday", "hot beverage": "coffee tea", "beer mug": "beer drink", "clinking glasses": "cheers toast",
+  "money bag": "money cash", "check mark button": "done yes ok", "cross mark": "no wrong", "eyes": "look see", "skull": "dead lol", "see-no-evil monkey": "oops shy",
+  "grimacing face": "awkward oops", "slightly smiling face": "smile ok", "upside-down face": "silly sarcasm", "face with tongue": "tongue silly", "nerd face": "geek",
+  "sun": "sunny weather", "cloud with rain": "rain weather", "snowflake": "snow cold winter", "rocket": "launch fast", "light bulb": "idea", "musical notes": "music song",
+};
+const TONES = ["", "\u{1F3FB}", "\u{1F3FC}", "\u{1F3FD}", "\u{1F3FE}", "\u{1F3FF}"];
+let emojiGroups = null;
+function emojiData() {
+  if (emojiGroups) return emojiGroups;
+  emojiGroups = EMOJI_RAW.split("\n#\n").map((block) => {
+    const lines = block.split("\n"), [icon, name] = lines[0].split(";");
+    const list = lines.slice(1).map((l) => {
+      const [e, n, f] = l.split(";"), t = /t(\d+)/.exec(f || "");
+      return { e, n, at: t ? +t[1] : -1, fresh: (f || "").includes("n"), k: " " + n.toLowerCase().replace(/[^\p{L}\p{N}+-]+/gu, " ").trim() + " " + (EMOJI_WORDS[n] || "") + " " };
+    });
+    return { icon, name, list };
+  });
+  return emojiGroups;
+}
+// The chosen skin tone on every emoji that takes one.
+function toned(x) {
+  const tone = +(prefs["emoji-tone"] || 0);
+  if (!tone || x.at < 0) return x.e;
+  const cps = [...x.e], rest = cps[x.at] === "️" ? cps.slice(x.at + 1) : cps.slice(x.at);
+  return cps.slice(0, x.at).join("") + TONES[tone] + rest.join("");
+}
+// Newer emoji are only offered when this system draws them (older phones show empty boxes).
+const drawable = new Map();
+function canDraw(e) {
+  if (drawable.has(e)) return drawable.get(e);
+  let ok = true;
+  try {
+    const c = canDraw.ctx || (canDraw.ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
+    c.canvas.width = 48; c.canvas.height = 32; c.textBaseline = "top";
+    c.font = '24px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+    const pixels = (t) => { c.clearRect(0, 0, 48, 32); c.fillText(t, 0, 2); return c.getImageData(0, 0, 48, 32).data; };
+    if (!canDraw.box) canDraw.box = pixels("\u{10FFFD}");
+    // A sequence this system can't join comes out as several pictures, a missing one as an empty box.
+    if (c.measureText(e).width > c.measureText("\u{1F600}").width * 1.45) ok = false;
+    else { const d = pixels(e), box = canDraw.box; ok = false; for (let i = 3; i < d.length; i += 4) if (d[i] !== box[i]) { ok = true; break; } }
+  } catch (_) { ok = true; }
+  drawable.set(e, ok); return ok;
+}
+function emojiCells(list) {
+  return list.filter((x) => !x.fresh || canDraw(x.e)).map((x) => { const e = toned(x); return `<button data-emo="${e}" title="${esc(x.n)}">${e}</button>`; }).join("");
+}
+function emojiSearch(q) {
+  const words = q.toLowerCase().replace(/[_:]+/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const whole = " " + words.join(" ") + " ", hits = [];
+  for (const g of emojiData()) for (const x of g.list) if (words.every((w) => x.k.includes(" " + w))) hits.push(x);
+  // Whole-word matches first, then shorter names; everyday emoji and your recent ones jump ahead.
+  const recent = new Set(recentEmoji());
+  const score = (x) => (x.k.startsWith(whole) ? 0 : x.k.includes(whole) ? 1 : x.k.startsWith(" " + words[0]) ? 2 : 3) * 100
+    + x.n.length - (EMOJI_WORDS[x.n] || recent.has(x.e) ? 150 : 0);
+  return hits.map((x, i) => [x, score(x), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((r) => r[0]);
+}
 function recentEmoji() { try { return JSON.parse(prefs["emoji-recent"] || "[]"); } catch (e) { return []; } }
 function rememberEmoji(e) { setPref("emoji-recent", JSON.stringify([e, ...recentEmoji().filter((x) => x !== e)].slice(0, 32))); }
 let emojiTab = 1;
 let stickerList = [], stickerSrc = {};
-function emojiGrid(tab) {
-  if (tab !== undefined) emojiTab = tab;
+function emojiBody() {
   if (emojiTab === -1) {
-    const tabs = EMOJI_SETS.map(([icon, name], i) => `<button data-cat="${i}" title="${name}">${icon}</button>`).join("") + '<button data-cat="-1" class="on" title="Stickers">🏷️</button>';
-    const cells = stickerList.length ? stickerList.map((x) => `<button data-sticker="${esc(x.id)}" data-from="${esc(x.chat)}" style="width:76px;height:76px">${stickerSrc[x.id] ? `<img src="${stickerSrc[x.id]}" style="width:68px;height:68px;object-fit:contain">` : "…"}</button>`).join("") : '<div class="none">Stickers you receive appear here.</div>';
-    return `<div class="tabs">${tabs}</div><div class="emo" style="grid-template-columns:repeat(4,76px)">${cells}</div>`;
+    return stickerList.length ? stickerList.map((x) => `<button data-sticker="${esc(x.id)}" data-from="${esc(x.chat)}" style="width:76px;height:76px">${stickerSrc[x.id] ? `<img src="${stickerSrc[x.id]}" style="width:68px;height:68px;object-fit:contain">` : "…"}</button>`).join("") : '<div class="none">Stickers you receive appear here.</div>';
   }
   if (emojiTab === 0 && !recentEmoji().length) emojiTab = 1;
-  const list = emojiTab === 0 ? recentEmoji() : EMOJI_SETS[emojiTab][2].split(" ").filter(Boolean);
-  const tabs = EMOJI_SETS.map(([icon, name], i) => `<button data-cat="${i}" class="${i === emojiTab ? "on" : ""}" title="${name}">${icon}</button>`).join("") + (popFor && popFor.insert ? '<button data-cat="-1" title="Stickers">🏷️</button>' : "");
-  const cells = list.length ? list.map((c) => `<button data-emo="${c}">${c}</button>`).join("") : '<div class="none">Emoji you use appear here.</div>';
-  return `<div class="tabs">${tabs}</div><div class="emo">${cells}</div>`;
+  if (emojiTab === 0) return recentEmoji().map((e) => `<button data-emo="${e}">${e}</button>`).join("");
+  return emojiCells(emojiData()[emojiTab - 1].list);
+}
+function emojiGrid(tab) {
+  if (tab !== undefined) emojiTab = tab;
+  const body = emojiBody(), tone = +(prefs["emoji-tone"] || 0);
+  const head = `<div class="ehead"><input class="esearch" placeholder="Search emoji" autocomplete="off" spellcheck="false"><button class="etone" data-tones="1" title="Skin tone">✋${TONES[tone]}</button></div>`;
+  const tabs = `<button data-cat="0" class="${emojiTab === 0 ? "on" : ""}" title="Recently used">🕘</button>`
+    + emojiData().map((g, i) => `<button data-cat="${i + 1}" class="${i + 1 === emojiTab ? "on" : ""}" title="${g.name}">${g.icon}</button>`).join("")
+    + (popFor && popFor.insert ? `<button data-cat="-1" class="${emojiTab === -1 ? "on" : ""}" title="Stickers">🏷️</button>` : "");
+  return `${head}<div class="tabs">${tabs}</div><div class="emo${emojiTab === -1 ? " stk" : ""}">${body}</div>`;
+}
+// The picker's search box: results as you type; ↓ or Enter go to them.
+$("pop").addEventListener("input", (e) => {
+  if (!e.target.classList.contains("esearch")) return;
+  const q = e.target.value.trim(), emo = pop.querySelector(".emo");
+  pop.querySelectorAll(".tabs .on").forEach((b) => b.classList.toggle("on", !q && +b.dataset.cat === emojiTab));
+  emo.classList.toggle("stk", !q && emojiTab === -1);
+  if (!q) { emo.innerHTML = emojiBody(); return; }
+  const hits = emojiSearch(q);
+  emo.innerHTML = hits.length ? emojiCells(hits.slice(0, 160)) : '<div class="none">No emoji found.</div>';
+});
+$("pop").addEventListener("keydown", (e) => {
+  const search = e.target.closest(".esearch"), cell = e.target.closest(".emo button");
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); const back = popFor && popFor.insert; closePop(); if (back) $("text").focus(); return; }
+  if (search && (e.key === "ArrowDown" || e.key === "Enter")) {
+    const first = pop.querySelector(".emo button"); if (!first) return;
+    e.preventDefault(); if (e.key === "Enter") first.click(); else first.focus(); return;
+  }
+  if (cell && e.key.startsWith("Arrow")) {
+    e.preventDefault();
+    const all = [...pop.querySelectorAll(".emo button")], i = all.indexOf(cell);
+    const cols = all.filter((b) => b.offsetTop === all[0].offsetTop).length || 1;
+    const next = all[i + { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key]];
+    if (next) next.focus(); else if (e.key === "ArrowUp") { const s2 = pop.querySelector(".esearch"); if (s2) s2.focus(); }
+    return;
+  }
+  // Typing while on an emoji searches.
+  if (cell && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { const s2 = pop.querySelector(".esearch"); if (s2) s2.focus(); }
+});
+// Type ":" and a word for emoji (:joy, :thumbs, :heart), like WhatsApp on the computer.
+function emojiQuery() {
+  const t = $("text"), m = t.value.slice(0, t.selectionStart).match(/(?:^|\s):([\p{L}\p{N}_+-]{2,})$/u);
+  return m ? m[1] : null;
+}
+$("text").addEventListener("input", () => {
+  const q = emojiQuery();
+  if (q === null) { if (popFor && popFor.sug) closePop(); return; }
+  const hits = emojiSearch(q).filter((x) => !x.fresh || canDraw(x.e)).slice(0, 7);
+  if (!hits.length) { if (popFor && popFor.sug) closePop(); return; }
+  popFor = { sug: true };
+  showPop($("text"), `<div class="menu">${hits.map((x, i) => { const e = toned(x); return `<button data-sug="${e}" class="${i ? "" : "sel"}"><span class="sg">${e}</span>${esc(x.n)}</button>`; }).join("")}</div>`);
+});
+function pickSug(e) {
+  const t = $("text"), at = t.selectionStart, before = t.value.slice(0, at).replace(/:[\p{L}\p{N}_+-]+$/u, e);
+  t.value = before + t.value.slice(at); t.selectionStart = t.selectionEnd = before.length; t.focus(); grow(); saveDraft(); rememberEmoji(e);
 }
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const pop = $("pop");
@@ -883,7 +2985,11 @@ function showPop(anchor, html, below) {
   pop.style.left = x + "px"; pop.style.top = y + "px";
 }
 let popFor = null;
-$("emojiBtn").onclick = (e) => { e.stopPropagation(); popFor = { insert: true }; showPop($("emojiBtn"), emojiGrid(recentEmoji().length ? 0 : 1)); };
+function openEmoji(search) {
+  popFor = { insert: true }; showPop($("emojiBtn"), emojiGrid(recentEmoji().length ? 0 : 1));
+  if (search) { const s = pop.querySelector(".esearch"); if (s) s.focus(); }
+}
+$("emojiBtn").onclick = (e) => { e.stopPropagation(); if (pop.classList.contains("show") && popFor && popFor.insert) { closePop(); return; } openEmoji(false); };
 // Quick reactions, then the whole picker.
 function quickReactions(m) {
   const mine = m && (m.reactions || []).find((r) => r.mine);
@@ -956,14 +3062,26 @@ function showPopAt(x, y, html) {
 pop.addEventListener("click", (e) => {
   e.stopPropagation();
   const b = e.target.closest("button"); if (!b || !popFor) return;
+  if (b.dataset.sug) { pickSug(b.dataset.sug); closePop(); return; }
+  if (b.dataset.tones) {
+    const row = pop.querySelector(".etones"); if (row) { row.remove(); fitPop(); return; }
+    const tone = +(prefs["emoji-tone"] || 0);
+    pop.querySelector(".ehead").insertAdjacentHTML("afterend", `<div class="etones">${TONES.map((t, i) => `<button data-tone="${i}" class="${i === tone ? "on" : ""}" title="${["No skin tone", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"][i]}">✋${t}</button>`).join("")}</div>`);
+    fitPop(); return;
+  }
+  if (b.dataset.tone !== undefined) {
+    setPref("emoji-tone", b.dataset.tone);
+    const keep = pop.querySelector(".quick"); pop.innerHTML = (keep ? keep.outerHTML : "") + emojiGrid(); fitPop(); return;
+  }
   if (b.dataset.cat === "-1") { post({ t: "native", a: "stickers" }); }
   if (b.dataset.cat !== undefined) { const keep = pop.querySelector(".quick"); pop.innerHTML = (keep ? keep.outerHTML : "") + emojiGrid(+b.dataset.cat); fitPop(); return; }
   if (b.dataset.emo) {
     rememberEmoji(b.dataset.emo);
     if (popFor.insert) {
       const t = $("text"), at = t.selectionStart ?? t.value.length;
-      t.value = t.value.slice(0, at) + b.dataset.emo + t.value.slice(t.selectionEnd ?? at); t.focus();
-      t.selectionStart = t.selectionEnd = at + b.dataset.emo.length; grow();
+      t.value = t.value.slice(0, at) + b.dataset.emo + t.value.slice(t.selectionEnd ?? at);
+      if (!touchUi) t.focus();
+      t.selectionStart = t.selectionEnd = at + b.dataset.emo.length; grow(); saveDraft();
       return;
     }
     post({ t: "native", a: "react", chat: open, id: popFor.id, emoji: b.dataset.emo }); closePop(); return;
@@ -988,7 +3106,7 @@ pop.addEventListener("click", (e) => {
   if (b.dataset.more === "grid") { pop.innerHTML = emojiGrid(recentEmoji().length ? 0 : 1); fitPop(); return; }
   const m = msgs[popFor.id], act = b.dataset.menu; closePop();
   if (!act) return;
-  if (act === "reply" && m) { replyTo = m.id; editing = null; showBar(m.me ? "You" : (m.sender || $("title").textContent), preview(m)); }
+  if (act === "reply" && m) replyToMsg(m);
   if (act === "copy" && m) copyText(m.text || "");
   if (act === "edit" && m) { editing = m.id; replyTo = null; $("text").value = m.text; grow(); showBar("Edit message", m.text); }
   if (act === "delete" && m) post({ t: "native", a: "delete", chat: open, id: m.id });
@@ -1050,8 +3168,56 @@ $("msgs").addEventListener("click", (e) => {
     showPop(a, messageMenu(m));
   }
 });
+function replyToMsg(m) {
+  replyTo = m.id; editing = null; showBar(m.me ? "You" : (m.sender || $("title").textContent), preview(m)); $("text").focus();
+}
+// Phones: long-press a message or chat for its menu, swipe a message to the right to reply.
+function longPress(el, open) {
+  let timer = null, start = null, fired = false;
+  el.addEventListener("touchstart", (e) => {
+    fired = false; if (e.touches.length > 1) return;
+    const t = e.touches[0]; start = { x: t.clientX, y: t.clientY, target: e.target };
+    clearTimeout(timer); timer = setTimeout(() => { fired = true; if (navigator.vibrate) navigator.vibrate(12); open(start.target, start.x, start.y); }, 480);
+  }, { passive: true });
+  el.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (start && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) clearTimeout(timer); }, { passive: true });
+  el.addEventListener("touchend", (e) => { clearTimeout(timer); if (fired) e.preventDefault(); });
+  el.addEventListener("touchcancel", () => clearTimeout(timer));
+}
+function messageMenuAt(target, x, y) {
+  const b = target.closest(".msg"), m = b && msgs[b.dataset.id];
+  if (!m || m.deleted) return false;
+  popFor = { id: m.id };
+  showPopAt(x, y, quickReactions(m) + messageMenu(m));
+  return true;
+}
+if (touchUi) {
+  longPress($("msgs"), (t, x, y) => { if (!t.closest("a, video, audio")) messageMenuAt(t, x, y); });
+  longPress($("list"), (t, x, y) => { const el = t.closest(".chat"); if (el) el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: x, clientY: y })); });
+  let sw = null;
+  $("msgs").addEventListener("touchstart", (e) => {
+    const b = e.target.closest(".msg"); sw = null;
+    if (!b || e.touches.length > 1 || e.target.closest("video, audio")) return;
+    sw = { b, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false };
+  }, { passive: true });
+  $("msgs").addEventListener("touchmove", (e) => {
+    if (!sw) return;
+    const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    if (!sw.on) { if (Math.abs(dy) > 12) { sw = null; return; } if (dx > 14 && dx > Math.abs(dy) * 1.5) sw.on = true; else return; }
+    sw.dx = Math.max(0, Math.min(dx, 90));
+    sw.b.style.animation = "none"; sw.b.style.transition = "none"; sw.b.style.transform = `translateX(${sw.dx}px)`;
+    sw.b.classList.toggle("swiped", sw.dx > 60);
+  }, { passive: true });
+  const swipeEnd = () => {
+    if (!sw) return; const { b, dx, on } = sw; sw = null; if (!on) return;
+    b.style.transition = "transform .18s ease-out"; b.style.transform = ""; b.classList.remove("swiped");
+    const m = msgs[b.dataset.id]; if (dx > 60 && m && !m.deleted) replyToMsg(m);
+  };
+  $("msgs").addEventListener("touchend", swipeEnd);
+  $("msgs").addEventListener("touchcancel", swipeEnd);
+}
 // Right-click on a message: react, reply, copy… (links and selected text keep the usual menu).
 $("msgs").addEventListener("contextmenu", (e) => {
+  if (touchUi) { e.preventDefault(); return; }
   const b = e.target.closest(".msg"), m = b && msgs[b.dataset.id];
   if (!m || m.deleted || e.target.closest("a, video, audio") || String(getSelection()).trim()) return;
   e.preventDefault(); e.stopPropagation();
@@ -1193,7 +3359,7 @@ $("text").addEventListener("input", () => {
   const list = members.filter((x) => !x.me && x.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
   if (!list.length) { if (popFor && popFor.mention) closePop(); return; }
   popFor = { mention: true };
-  showPop($("text"), `<div class="menu">${list.map((x) => `<button data-mention="${esc(x.id)}" data-name="${esc(x.name)}">@${esc(x.name)}</button>`).join("")}</div>`);
+  showPop($("text"), `<div class="menu">${list.map((x, i) => `<button data-mention="${esc(x.id)}" data-name="${esc(x.name)}" class="${i ? "" : "sel"}">@${esc(x.name)}</button>`).join("")}</div>`);
 });
 function pickMention(id, name) {
   const t = $("text"), at = t.selectionStart, before = t.value.slice(0, at).replace(/@[^\s@]*$/, "@" + name + " ");
@@ -1214,6 +3380,7 @@ $("text").addEventListener("keydown", (e) => {
   else if (k === "x" && e.shiftKey) { e.preventDefault(); wrapSel("~"); }
   else if (k === "m" && e.shiftKey) { e.preventDefault(); wrapSel("```"); }
   else if (k === "enter" && e.shiftKey) { e.preventDefault(); showSchedule(); }
+  else if (k === "e" && e.shiftKey) { e.preventDefault(); openEmoji(true); }
 });
 
 window.addEventListener("focus", () => { if (open) post({ t: "native", a: "seen", chat: open }); });
@@ -1235,6 +3402,8 @@ window.zdNative = {
     return false;
   },
   openChat(id) { $("link").classList.add("gone"); inArchive = false; openChat(id); },
+  // Android: text shared from another app waits in the message box, ready to send.
+  compose(text) { if (!open) return; const t = $("text"); t.value = (t.value ? t.value + " " : "") + text; grow(); saveDraft(); t.focus(); },
   density(mode) { document.body.classList.toggle("compact", mode === "compact"); },
   prefs(p) { prefs = p || {}; renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
   status(s) {
@@ -1266,7 +3435,18 @@ window.zdNative = {
     if (!d.messages.length) el.insertAdjacentHTML("beforeend", '<div class="empty">No messages on this computer yet. New ones appear here.</div>');
     el.querySelectorAll(".msg").forEach((m) => (m.style.animation = "none"));
     el.scrollTop = d.keep ? el.scrollHeight - fromBottom : el.scrollHeight;
+    // Opening a chat with unread messages: a line above the first one, shown near the top.
+    if (!d.keep && unreadAt > 0) {
+      const incoming = [...el.querySelectorAll(".msg:not(.me)")], first = incoming[incoming.length - unreadAt];
+      if (first) {
+        first.insertAdjacentHTML("beforebegin", `<div class="unreadline">${unreadAt} unread message${unreadAt > 1 ? "s" : ""}</div>`);
+        const line = first.previousElementSibling;
+        if (line.offsetTop - el.clientHeight / 3 < el.scrollTop) el.scrollTop = Math.max(0, line.offsetTop - 60);
+      }
+    }
+    unreadAt = 0;
     stickBottom = !d.keep || nearBottom();
+    downBtn();
     if ($("find").classList.contains("show")) runFind();
   },
   append(d) {
@@ -1275,6 +3455,8 @@ window.zdNative = {
     const e = el.querySelector(".empty"); if (e) e.remove();
     el.appendChild(bubble(d.message));
     if (stick) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    else if (!d.message.me) newBelow++;
+    downBtn();
     if (!d.message.me && document.hasFocus()) post({ t: "native", a: "seen", chat: open });
   },
   update(d) {
@@ -1360,7 +3542,7 @@ window.zdNative = {
   stickers(list) {
     stickerList = list || [];
     for (const x of stickerList) if (!stickerSrc[x.id]) post({ t: "native", a: "media", chat: x.chat, id: x.id });
-    if (pop.classList.contains("show") && pop.querySelector('[data-cat="-1"]')) { pop.innerHTML = emojiGrid(-1); fitPop(); }
+    if (pop.classList.contains("show") && emojiTab === -1 && pop.querySelector('[data-cat="-1"]')) { pop.innerHTML = emojiGrid(-1); fitPop(); }
   },
   recording(d) {
     recordingUi(!!d.on);
@@ -1380,6 +3562,14 @@ window.zdNative = {
   name(n) { $("acctName").textContent = n; },
 };
 window.__zdNotifyReply = (nid) => { const c = notes[nid]; if (c) { $("link").classList.add("gone"); inArchive = false; openChat(c); setTimeout(() => $("text").focus(), 100); } };
+// Android: a reply typed in the notification itself.
+window.__zdNotifySend = (nid, text) => {
+  const c = notes[nid]; text = String(text || "");
+  if (!c || !text.trim()) return false;
+  post({ t: "native", a: "send", chat: c, text, reply: null, mentions: [] });
+  post({ t: "native", a: "chat", chat: c, action: "read" });
+  return true;
+};
 window.__zdNotifyRead = (nid) => { const c = notes[nid]; if (c) post({ t: "native", a: "chat", chat: c, action: "read" }); };
 window.__zdNotifyClick = (nid) => { const c = notes[nid]; if (c) { $("link").classList.add("gone"); openChat(c); } };
 document.addEventListener("keydown", (e) => {
@@ -1411,6 +3601,7 @@ document.addEventListener("keydown", (e) => {
 });
 // On a phone the QR code can't be scanned by the same phone, so the phone code comes first.
 showMode(window.zdPhoneFirst ? "phone" : "qr");
+$("text").enterKeyHint = touchUi ? "enter" : "send";
 micOrSend();
 post({ t: "ready" });
 })();

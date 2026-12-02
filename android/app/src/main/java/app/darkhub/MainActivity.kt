@@ -9,7 +9,17 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.media.MediaRecorder
+import android.os.PowerManager
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.util.Base64
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -31,6 +41,7 @@ import android.widget.FrameLayout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.lang.ref.WeakReference
 
 /** A messaging network DarkHub can show. Native accounts run the engine; the others are web pages. */
 data class Service(val id: String, val label: String, val url: String, val mark: String, val color: String)
@@ -58,6 +69,14 @@ data class Account(val id: Int, var name: String, val service: String) {
 /** A shown account: its page and, for native WhatsApp, its engine handle. */
 class Loaded(val account: Account, val view: WebView, var handle: Long = 0, var unread: Int = 0)
 
+/** One chat's notification: its recent lines, updated in place as messages come. */
+class Thread(val key: String, val id: Int, val account: Int, var nid: Long, val title: String) {
+    val lines = mutableListOf<Triple<String, Long, Boolean>>()
+}
+
+/** Something shared to DarkHub from another app, waiting for a chat to go to. */
+class Share(val text: String, val uris: List<Uri>)
+
 /**
  * DarkHub for Android: a unified inbox in the style of Beeper, without any chat server. Native
  * WhatsApp accounts talk to WhatsApp directly from the phone; other networks are their own web
@@ -69,7 +88,13 @@ class MainActivity : Activity() {
     private val accounts = mutableListOf<Account>()
     private val loaded = HashMap<Int, Loaded>()
     /** Notifications from native accounts: id → (account, chat note id). */
-    private val notes = HashMap<Int, Pair<Int, Long>>()
+    private val threads = HashMap<String, Thread>()
+    private var recorder: MediaRecorder? = null
+    private var pendingShare: Share? = null
+    /** The latest chat list and link state per account, given again whenever the inbox page (re)loads. */
+    private val lastChats = HashMap<Int, String>()
+    private val lastLogin = HashMap<Int, String>()
+    private var shellReady = false
     private var showing: Int? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
@@ -83,8 +108,13 @@ class MainActivity : Activity() {
         // Files opened with other apps are shared by path for now (a content provider comes later).
         StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
         val downloads = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+        current = WeakReference(this)
+        // Test builds only: the pages can be inspected from a computer.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         Native.init(downloads.absolutePath, object : Native.Host {
             override fun openExternal(target: String) = runOnUiThread { openOutside(target) }
+            override fun startRecording(path: String) = startRecorder(path)
+            override fun stopRecording(unused: String) = stopRecorder()
         })
         createChannel()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -103,16 +133,59 @@ class MainActivity : Activity() {
         loadAccounts()
         shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText(), "text/html", "utf-8", null)
         for (a in accounts) load(a)
+        keepAlive()
         handleIntent(intent)
     }
+
+    override fun onResume() {
+        super.onResume()
+        if (::shell.isInitialized) pushAccounts()
+    }
+
+    override fun onDestroy() {
+        // Closed for good (not turned): the connections end with it, so a new start doesn't run two.
+        if (!isChangingConfigurations) {
+            for (l in loaded.values) if (l.handle != 0L) Native.stop(l.handle)
+            stopService(Intent(this, KeepAlive::class.java))
+            stopRecorder()
+            if (current?.get() === this) current = null
+        }
+        super.onDestroy()
+    }
+
+    /** While there's a native account, a quiet notification keeps the connections running in the background. */
+    private fun keepAlive() {
+        val any = accounts.any { service(it.service).id == "whatsapp-native" }
+        val svc = Intent(this, KeepAlive::class.java)
+        try {
+            if (any) startForegroundService(svc) else stopService(svc)
+        } catch (e: Exception) {
+            Log.w("DarkHub", "Couldn't start the background connection: $e")
+        }
+    }
+
+    private fun batteryOk() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
     }
 
-    /** A tap on a notification: that account's chat. */
+    /** A tap on a notification: that account's chat. Something shared from another app: pick a chat. */
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+            val uris = mutableListOf<Uri>()
+            @Suppress("DEPRECATION")
+            if (intent.action == Intent.ACTION_SEND) (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let { uris.add(it) }
+            else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+            if (text.isBlank() && uris.isEmpty()) return
+            pendingShare = Share(text, uris)
+            show(null)
+            offerShare()
+            return
+        }
+        intent?.getStringExtra("thread")?.let { forgetThread(it) }
         val acct = intent?.getIntExtra("account", -1) ?: -1
         val nid = intent?.getLongExtra("nid", -1) ?: -1
         if (acct < 0) return
@@ -187,7 +260,7 @@ class MainActivity : Activity() {
         val vars = "--window:#000000;--panel:#0a0d0f;--surface:#151b20;--surface-hover:#1b242b;--surface-active:#22303a;" +
             "--outline:#141c22;--text:#e8edf0;--secondary:#9aa6ad;--dim:#66737b;--accent:#00a884;--on:#00140d;" +
             "--danger:#f15c6d;--warning:#f5c542;--chat:#000000;--bubble-out:#004a3a;"
-        val bridge = "<script>window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true;</script>"
+        val bridge = "<script>window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true; window.zdTouch = true;</script>"
         return assets.open("native.html").bufferedReader().readText()
             .replaceFirst("/*VARS*/", vars)
             .replaceFirst("<span id=\"acctName\">WhatsApp</span>", "<span id=\"acctName\">${escape(a.name)}</span>")
@@ -206,8 +279,12 @@ class MainActivity : Activity() {
             // Media addresses become this account's own (served from its folder).
             "js" -> l.view.evaluateJavascript(payload.replace("zdm://media/", "${base}a$id/"), null)
             "unread" -> { l.unread = payload.toIntOrNull() ?: 0; pushAccounts() }
-            "login" -> shell.evaluateJavascript("hub.login($id, $payload)", null)
-            "chats" -> shell.evaluateJavascript("hub.chats($id, ${payload.replace("zdm://media/", "${base}a$id/")})", null)
+            "login" -> { lastLogin[id] = payload; if (shellReady) shell.evaluateJavascript("hub.login($id, $payload)", null) }
+            "chats" -> {
+                val list = payload.replace("zdm://media/", "${base}a$id/")
+                lastChats[id] = list
+                if (shellReady) shell.evaluateJavascript("hub.chats($id, $list)", null)
+            }
             "notify" -> notifyMessage(id, JSONObject(payload))
         }
     }
@@ -221,7 +298,8 @@ class MainActivity : Activity() {
         }
         val svcs = JSONArray()
         SERVICES.forEach { svcs.put(JSONObject().put("id", it.id).put("label", it.label).put("mark", it.mark).put("color", it.color)) }
-        shell.evaluateJavascript("hub.accounts($arr, $svcs)", null)
+        val info = JSONObject().put("battery", batteryOk()).put("anyNative", accounts.any { service(it.service).id == "whatsapp-native" })
+        if (shellReady) shell.evaluateJavascript("hub.accounts($arr, $svcs, $info)", null)
     }
 
     /** Shows one account (null: the inbox). */
@@ -240,6 +318,7 @@ class MainActivity : Activity() {
         load(a)
         pushAccounts()
         show(id)
+        keepAlive()
     }
 
     private fun removeAccount(id: Int) {
@@ -253,9 +332,11 @@ class MainActivity : Activity() {
         saveAccounts()
         // The engine says goodbye to WhatsApp first; its files go a little later.
         root.postDelayed({ accountDir(id).deleteRecursively() }, 10_000)
-        shell.evaluateJavascript("hub.removed($id)", null)
+        lastChats.remove(id); lastLogin.remove(id)
+        if (shellReady) shell.evaluateJavascript("hub.removed($id)", null)
         pushAccounts()
         show(null)
+        keepAlive()
     }
 
     // ---------- notifications ----------
@@ -265,22 +346,163 @@ class MainActivity : Activity() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
+    /** A new message: one notification per chat, with its last lines, Reply and Mark as read. */
     private fun notifyMessage(account: Int, n: JSONObject) {
-        val id = nextNotification++
-        val nid = n.optLong("nid", -1)
-        notes[id] = account to nid
-        val tap = Intent(this, MainActivity::class.java).putExtra("account", account).putExtra("nid", nid)
+        val title = n.optString("title")
+        val key = "$account|$title"
+        val t = threads.getOrPut(key) { Thread(key, nextNotification++, account, -1, title) }
+        t.nid = n.optLong("nid", -1)
+        t.lines.add(Triple(n.optString("body"), System.currentTimeMillis(), false))
+        while (t.lines.size > 8) t.lines.removeAt(0)
+        postThread(t)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun postThread(t: Thread) {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val tap = Intent(this, MainActivity::class.java).putExtra("account", t.account).putExtra("nid", t.nid).putExtra("thread", t.key)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pi = PendingIntent.getActivity(this, id, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = PendingIntent.getActivity(this, t.id, tap, flags)
+        fun action(what: String, code: Int, mutable: Boolean) = PendingIntent.getBroadcast(this, t.id * 4 + code,
+            Intent(this, NotifyAction::class.java).setAction(what).putExtra("thread", t.key).putExtra("note", t.id),
+            (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE) or PendingIntent.FLAG_UPDATE_CURRENT)
+        val reply = Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_send), "Reply", action(NotifyAction.REPLY, 1, true))
+            .addRemoteInput(RemoteInput.Builder("reply").setLabel("Message").build())
+            .build()
+        val read = Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_view), "Mark as read", action(NotifyAction.READ, 2, false)).build()
+        val style = Notification.MessagingStyle("You")
+        for ((line, at, mine) in t.lines) style.addMessage(line, at, if (mine) null else t.title)
         val notification = Notification.Builder(this, "messages")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(n.optString("title"))
-            .setContentText(n.optString("body"))
-            .setStyle(Notification.BigTextStyle().bigText(n.optString("body")))
+            .setContentTitle(t.title)
+            .setContentText(t.lines.lastOrNull()?.first ?: "")
+            .setStyle(style)
+            .setCategory(Notification.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pi)
+            .setDeleteIntent(action(NotifyAction.CLEAR, 3, false))
+            .addAction(reply)
+            .addAction(read)
             .build()
-        getSystemService(NotificationManager::class.java).notify(id, notification)
+        getSystemService(NotificationManager::class.java).notify(t.id, notification)
+    }
+
+    /** The Reply button on a notification: sent from that account, then the notification goes. */
+    fun replyFromNotification(key: String, text: String) = runOnUiThread {
+        val t = threads[key] ?: return@runOnUiThread
+        val view = loaded[t.account]?.view
+        if (view == null || text.isBlank()) { forgetThread(key); return@runOnUiThread }
+        view.evaluateJavascript("window.__zdNotifySend ? window.__zdNotifySend(${t.nid}, ${JSONObject.quote(text)}) : false") { ok ->
+            if (ok == "true") forgetThread(key)
+            else {
+                // The chat isn't known any more: show that it didn't go, so nothing is lost silently.
+                t.lines.add(Triple("Not sent: open DarkHub to send it.", System.currentTimeMillis(), true)); postThread(t)
+            }
+        }
+    }
+
+    fun readFromNotification(key: String) = runOnUiThread {
+        val t = threads[key] ?: return@runOnUiThread
+        loaded[t.account]?.view?.evaluateJavascript("window.__zdNotifyRead && window.__zdNotifyRead(${t.nid})", null)
+        forgetThread(key)
+    }
+
+    fun forgetThread(key: String) = runOnUiThread {
+        val t = threads.remove(key) ?: return@runOnUiThread
+        getSystemService(NotificationManager::class.java).cancel(t.id)
+    }
+
+    // ---------- voice messages ----------
+
+    /** Called by the engine (not on the main thread): records Opus in Ogg, what WhatsApp uses. */
+    private fun startRecorder(path: String): String {
+        if (Build.VERSION.SDK_INT < 29) return "Recording voice messages needs Android 10 or newer."
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            runOnUiThread { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3) }
+            return "Allow DarkHub to use the microphone, then tap the microphone again."
+        }
+        synchronized(this) {
+            recorder?.let { try { it.release() } catch (_: Exception) {} }
+            recorder = null
+            return try {
+                @Suppress("DEPRECATION")
+                val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+                r.setAudioSource(MediaRecorder.AudioSource.MIC)
+                r.setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                r.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                r.setAudioChannels(1)
+                r.setAudioSamplingRate(48000)
+                r.setAudioEncodingBitRate(32000)
+                r.setOutputFile(path)
+                r.prepare()
+                r.start()
+                recorder = r
+                ""
+            } catch (e: Exception) {
+                Log.w("DarkHub", "Recording didn't start: $e")
+                "Couldn't open the microphone."
+            }
+        }
+    }
+
+    private fun stopRecorder(): String = synchronized(this) {
+        val r = recorder ?: return ""
+        recorder = null
+        try { r.stop(); "" } catch (e: Exception) { "The recording was too short." } finally { try { r.release() } catch (_: Exception) {} }
+    }
+
+    // ---------- sharing from other apps ----------
+
+    private fun offerShare() {
+        val sh = pendingShare ?: return
+        val names = JSONArray()
+        sh.uris.forEach { names.put(fileName(it)) }
+        if (shellReady) shell.evaluateJavascript("hub.share(${JSONObject().put("text", sh.text).put("files", names)})", null)
+    }
+
+    private fun fileName(u: Uri): String {
+        try {
+            contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.let { return it }
+            }
+        } catch (_: Exception) {}
+        return u.lastPathSegment?.substringAfterLast('/') ?: "file"
+    }
+
+    /** Sends what was shared to one chat, then opens it. */
+    private fun shareTo(account: Int, chat: String) {
+        val sh = pendingShare ?: return
+        pendingShare = null
+        val l = loaded[account] ?: return
+        val handle = l.handle
+        if (handle == 0L) return
+        val caption = if (sh.uris.size == 1) sh.text else ""
+
+        java.lang.Thread {
+            for (u in sh.uris) {
+                try {
+                    val size = contentResolver.openAssetFileDescriptor(u, "r")?.use { it.length } ?: -1
+                    if (size > 64L * 1024 * 1024) { toast("${fileName(u)} is too big to share here (up to 64 MB)."); continue }
+                    val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: continue
+                    val msg = JSONObject().put("t", "native").put("a", "sendfile").put("chat", chat).put("name", fileName(u))
+                        .put("mime", contentResolver.getType(u) ?: "").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("caption", caption)
+                    Native.send(handle, msg.toString())
+                } catch (e: Exception) {
+                    toast("Couldn't read ${fileName(u)}.")
+                }
+            }
+        }.start()
+        show(account)
+        l.view.evaluateJavascript("window.zdNative && zdNative.openChat(${JSONObject.quote(chat)})", null)
+        // Shared text (a link, a note) waits in the message box to be checked and sent.
+        if (sh.text.isNotBlank() && caption.isEmpty()) {
+            l.view.evaluateJavascript("window.zdNative && zdNative.compose(${JSONObject.quote(sh.text)})", null)
+        }
+    }
+
+    private fun toast(text: String) = runOnUiThread {
+        shell.evaluateJavascript("window.hub && hub.toast(${JSONObject.quote(text)})", null)
+        loaded[showing ?: -1]?.view?.evaluateJavascript("window.zdNative && zdNative.toast && zdNative.toast(${JSONObject.quote(text)})", null)
     }
 
     // ---------- outside the app ----------
@@ -334,6 +556,11 @@ class MainActivity : Activity() {
     // ---------- page clients ----------
 
     inner class Chrome : WebChromeClient() {
+        override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.w("DarkHub", "${m.message()} (${m.lineNumber()})")
+            return true
+        }
+
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             fileCallback?.onReceiveValue(null)
             fileCallback = callback
@@ -427,7 +654,13 @@ class MainActivity : Activity() {
         fun post(message: String) = runOnUiThread {
             val m = JSONObject(message)
             when (m.optString("t")) {
-                "ready" -> pushAccounts()
+                "ready" -> {
+                    shellReady = true
+                    pushAccounts()
+                    for ((id, v) in lastLogin) shell.evaluateJavascript("hub.login($id, $v)", null)
+                    for ((id, v) in lastChats) shell.evaluateJavascript("hub.chats($id, $v)", null)
+                    offerShare()
+                }
                 "open" -> {
                     val id = m.getInt("account")
                     show(id)
@@ -441,7 +674,31 @@ class MainActivity : Activity() {
                     saveAccounts(); pushAccounts()
                 }
                 "logout" -> loaded[m.getInt("account")]?.handle?.takeIf { it != 0L }?.let { Native.logout(it) }
+                // Long-press in the inbox: pin, mute, archive, mark as read or unread (synced with the phone).
+                "chat" -> loaded[m.getInt("account")]?.handle?.takeIf { it != 0L }?.let {
+                    Native.send(it, JSONObject().put("t", "native").put("a", "chat").put("chat", m.getString("chat"))
+                        .put("action", m.getString("action")).put("hours", m.optInt("hours", 0)).toString())
+                }
+                "shareTo" -> shareTo(m.getInt("account"), m.getString("chat"))
+                "shareCancel" -> pendingShare = null
+                "battery" -> try {
+                    @SuppressLint("BatteryLife")
+                    val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                    startActivity(i)
+                } catch (e: Exception) {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
             }
+        }
+    }
+
+    companion object {
+        /** The running screen, for notification buttons. */
+        var current: WeakReference<MainActivity>? = null
+
+        /** A notification button pressed while DarkHub isn't running: the notification just goes. */
+        fun dropThread(context: Context, note: Int) {
+            context.getSystemService(NotificationManager::class.java).cancel(note)
         }
     }
 }

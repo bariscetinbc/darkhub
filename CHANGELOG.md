@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Emoji, done properly**: every current emoji (about 1,900, Unicode's full list) in the picker, with
+  **search** ("heart", "thumbs", "party"…), **skin tones** (✋ button, remembered), arrow keys and Enter in the
+  picker, **Ctrl+Shift+E** to open it with search, and **`:word` suggestions** while typing (`:joy` → 😂; ↑ ↓ and
+  Enter or Tab). Newer emoji a phone can't draw are hidden instead of showing empty boxes. Colour emoji
+  everywhere; @mention suggestions now work with the keyboard too.
+- Chats: a **scroll-to-newest button** with a count of new messages, an **"N unread messages" line** when
+  opening a chat, **voice message speed** (1× / 1.5× / 2×), and the next voice message plays by itself.
+- Android: **long-press** a message for reactions and its menu, **swipe right to reply**, Enter makes a new
+  line (the send button sends), the keyboard no longer pops up when opening a chat; **record voice messages**;
+  **notifications per chat** with **Reply** typed right in the notification and **Mark as read**; DarkHub
+  **stays connected in the background** (a quiet notification) and can ask Android not to pause it;
+  **share** photos, videos, files and links from other apps to a chat; in the inbox, **long-press a chat** to
+  mark read or unread, pin, mute or archive, plus **Groups** and **Archived** filters and an unread count.
+- Fixed: the Android message box could open far too tall.
 - **ZapDark is now DarkHub.** Your accounts, settings and logins move over by themselves the first time
   DarkHub starts (start with the system is moved too).
 - **DarkHub for Android, first preview**: a Beeper-style unified inbox with no chat server in between.
