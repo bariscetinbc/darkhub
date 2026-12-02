@@ -303,6 +303,8 @@ pub struct Settings {
     pub accent: usize,
     pub darken_whatsapp: bool,
     pub account_sidebar: bool,
+    /// Unified chat (like Beeper): every account's chats in one list beside the open chat.
+    pub unified: bool,
     pub scale: f32,
     pub tray_icon: bool,
     pub tray_unread_badge: bool,
@@ -373,6 +375,7 @@ impl Default for Settings {
             accent: 0,
             darken_whatsapp: true,
             account_sidebar: true,
+            unified: false,
             scale: 1.0,
             tray_icon: true,
             tray_unread_badge: true,

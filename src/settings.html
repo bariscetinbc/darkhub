@@ -393,6 +393,8 @@ function pAdd(c) {
 function pAppearance(c) {
   const d = card(c, "Density", "Compact fits more chats and messages on small screens (native WhatsApp).");
   seg(d, "density", "Spacing", "", [["comfortable", "Comfortable"], ["compact", "Compact"]]);
+  const u = card(c, "Unified chat", "Like Beeper: every account's chats in one list on the left, newest first, and the chat you pick on the right. Turn it off to see one account at a time.");
+  toggle(u, "unified", "Unified chat", "All chats in one list beside the open chat");
   let b = card(c, "Theme", "AMOLED is pure black, best for OLED screens. Midnight is near-black.");
   const themes = [["Amoled", "AMOLED black", "#000000"], ["Midnight", "Midnight", "#05090c"], ["Dark", "Dark", "#111b21"], ["Light", "Light", "#f0f2f5"], ["Automatic", "System", "linear-gradient(90deg,#05090c 50%,#f0f2f5 50%)"]];
   const pv = el("div", "preview");

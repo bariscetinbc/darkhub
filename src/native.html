@@ -319,6 +319,9 @@ body.touch .msg { -webkit-user-select: none; user-select: none; -webkit-touch-ca
   background-image: linear-gradient(45deg, transparent 50%, var(--secondary) 50%), linear-gradient(135deg, var(--secondary) 50%, transparent 50%);
   background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 #timerTag { font-size: 12px; color: var(--dim); }
+/* Unified chat (desktop setting): the chat list is DarkHub's own, beside this page. */
+body.chatonly #side { display: none; }
+body.chatonly #main { flex: 1; }
 body.compact .chat { padding: 6px 10px; }
 body.compact .chat .av { flex-basis: 36px; height: 36px; font-size: 15px; }
 body.compact .last { margin-top: 1px; font-size: 13px; }
@@ -3434,13 +3437,14 @@ window.zdNative = {
     if (pop.classList.contains("show")) { closePop(); return true; }
     if ($("panel").classList.contains("show")) { closePanel(); return true; }
     if ($("switcher").classList.contains("show")) { closeSwitcher(); return true; }
-    if (open) { stopTyping(); cancelBar(); closeChat(); return true; }
+    if (open) { stopTyping(); cancelBar(); closeChat(); return "chat"; }
     return false;
   },
   openChat(id) { $("link").classList.add("gone"); inArchive = false; openChat(id); },
   // Android: text shared from another app waits in the message box, ready to send.
   compose(text) { if (!open) return; const t = $("text"); t.value = (t.value ? t.value + " " : "") + text; grow(); saveDraft(); t.focus(); },
   density(mode) { document.body.classList.toggle("compact", mode === "compact"); },
+  chatOnly(on) { document.body.classList.toggle("chatonly", !!on); },
   prefs(p) { prefs = p || {}; renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
   status(s) {
     const linked = s.state === "ready";

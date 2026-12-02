@@ -102,6 +102,11 @@ class MainActivity : Activity() {
     private val flushQueued = AtomicBoolean(false)
     private val lastLogin = HashMap<Int, String>()
     private var shellReady = false
+    /** Unified chat (like Beeper): chats are opened from the one list and Back returns to it. On by default. */
+    private val prefs by lazy { getSharedPreferences("darkhub", MODE_PRIVATE) }
+    private var unified: Boolean
+        get() = prefs.getBoolean("unified", true)
+        set(v) { prefs.edit().putBoolean("unified", v).apply() }
     private var showing: Int? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
@@ -335,7 +340,7 @@ class MainActivity : Activity() {
         }
         val svcs = JSONArray()
         SERVICES.forEach { svcs.put(JSONObject().put("id", it.id).put("label", it.label).put("mark", it.mark).put("color", it.color)) }
-        val info = JSONObject().put("battery", batteryOk()).put("anyNative", accounts.any { service(it.service).id == "whatsapp-native" })
+        val info = JSONObject().put("battery", batteryOk()).put("unified", unified).put("anyNative", accounts.any { service(it.service).id == "whatsapp-native" })
         if (shellReady) shell.evaluateJavascript("hub.accounts($arr, $svcs, $info)", null)
     }
 
@@ -585,7 +590,14 @@ class MainActivity : Activity() {
         val l = loaded[id] ?: return show(null)
         if (service(l.account.service).id == "whatsapp-native") {
             // An open chat closes first (on a phone the chat fills the screen), then the inbox.
-            l.view.evaluateJavascript("window.zdNative && zdNative.back ? zdNative.back() : false") { closed -> if (closed != "true") show(null) }
+            l.view.evaluateJavascript("window.zdNative && zdNative.back ? zdNative.back() : false") { closed ->
+                when (closed) {
+                    // A chat closed: with unified chat, back to the one list; otherwise this account's list.
+                    "\"chat\"" -> if (unified) show(null)
+                    "true" -> {}
+                    else -> show(null)
+                }
+            }
         } else if (l.view.canGoBack()) {
             l.view.goBack()
         } else {
@@ -721,6 +733,7 @@ class MainActivity : Activity() {
                 }
                 "shareTo" -> shareTo(m.getInt("account"), m.getString("chat"))
                 "shareCancel" -> pendingShare = null
+                "unified" -> { unified = m.optBoolean("on", true); pushAccounts() }
                 "battery" -> try {
                     @SuppressLint("BatteryLife")
                     val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))

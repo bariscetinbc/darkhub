@@ -29,6 +29,8 @@ use tao::{
 use wry::{PermissionKind, PermissionResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 const RAIL_W: i32 = 72;
+/// Width of the unified chat list (Settings → Appearance → Unified chat).
+const UNIFIED_W: i32 = 360;
 
 enum Ev {
     Notify { id: u32, nid: u64, title: String, body: String },
@@ -424,6 +426,8 @@ fn native_html(pal: &Palette, acc: &Account) -> String {
 
 fn demo_settings() -> (Settings, HashMap<u32, u32>) {
     let mut s = Settings::default();
+    // Pictures of the unified chat layout: DARKHUB_DEMO_UNIFIED=1 with --screenshot.
+    s.unified = std::env::var_os("DARKHUB_DEMO_UNIFIED").is_some();
     s.accounts = vec![
         Account { id: 1, name: "Personal".into(), color: 0, ..Default::default() },
         Account { id: 2, name: "Work".into(), color: 2, service: "teams".into(), ..Default::default() },
@@ -466,6 +470,8 @@ struct Shell {
     rail_state: String,
     shot: Option<PathBuf>,
     shot_parts: Rc<RefCell<(Option<cairo::Surface>, Option<cairo::Surface>, Option<String>)>>,
+    /// The unified chat list's picture, when it's showing.
+    shot_pane: Rc<RefCell<Option<cairo::Surface>>>,
     shot_requested: bool,
     started: Instant,
     /// App lock: the window shows only the PIN screen.
@@ -476,6 +482,9 @@ struct Shell {
     in_inbox: bool,
     /// Native accounts' chat lists, for the unified inbox.
     native_chats: HashMap<u32, serde_json::Value>,
+    /// Unified chat: the chat list of every account, left of the open chat.
+    unified: WebView,
+    unified_box: gtk::Box,
     /// The password typed for the backup or restore being chosen (empty: none).
     backup_password: HashMap<u32, String>,
 }
@@ -788,6 +797,12 @@ impl Shell {
         if old.bar_size != s.bar_size {
             self.apply_bar_size();
         }
+        if old.unified != s.unified || (s.unified && (old.theme != s.theme || old.accent != s.accent || flip)) {
+            if s.unified {
+                let _ = self.unified.load_html(&hub_page(&self.pal, true));
+            }
+            self.apply_unified();
+        }
         if old.scale != s.scale {
             let z = s.scale.clamp(0.5, 3.0) as f64;
             for v in self.views.values() {
@@ -856,6 +871,7 @@ impl Shell {
 
     fn open_settings_page(&mut self, page: &str) {
         self.in_settings = true;
+        self.unified_box.set_visible(false);
         self.push_settings_state();
         let _ = self.settings_view.evaluate_script(&format!("window.zdPage && window.zdPage({})", serde_json::json!(page)));
         self.stack.set_visible_child_name("settings");
@@ -1315,7 +1331,7 @@ impl Shell {
         if let Some(list) = act.strip_prefix("chats:") {
             if let Ok(v) = serde_json::from_str(list) {
                 self.native_chats.insert(id, v);
-                if self.in_inbox && !self.locked {
+                if (self.in_inbox || self.settings.unified) && !self.locked {
                     self.hub_chats(id);
                 }
             }
@@ -1554,7 +1570,11 @@ impl Shell {
         if v["t"] == "ready"
             && let Some(view) = self.views.get(&id)
         {
-            let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.density({})", serde_json::json!(self.settings.density)));
+            let _ = view.webview.evaluate_script(&format!(
+                "window.zdNative && (zdNative.density({}), zdNative.chatOnly && zdNative.chatOnly({}))",
+                serde_json::json!(self.settings.density),
+                self.settings.unified
+            ));
         }
         let Some(cmd) = native::command(&v) else { return };
         session.send(cmd);
@@ -1647,6 +1667,7 @@ impl Shell {
     fn show_selected(&mut self) {
         let id = self.settings.selected;
         self.rail_box.set_visible(!self.locked);
+        self.unified_box.set_visible(self.settings.unified && !self.locked && !self.in_settings);
         if self.locked {
             let _ = self.empty.load_html(&lock_html(&self.pal));
             self.stack.set_visible_child_name("empty");
@@ -1909,17 +1930,25 @@ impl Shell {
     /// The unified inbox (like Beeper): every chat of every account in one list. It's the phone
     /// app's inbox page, in this window's colours; the account bar on the left replaces its tabs.
     fn inbox_html(&self) -> String {
-        let p = &self.pal;
-        let vars = format!(
-            ":root{{--bg:{};--panel:{};--surface:{};--hover:{};--active:{};--line:{};--text:{};--sec:{};--dim:{};--accent:{};--on:{};--danger:{}}}",
-            hex(p.window), hex(p.panel), hex(p.surface), hex(p.surface_hover), hex(p.surface_active), hex(p.outline),
-            hex(p.text), hex(p.secondary), hex(p.dim), hex(p.accent), hex(p.on_accent), hex(p.danger)
-        );
-        let desktop = r#"html,body{font-family:Inter,"Noto Sans",Ubuntu,sans-serif,"Noto Color Emoji"}nav{display:none!important}
-#app{max-width:860px;margin:0 auto}header{padding-top:22px}.row{cursor:pointer}.row:hover{background:var(--hover)}
-#sheet .panel{max-width:520px;margin:0 auto}main{padding-bottom:28px}"#;
-        let bridge = "<script>window.hubBridge={post:(s)=>window.ipc.postMessage('hub:'+s)};window.zdDesktop=true;</script>";
-        include_str!("../android/app/src/main/assets/shell.html").replacen("</style>", &format!("{vars}{desktop}</style>{bridge}"), 1)
+        hub_page(&self.pal, false)
+    }
+
+    /// Runs a call on the inbox pages that are showing (the full-page inbox, the unified chat list).
+    fn hub_eval(&self, js: &str) {
+        if self.in_inbox {
+            let _ = self.empty.evaluate_script(js);
+        }
+        if self.settings.unified {
+            let _ = self.unified.evaluate_script(js);
+        }
+    }
+
+    /// Unified chat on or off: the list beside the chats, and native pages without their own list.
+    fn apply_unified(&self) {
+        self.unified_box.set_visible(self.settings.unified && !self.locked && !self.in_settings);
+        for v in self.views.values().filter(|v| v.native.is_some()) {
+            let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.chatOnly && zdNative.chatOnly({})", self.settings.unified));
+        }
     }
 
     /// The accounts, with their unread counts, for the inbox page.
@@ -1938,20 +1967,20 @@ impl Shell {
             })
             .collect();
         let js = format!("window.hub && hub.accounts({}, [], {})", serde_json::Value::Array(list), serde_json::json!({ "battery": true, "desktop": true }));
-        let _ = self.empty.evaluate_script(&js);
+        self.hub_eval(&js);
     }
 
     fn hub_chats(&self, id: u32) {
         let Some(list) = self.native_chats.get(&id) else { return };
         // Profile pictures come from the account's own media folder (the zdi:// scheme of this page).
         let list = list.to_string().replace("zdm://media/", &format!("zdi://a{id}/"));
-        let _ = self.empty.evaluate_script(&format!("window.hub && hub.chats({id}, {list})"));
+        self.hub_eval(&format!("window.hub && hub.chats({id}, {list})"));
     }
 
     fn hub_login(&self) {
         for (id, v) in &self.views {
             if v.native.is_some() {
-                let _ = self.empty.evaluate_script(&format!("window.hub && hub.login({id}, {})", v.status.needs_login));
+                self.hub_eval(&format!("window.hub && hub.login({id}, {})", v.status.needs_login));
             }
         }
     }
@@ -1976,6 +2005,9 @@ impl Shell {
                     && let Some(view) = self.views.get(&acc)
                 {
                     let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
+                }
+                if self.settings.unified {
+                    let _ = self.unified.evaluate_script(&format!("window.hub && hub.selected({acc}, {})", serde_json::json!(chat)));
                 }
             }
             // Right-click a chat: pin, mute, archive, mark read or unread — synced with the phone.
@@ -2159,6 +2191,14 @@ impl Shell {
                 Err(e) => p.2 = Some(e.to_string()),
             }
         });
+        if self.unified_box.is_visible() {
+            let pane = self.shot_pane.clone();
+            self.unified.webview().snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |r| {
+                if let Ok(s) = r {
+                    *pane.borrow_mut() = Some(s);
+                }
+            });
+        }
         let parts = self.shot_parts.clone();
         chat.snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |r| {
             let mut p = parts.borrow_mut();
@@ -2173,8 +2213,10 @@ impl Shell {
         let parts = self.shot_parts.borrow();
         let rail = cairo::ImageSurface::try_from(parts.0.clone().ok_or("no rail picture")?).map_err(|_| "rail picture isn't an image")?;
         let chat = cairo::ImageSurface::try_from(parts.1.clone().ok_or("no chat picture")?).map_err(|_| "chat picture isn't an image")?;
+        let pane = self.shot_pane.borrow().clone().and_then(|s| cairo::ImageSurface::try_from(s).ok());
+        let pw = pane.as_ref().map(|p| p.width()).unwrap_or(0);
         let (rw, rh, cw, ch) = (rail.width(), rail.height(), chat.width(), chat.height());
-        let (w, h) = (rw + cw, rh.max(ch));
+        let (w, h) = (rw + pw + cw, rh.max(ch));
         let mut out = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).map_err(|e| e.to_string())?;
         {
             let cr = cairo::Context::new(&out).map_err(|e| e.to_string())?;
@@ -2183,7 +2225,11 @@ impl Shell {
             cr.paint().map_err(|e| e.to_string())?;
             cr.set_source_surface(&rail, 0.0, 0.0).map_err(|e| e.to_string())?;
             cr.paint().map_err(|e| e.to_string())?;
-            cr.set_source_surface(&chat, rw as f64, 0.0).map_err(|e| e.to_string())?;
+            if let Some(p) = &pane {
+                cr.set_source_surface(p, rw as f64, 0.0).map_err(|e| e.to_string())?;
+                cr.paint().map_err(|e| e.to_string())?;
+            }
+            cr.set_source_surface(&chat, (rw + pw) as f64, 0.0).map_err(|e| e.to_string())?;
             cr.paint().map_err(|e| e.to_string())?;
         }
         out.flush();
@@ -2298,6 +2344,10 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     let rail_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     rail_box.set_size_request(RAIL_W, -1);
     row.pack_start(&rail_box, false, false, 0);
+    // Unified chat (a setting): every account's chats in one list, beside the open chat.
+    let unified_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    unified_box.set_size_request(UNIFIED_W, -1);
+    row.pack_start(&unified_box, false, false, 0);
     let stack = gtk::Stack::new();
     // Switching accounts and opening settings fade smoothly.
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -2334,21 +2384,21 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
             let _ = p_empty.send_event(Ev::Menu(0, format!("page:{}", req.body())));
         })
         // The inbox's profile pictures: zdi://a<account>/<file>, from that account's media folder.
-        .with_custom_protocol("zdi".into(), |_, req| {
-            let uri = req.uri().to_string();
-            let acct = uri.strip_prefix("zdi://a").and_then(|r| r.split('/').next()).and_then(|n| n.parse::<u32>().ok());
-            let (status, headers, body) = match acct {
-                Some(id) => native::serve_media(&config::account_dir(id).join("native").join("media"), &uri, None),
-                None => (404, vec![], vec![]),
-            };
-            let mut res = wry::http::Response::builder().status(status);
-            for (k, v) in headers {
-                res = res.header(k, v);
-            }
-            res.body(std::borrow::Cow::Owned(body)).unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&[][..])))
-        })
+        .with_custom_protocol("zdi".into(), |_, req| inbox_media(&req.uri().to_string()))
         .build_gtk(&empty_box)?;
     empty_box.show_all();
+
+    let p_uni = proxy.clone();
+    let unified = WebViewBuilder::new()
+        .with_background_color((bg.r(), bg.g(), bg.b(), 255))
+        .with_html(unified_html(&pal))
+        .with_ipc_handler(move |req| {
+            let _ = p_uni.send_event(Ev::Menu(0, format!("page:{}", req.body())));
+        })
+        .with_custom_protocol("zdi".into(), |_, req| inbox_media(&req.uri().to_string()))
+        .build_gtk(&unified_box)?;
+    unified_box.show_all();
+    unified_box.set_visible(settings.unified);
 
     let settings_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     stack.add_named(&settings_box, "settings");
@@ -2393,12 +2443,15 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
         rail_state: String::new(),
         shot: screenshot,
         shot_parts: Rc::new(RefCell::new((None, None, None))),
+        shot_pane: Rc::new(RefCell::new(None)),
         shot_requested: false,
         started: Instant::now(),
         locked: false,
         last_active: Instant::now(),
         in_inbox: false,
         native_chats: HashMap::new(),
+        unified,
+        unified_box: unified_box.clone(),
         backup_password: HashMap::new(),
     };
     // Load the selected account first so its chats appear soonest, then the rest.
@@ -2625,7 +2678,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
                 shell.render_rail();
                 shell.push_settings_state();
-                if shell.in_inbox {
+                if shell.in_inbox || shell.settings.unified {
                     shell.hub_login();
                 }
             }
@@ -2647,7 +2700,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     }
                 }
                 shell.render_rail();
-                if shell.in_inbox {
+                if shell.in_inbox || shell.settings.unified {
                     shell.hub_accounts();
                 }
             }
@@ -2686,7 +2739,8 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     }
                     let (done, failed) = {
                         let p = shell.shot_parts.borrow();
-                        (p.0.is_some() && p.1.is_some(), p.2.clone())
+                        let pane_ready = !shell.unified_box.is_visible() || shell.shot_pane.borrow().is_some();
+                        (p.0.is_some() && p.1.is_some() && pane_ready, p.2.clone())
                     };
                     if done {
                         match shell.save_screenshot(&path) {
@@ -2732,6 +2786,48 @@ fn find_dictionaries() -> Vec<String> {
     }
     out.sort();
     out
+}
+
+/// The inbox page (shared with the phone app), in this window's colours. `pane`: the narrow
+/// unified chat list beside the open chat, instead of the full-page inbox.
+fn hub_page(p: &Palette, pane: bool) -> String {
+    let vars = format!(
+        ":root{{--bg:{};--panel:{};--surface:{};--hover:{};--active:{};--line:{};--text:{};--sec:{};--dim:{};--accent:{};--on:{};--danger:{}}}",
+        hex(p.window), hex(p.panel), hex(p.surface), hex(p.surface_hover), hex(p.surface_active), hex(p.outline),
+        hex(p.text), hex(p.secondary), hex(p.dim), hex(p.accent), hex(p.on_accent), hex(p.danger)
+    );
+    let desktop = r#"html,body{font-family:Inter,"Noto Sans",Ubuntu,sans-serif,"Noto Color Emoji"}nav{display:none!important}
+#app{max-width:860px;margin:0 auto}header{padding-top:22px}.row{cursor:pointer}.row:hover{background:var(--hover)}
+#sheet .panel{max-width:520px;margin:0 auto}main{padding-bottom:28px}.row.sel{background:var(--active)}"#;
+    let pane_css = if pane {
+        r#"html,body{background:var(--panel)}#app{max-width:none}header{padding:16px 14px 4px}header h1{font-size:20px}
+#search{margin:4px 12px 8px;padding:9px 14px;font-size:14px}#chips{padding:0 12px 8px}main{padding:0 6px 12px}
+.row{padding:8px;gap:10px}.av{flex-basis:44px;height:44px;font-size:17px}body{border-right:1px solid var(--line)}"#
+    } else {
+        ""
+    };
+    let bridge = format!(
+        "<script>window.hubBridge={{post:(s)=>window.ipc.postMessage('hub:'+s)}};window.zdDesktop=true;window.zdPane={pane};</script>"
+    );
+    include_str!("../android/app/src/main/assets/shell.html").replacen("</style>", &format!("{vars}{desktop}{pane_css}</style>{bridge}"), 1)
+}
+
+fn unified_html(p: &Palette) -> String {
+    hub_page(p, true)
+}
+
+/// The inbox's profile pictures: zdi://a<account>/<file>, from that account's media folder.
+fn inbox_media(uri: &str) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
+    let acct = uri.strip_prefix("zdi://a").and_then(|r| r.split('/').next()).and_then(|n| n.parse::<u32>().ok());
+    let (status, headers, body) = match acct {
+        Some(id) => native::serve_media(&config::account_dir(id).join("native").join("media"), uri, None),
+        None => (404, vec![], vec![]),
+    };
+    let mut res = wry::http::Response::builder().status(status);
+    for (k, v) in headers {
+        res = res.header(k, v);
+    }
+    res.body(std::borrow::Cow::Owned(body)).unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Borrowed(&[][..])))
 }
 
 /// Packs an account's native WhatsApp folder into `file`, locked with `password` when there is one.

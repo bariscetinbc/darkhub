@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- **Faster phone app** (Android 2.0.1): web accounts (Telegram, Teams, Slack…) load the first time you open
+- **Unified chat** (a setting, like Beeper): on the computer, Settings → Appearance → *Unified chat* puts every
+  account's chats in one list on the left, newest first, with search and filters, and the chat you pick on
+  the right (WhatsApp pages then show only the conversation). On the phone it's on by default: Back from a
+  chat returns to the one list; turn it off in Accounts to go back to each account's own list.
+- **Faster phone app** (Android 2.1.0): web accounts (Telegram, Teams, Slack…) load the first time you open
   them instead of all at start-up, so they no longer slow down the inbox and chats; chat-list updates,
   which come in bursts while chats sync, are gathered off the screen's thread and drawn once per frame
   (300 updates: about 3 seconds of stutter before, one redraw now); the inbox is only redrawn while it's

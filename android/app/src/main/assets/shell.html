@@ -95,6 +95,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const COLORS = ["#00a884", "#53bdeb", "#ff8a65", "#a78bfa", "#f472b6", "#fbbf24", "#34d399", "#60a5fa", "#f87171"];
 const colorFor = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const initial = (n) => (String(n || "?").trim().charAt(0) || "?").toUpperCase();
+let selected = "";
 let accounts = [], services = [], chats = {}, tab = "inbox", filter = "all", needsLogin = {}, info = {}, share = null, sheetFor = null;
 const SPECIAL = ["all", "unread", "groups", "archived"];
 
@@ -145,7 +146,7 @@ function inbox() {
   return tip + waiting + rows.slice(0, 400).map(({ a, c, web }) => web
     ? `<div class="row${a.unread ? " unread" : ""}" data-open="${a.id}"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
        <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.unread ? "" : " · open"}</span>${a.unread ? `<span class="badge">${a.unread}</span>` : ""}</div></div></div>`
-    : `<div class="row${c.unread || c.marked ? " unread" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}">
+    : `<div class="row${c.unread || c.marked ? " unread" : ""}${selected === a.id + ":" + c.id ? " sel" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}">
        <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc(initial(c.name))}${netBadge(a)}</div>
        <div class="meta"><div class="l1"><span class="name">${c.pinned ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
        <div class="l2"><span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`).join("");
@@ -157,6 +158,9 @@ function accountsPage() {
     <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.native ? " · on this phone" : " · web"}</span></div></div>
     <div class="ctl"><button data-open="${a.id}" data-acct="1">Open</button>${a.native ? `<button data-logout="${a.id}">Log out</button>` : ""}<button class="d" data-remove="${a.id}">Remove</button></div></div>`).join("")
     + (info.anyNative ? `<div class="tip"><b>${info.battery ? "Running in the background: on." : "Running in the background: limited."}</b> ${info.battery ? "Android lets DarkHub keep its connections, so messages arrive on time." : "Android may pause DarkHub to save battery, which delays messages."}${info.battery ? "" : '<div class="act"><button data-battery="1">Allow</button></div>'}</div>` : "")
+    + `<div class="tip"><b>Unified chat: ${info.unified === false ? "off" : "on"}.</b> ${info.unified === false
+        ? "Each account keeps its own chat list: Back from a chat goes to that account's list."
+        : "Like Beeper: every chat in one list, and Back from a chat comes straight back to it."}<div class="act"><button data-unified="${info.unified === false ? 1 : 0}">${info.unified === false ? "Turn on" : "Turn off"}</button></div></div>`
     + `<p class="note">Native WhatsApp talks to WhatsApp straight from this phone. The other networks are their own web apps inside DarkHub; for now each of them can have one account.</p>`;
 }
 
@@ -198,7 +202,7 @@ function go(t) {
   if (window.zdDesktop && t !== "inbox") { post({ t: "add" }); return; }
   tab = t; render(); $("main").scrollTop = 0;
 }
-if (window.zdDesktop) document.querySelector("header h1").textContent = "Inbox";
+if (window.zdDesktop) document.querySelector("header h1").textContent = window.zdPane ? "Chats" : "Inbox";
 $("tabInbox").onclick = () => go("inbox");
 $("tabAccounts").onclick = () => go("accounts");
 $("tabAdd").onclick = () => go("add");
@@ -251,6 +255,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("sheet
 $("main").onclick = (e) => {
   if (lpFired) { lpFired = false; return; }
   if (e.target.closest("[data-battery]")) { post({ t: "battery" }); return; }
+  const uni = e.target.closest("[data-unified]");
+  if (uni) { post({ t: "unified", on: uni.dataset.unified === "1" }); return; }
   if (e.target.closest("[data-tipno]")) { localStorage.setItem("tip-battery", "no"); render(); return; }
   const t = e.target.closest("[data-go],[data-open],[data-add],[data-remove],[data-logout]"); if (!t) return;
   if (share && t.dataset.chat) { post({ t: "shareTo", account: +t.dataset.open, chat: t.dataset.chat }); share = null; render(); return; }
@@ -268,13 +274,18 @@ $("main").onclick = (e) => {
     return;
   }
   if (t.dataset.logout) { post({ t: "logout", account: +t.dataset.logout }); toast("Logged out: open the account to link it again."); return; }
-  if (t.dataset.open) post({ t: "open", account: +t.dataset.open, chat: t.dataset.chat || "" });
+  if (t.dataset.open) {
+    if (window.zdPane && t.dataset.chat) { selected = t.dataset.open + ":" + t.dataset.chat; scheduleRender(); }
+    post({ t: "open", account: +t.dataset.open, chat: t.dataset.chat || "" });
+  }
 };
 
 window.hub = {
   accounts(list, svcs, more) { accounts = list; services = svcs; info = more || {}; if (!SPECIAL.includes(filter) && !acct(+filter)) filter = "all"; scheduleRender(); },
   share(what) { share = what; tab = "inbox"; filter = "all"; $("search").value = ""; render(); if (!accounts.some((a) => a.native)) toast("Add a WhatsApp account first to share to it."); },
   toast,
+  // Unified chat: the open chat is highlighted in the list.
+  selected(account, chat) { selected = account + ":" + chat; scheduleRender(); },
   chats(id, list) { chats[id] = list; if (tab === "inbox") scheduleRender(); },
   login(id, needed) { needsLogin[id] = needed; if (tab === "inbox") scheduleRender(); },
   removed(id) { delete chats[id]; delete needsLogin[id]; render(); },
