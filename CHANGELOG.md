@@ -8,6 +8,9 @@
   Native WhatsApp runs on the phone itself (QR or phone code), with the desktop's chat screen made for
   phones; Telegram, Google Messages, Teams, Slack, Discord, Messenger, Instagram, Google Chat and Element
   open their web apps inside DarkHub. Notifications, unread badges, Back to close a chat.
+- Android: linking WhatsApp starts with the **8-character phone code** (a phone can't scan its own QR code);
+  tap the code to copy it. A ready-to-install APK is built into `dist/`.
+- Fixed: a refreshing QR code pulled you out of typing your phone number or reading the code.
 - Fixed: the Linux release build stopped on a package conflict (libunwind) on the build server.
 
 ## 1.5.0 (2026-12-02)

@@ -112,7 +112,7 @@ function inbox() {
   }
   const waiting = accounts.filter((a) => a.native && needsLogin[a.id]).map((a) => `<div class="row" data-open="${a.id}">
     <div class="av" style="background:${a.color}">${esc(initial(a.name))}${netBadge(a)}</div>
-    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">Link it: open it and scan the code with WhatsApp</span></div></div></div>`).join("");
+    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">Link it: open it and get an 8-character code for WhatsApp</span></div></div></div>`).join("");
   if (!rows.length) return waiting + `<div class="empty">${q ? "Nothing matches." : filter === "unread" ? "Nothing unread. 🎉" : "Your chats appear here once your accounts are linked."}</div>`;
   return waiting + rows.slice(0, 400).map(({ a, c, web }) => web
     ? `<div class="row${a.unread ? " unread" : ""}" data-open="${a.id}"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
@@ -133,7 +133,7 @@ function accountsPage() {
 
 function addPage() {
   return `<div class="sec">Add an account</div>` + services.map((s) => `<div class="svc" data-add="${s.id}"><div class="dot" style="background:${s.color}">${esc(s.mark)}</div>
-    <div><b>${esc(s.label)}</b><small>${s.id === "whatsapp-native" ? "Native: no browser, link with a QR code or phone code" : "Its web app, inside DarkHub"}</small></div></div>`).join("")
+    <div><b>${esc(s.label)}</b><small>${s.id === "whatsapp-native" ? "Native: no browser, link with an 8-character code" : "Its web app, inside DarkHub"}</small></div></div>`).join("")
     + `<p class="note">DarkHub keeps everything on your phone. Nothing goes through a server of ours.</p>`;
 }
 

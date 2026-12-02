@@ -187,7 +187,7 @@ class MainActivity : Activity() {
         val vars = "--window:#000000;--panel:#0a0d0f;--surface:#151b20;--surface-hover:#1b242b;--surface-active:#22303a;" +
             "--outline:#141c22;--text:#e8edf0;--secondary:#9aa6ad;--dim:#66737b;--accent:#00a884;--on:#00140d;" +
             "--danger:#f15c6d;--warning:#f5c542;--chat:#000000;--bubble-out:#004a3a;"
-        val bridge = "<script>window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) };</script>"
+        val bridge = "<script>window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true;</script>"
         return assets.open("native.html").bufferedReader().readText()
             .replaceFirst("/*VARS*/", vars)
             .replaceFirst("<span id=\"acctName\">WhatsApp</span>", "<span id=\"acctName\">${escape(a.name)}</span>")

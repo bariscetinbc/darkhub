@@ -40,7 +40,7 @@ input, textarea { font: inherit; color: var(--text); }
 .primary { background: var(--accent); color: var(--on); border-radius: 20px; padding: 10px 20px; font-weight: 600; transition: filter .2s, transform .15s; }
 .primary:hover { filter: brightness(1.08); }
 .primary:active { transform: scale(.97); }
-#code { font: 700 34px/1.2 ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; letter-spacing: 6px; color: var(--text);
+#code { cursor: pointer; font: 700 34px/1.2 ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; letter-spacing: 6px; color: var(--text);
   background: var(--surface); border-radius: 14px; padding: 22px 18px; text-align: center; width: 280px; }
 .note { color: var(--dim); font-size: 13px; text-align: center; max-width: 280px; line-height: 1.4; }
 #err { color: var(--danger); font-size: 14px; margin-top: 8px; }
@@ -338,8 +338,9 @@ body.compact .msg.first { margin-top: 4px; }
         </form>
       </div>
       <div id="codeView" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:10px">
-        <div id="code">····-····</div>
-        <p class="note">On your phone tap <b>Link with phone number instead</b> and type this code.</p>
+        <div id="code" title="Tap to copy">····-····</div>
+        <p class="note">WhatsApp shows a notification asking for a code: tap it and type this code. Or in
+          <b>Linked devices → Link a device</b> tap <b>Link with phone number instead</b>. Tap the code to copy it.</p>
       </div>
       <button class="link-btn" id="toggle">Link with phone number instead</button>
     </div>
@@ -424,8 +425,18 @@ function showMode(m) {
   $("codeView").classList.toggle("hidden", m !== "code");
   $("toggle").textContent = m === "qr" ? "Link with phone number instead" : "Scan a QR code instead";
   $("stepScan").innerHTML = m === "qr" ? "<span><b>Scan the code</b> shown here.</span>"
-    : "<span>Tap <b>Link with phone number instead</b> and type the code shown here.</span>";
+    : "<span>Tap <b>Link with phone number instead</b> and type the 8-character code shown here.</span>";
 }
+// Copies text, also where the clipboard API isn't allowed (Android's WebView).
+function copyText(t) {
+  const done = () => toast("Copied");
+  const old = () => {
+    const a = document.createElement("textarea"); a.value = t; a.style.position = "fixed"; a.style.opacity = "0";
+    document.body.appendChild(a); a.select(); try { document.execCommand("copy"); done(); } catch (_) {} a.remove();
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, old); else old();
+}
+$("code").onclick = () => { const c = $("code").textContent.replace(/[^0-9A-Za-z]/g, ""); if (c.length >= 8) copyText(c); };
 $("toggle").onclick = () => {
   $("err").textContent = "";
   if (mode === "qr") { showMode("phone"); $("phone").focus(); }
@@ -978,7 +989,7 @@ pop.addEventListener("click", (e) => {
   const m = msgs[popFor.id], act = b.dataset.menu; closePop();
   if (!act) return;
   if (act === "reply" && m) { replyTo = m.id; editing = null; showBar(m.me ? "You" : (m.sender || $("title").textContent), preview(m)); }
-  if (act === "copy" && m) navigator.clipboard.writeText(m.text || "").then(() => toast("Copied"), () => {});
+  if (act === "copy" && m) copyText(m.text || "");
   if (act === "edit" && m) { editing = m.id; replyTo = null; $("text").value = m.text; grow(); showBar("Edit message", m.text); }
   if (act === "delete" && m) post({ t: "native", a: "delete", chat: open, id: m.id });
   if (act === "save" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: true });
@@ -1016,7 +1027,7 @@ $("msgs").addEventListener("click", (e) => {
   const wa = e.target.closest("[data-wa]");
   if (wa) { inArchive = false; openChat(wa.dataset.wa + "@s.whatsapp.net"); return; }
   const cp = e.target.closest("[data-copy]");
-  if (cp) { navigator.clipboard.writeText(cp.dataset.copy).then(() => toast("Copied"), () => {}); return; }
+  if (cp) { copyText(cp.dataset.copy); return; }
   const vt = e.target.closest("[data-vote]");
   if (vt && m && m.kind === "poll") {
     setTimeout(() => {
@@ -1230,7 +1241,6 @@ window.zdNative = {
     const linked = s.state === "ready";
     $("link").classList.toggle("gone", linked);
     if (s.state === "qr") {
-      if (mode !== "qr") showMode("qr");
       $("qr").innerHTML = s.svg || '<div class="spin"></div>';
       $("qr").classList.remove("fresh"); void $("qr").offsetWidth; $("qr").classList.add("fresh");
     } else if (s.state === "code") {
@@ -1399,7 +1409,8 @@ document.addEventListener("keydown", (e) => {
     closeChat();
   }
 });
-showMode("qr");
+// On a phone the QR code can't be scanned by the same phone, so the phone code comes first.
+showMode(window.zdPhoneFirst ? "phone" : "qr");
 micOrSend();
 post({ t: "ready" });
 })();
