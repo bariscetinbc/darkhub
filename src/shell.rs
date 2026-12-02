@@ -1546,10 +1546,10 @@ impl Shell {
             }
         }
         let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
-        if v["t"] == "ready" {
-            if let Some(view) = self.views.get(&id) {
-                let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.density({})", serde_json::json!(self.settings.density)));
-            }
+        if v["t"] == "ready"
+            && let Some(view) = self.views.get(&id)
+        {
+            let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.density({})", serde_json::json!(self.settings.density)));
         }
         let Some(cmd) = native::command(&v) else { return };
         session.send(cmd);

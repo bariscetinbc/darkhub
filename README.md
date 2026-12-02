@@ -51,6 +51,7 @@ Grab the latest build from the [Releases](https://github.com/bariscetinbc/zapdar
 | Linux | `darkhub-linux-x86_64.tar.gz` | Needs WebKitGTK 4.1 and GTK 3 installed. |
 | Windows 10/11 | `darkhub-windows-x86_64.zip` | Uses the built-in WebView2. |
 | macOS 11+ | `DarkHub-macos.dmg` | Not signed: right-click the app and choose **Open** the first time. |
+| Android 8+ | `DarkHub-android-<version>.apk` | Early preview. Allow installing from your browser or file manager when asked. |
 
 On Linux everything lives in one window. On Windows and macOS this first version opens each account
 in its own window, managed from the main window.

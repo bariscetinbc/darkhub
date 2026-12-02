@@ -10,3 +10,5 @@
 /android/local.properties
 /android/core/target
 /android/app/src/main/jniLibs
+/android/darkhub.keystore
+/android/*.keystore

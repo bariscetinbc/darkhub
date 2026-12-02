@@ -24,7 +24,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 jni = "0.21"
 
 [profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 4
+# Phones download this: smaller beats the last few percent of speed (the engine mostly waits on the network).
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
 strip = true

@@ -454,11 +454,11 @@ pub fn migrate_from_old_name() {
         s.save();
     }
     // Start-with-the-system now starts DarkHub.
-    if let Some(auto) = directories::BaseDirs::new().map(|b| b.config_dir().join("autostart").join("zapdark.desktop")) {
-        if auto.exists() {
-            let _ = std::fs::remove_file(auto);
-            apply_autostart(s.autostart, s.start_hidden);
-        }
+    if let Some(auto) = directories::BaseDirs::new().map(|b| b.config_dir().join("autostart").join("zapdark.desktop"))
+        && auto.exists()
+    {
+        let _ = std::fs::remove_file(auto);
+        apply_autostart(s.autostart, s.start_hidden);
     }
 }
 

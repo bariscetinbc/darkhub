@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 (2026-12-02)
 
 - **Emoji, done properly**: every current emoji (about 1,900, Unicode's full list) in the picker, with
   **search** ("heart", "thumbs", "party"…), **skin tones** (✋ button, remembered), arrow keys and Enter in the
@@ -16,6 +16,9 @@
   **share** photos, videos, files and links from other apps to a chat; in the inbox, **long-press a chat** to
   mark read or unread, pin, mute or archive, plus **Groups** and **Archived** filters and an unread count.
 - Fixed: the Android message box could open far too tall.
+- Android: the download is now about 6.5 MB instead of 22 MB (one APK per processor type, an engine
+  built for size); changing the phone's font size or language no longer starts a second WhatsApp
+  connection; DarkHub installs on devices without a camera or microphone. Android 0.3.0.
 - **ZapDark is now DarkHub.** Your accounts, settings and logins move over by themselves the first time
   DarkHub starts (start with the system is moved too).
 - **DarkHub for Android, first preview**: a Beeper-style unified inbox with no chat server in between.

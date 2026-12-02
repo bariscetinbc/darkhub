@@ -1481,7 +1481,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                     }
                                 }
                             }
-                            hits.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+                            hits.sort_by_key(|h| std::cmp::Reverse(h.1.ts));
                             let results: Vec<serde_json::Value> = hits.iter().take(100).map(|(c, m)| {
                                 let mut shown = (*m).clone();
                                 shown.text = store.render_text(m);
@@ -1491,7 +1491,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         Cmd::Starred => {
                             let mut all: Vec<(&Chat, &Msg)> = store.chats.values().flat_map(|c| c.messages.iter().filter(|m| m.starred && !m.deleted).map(move |m| (c, m))).collect();
-                            all.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+                            all.sort_by_key(|h| std::cmp::Reverse(h.1.ts));
                             let list: Vec<serde_json::Value> = all.iter().take(300).map(|(c, m)| {
                                 let mut shown = (*m).clone();
                                 shown.text = store.render_text(m);
@@ -1584,7 +1584,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         Cmd::Stickers => {
                             let mut seen = std::collections::HashSet::new();
                             let mut all: Vec<(&Chat, &Msg)> = store.chats.values().flat_map(|c| c.messages.iter().filter(|m| m.kind == "sticker" && !m.media.is_empty()).map(move |m| (c, m))).collect();
-                            all.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+                            all.sort_by_key(|h| std::cmp::Reverse(h.1.ts));
                             let list: Vec<serde_json::Value> = all.iter().filter(|(_, m)| seen.insert(m.media.clone())).take(48).map(|(c, m)| serde_json::json!({ "chat": c.id, "id": m.id })).collect();
                             js(&sink, "stickers", serde_json::json!(list));
                         }
@@ -2254,7 +2254,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
 fn send_unread(sink: &Sink, store: &Store) {
     sink(Update::Unread(store.unread_total()));
     let mut list: Vec<&Chat> = store.chats.values().filter(|c| c.id != STATUS && (c.unread > 0 || c.marked_unread) && !c.archived).collect();
-    list.sort_by(|a, b| b.ts.cmp(&a.ts));
+    list.sort_by_key(|m| std::cmp::Reverse(m.ts));
     sink(Update::UnreadChats(serde_json::Value::Array(
         list.iter().take(50).map(|c| {
             let last = c.messages.last().map(|m| { let mut l = m.clone(); l.text = store.render_text(m); label(&l) }).unwrap_or_default();

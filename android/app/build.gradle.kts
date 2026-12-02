@@ -12,16 +12,37 @@ android {
         applicationId = "app.darkhub"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        versionCode = 3
+        versionName = "0.3.0"
+    }
+
+    // One APK per processor: phones get only the arm64 engine (half the download); x86_64 is for emulators.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
+    // The same key on this computer and on GitHub, so a downloaded build updates an installed one.
+    // android/darkhub.keystore isn't in git; GitHub writes it from a secret.
+    val keyFile = rootProject.file(System.getenv("DARKHUB_KEYSTORE") ?: "darkhub.keystore")
+    signingConfigs {
+        create("darkhub") {
+            storeFile = keyFile
+            storePassword = System.getenv("DARKHUB_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("DARKHUB_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("DARKHUB_KEY_PASSWORD") ?: "android"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key for now: an installable test build, not a store release.
-            signingConfig = signingConfigs.getByName("debug")
+            // A test build for installing by hand, not a store release.
+            signingConfig = signingConfigs.getByName(if (keyFile.exists()) "darkhub" else "debug")
         }
     }
     compileOptions {

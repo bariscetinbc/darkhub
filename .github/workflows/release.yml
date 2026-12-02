@@ -171,14 +171,52 @@ jobs:
           name: macos
           path: dist/DarkHub-macos.dmg
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: android/core
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the engine (the desktop's WhatsApp engine, for phones)
+        run: |
+          cargo install cargo-ndk --locked
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cd android/core
+          cargo ndk -t arm64-v8a -t x86_64 -P 26 -o ../app/src/main/jniLibs build --release --locked
+      - name: Build the app
+        working-directory: android
+        env:
+          # The same signing key as earlier builds, so a new APK installs over the old one.
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          set -eux
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > darkhub.keystore; fi
+          ./gradlew assembleRelease --no-daemon
+          VERSION="$(grep -m1 'versionName' app/build.gradle.kts | cut -d'"' -f2)"
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "../dist/DarkHub-android-$VERSION.apk"
+          rm -f darkhub.keystore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/DarkHub-android-*.apk
+
   release:
-    needs: [linux, windows, macos]
+    needs: [linux, windows, macos, android]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{linux,windows,macos}"
+          pattern: "{linux,windows,macos,android}"
           path: artifacts
       - uses: softprops/action-gh-release@v2
         with:

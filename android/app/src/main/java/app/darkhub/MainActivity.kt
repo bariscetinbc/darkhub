@@ -143,13 +143,15 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        // Closed for good (not turned): the connections end with it, so a new start doesn't run two.
-        if (!isChangingConfigurations) {
-            for (l in loaded.values) if (l.handle != 0L) Native.stop(l.handle)
-            stopService(Intent(this, KeepAlive::class.java))
-            stopRecorder()
-            if (current?.get() === this) current = null
+        // The connections end with this screen, so a new one never runs two for the same account
+        // (screen changes are handled in place, see configChanges in the manifest).
+        for (l in loaded.values) {
+            if (l.handle != 0L) Native.stop(l.handle)
+            l.handle = 0
         }
+        if (!isChangingConfigurations) stopService(Intent(this, KeepAlive::class.java))
+        stopRecorder()
+        if (current?.get() === this) current = null
         super.onDestroy()
     }
 
