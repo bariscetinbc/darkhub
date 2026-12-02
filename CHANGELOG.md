@@ -2,6 +2,9 @@
 
 ## Next
 
+- Fixed: many group pictures were missing. A lookup that failed (WhatsApp refuses bursts of requests) was
+  saved as "no picture" for a week; now pictures are fetched one at a time, failures are retried after about
+  30 minutes, communities' pictures are found too, and chats further down the list get theirs as you scroll.
 - Fixed: in Teams, Ctrl+V (and Shift+Insert, right-click → Paste) didn't paste — e.g. on the sign-in page.
   Copy, cut, paste, select all and undo now go through the desktop clipboard, both ways.
 - Native WhatsApp: **profile pictures**; **group details** (members, admins, description) from the chat

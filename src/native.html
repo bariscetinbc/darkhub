@@ -438,7 +438,8 @@ function renderList() {
     $("list").innerHTML = head + `<div class="empty">${!chats.length ? "Your chats are on their way…<br>The first time this can take a minute." : inArchive ? "No archived chats." : filter === "unread" && !q ? "No unread chats. 🎉" : "No chats match."}</div>`;
     return;
   }
-  wantAvatars(shown.slice(0, 40));
+  wantAvatars(shown.slice(0, 30));
+  listShown = shown;
   $("list").innerHTML = head + shown.map((c) => `<div class="chat${c.id === open ? " sel" : ""}${c.unread || c.marked ? " unread" : ""}" data-id="${esc(c.id)}">
     ${avatar(c)}
     <div class="meta"><div class="row"><span class="name">${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
@@ -459,7 +460,7 @@ function avatar(c, extra) {
   return `<div class="av" style="background:${colorFor(c.id)}${extra || ""}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc(initial(c.name))}</div>`;
 }
 function wantAvatars(list) {
-  const ids = list.map((c) => c.id).filter((id) => !askedAvatars.has(id)).slice(0, 25);
+  const ids = list.map((c) => c.id).filter((id) => !askedAvatars.has(id)).slice(0, 60);
   ids.forEach((id) => askedAvatars.add(id));
   if (ids.length) post({ t: "native", a: "avatars", ids });
 }
@@ -479,7 +480,16 @@ function saveDraft() {
   const t = $("text").value;
   setPref("draft:" + open, t.trim() ? t : "");
 }
-let inArchive = false;
+let inArchive = false, listShown = [];
+// Pictures for the chats scrolled into view.
+let avatarTimer = null;
+$("list").addEventListener("scroll", () => {
+  clearTimeout(avatarTimer);
+  avatarTimer = setTimeout(() => {
+    const el = $("list"), rowH = 66, first = Math.max(0, Math.floor(el.scrollTop / rowH) - 5);
+    wantAvatars(listShown.slice(first, first + Math.ceil(el.clientHeight / rowH) + 10));
+  }, 250);
+}, { passive: true });
 $("list").onclick = (e) => {
   const a = e.target.closest(".archrow");
   if (a) { inArchive = a.dataset.arch === "1"; renderList(); return; }
@@ -1272,7 +1282,7 @@ window.zdNative = {
   },
   groupInfo(d) {
     if (d.chat !== open) return;
-    if (d.group) members = d.members || [];
+    if (d.group) { members = d.members || []; wantAvatars(members.filter((x) => !x.me && !x.avatar).map((x) => ({ id: x.id }))); }
     const c = chats.find((x) => x.id === d.chat) || { id: d.chat, name: d.name, avatar: d.avatar };
     if (!$("panel").classList.contains("show") || $("panelTitle").textContent !== "Details") return;
     let h = `<div class="pbig">${avatar({ ...c, avatar: d.avatar || c.avatar })}<div class="nm">${esc(d.name)}</div>`

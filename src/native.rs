@@ -851,7 +851,8 @@ enum BotEv {
     PollResult { chat: String, poll: String, voter: String, names: Vec<String> },
     Starred { chat: String, id: String, on: bool },
     Group { chat: String, subject: Option<String>, desc: Option<String>, members: Vec<(String, bool)>, ephemeral: u32 },
-    Avatar { jid: String, file: String },
+    /// A profile picture's file ("" when there's none); None to try again later.
+    Avatar { jid: String, file: Option<String> },
     /// The chat was read on another of this account's devices.
     ReadElsewhere(String),
     Typing { chat: String, sender: String, on: bool },
@@ -978,6 +979,11 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
     let store_path = dir.join("chats.json");
     let db_path = dir.join("whatsapp.db");
     let mut store = Store::load(&store_path);
+    // Earlier versions saved failed picture lookups as "no picture" for a week: forget those once.
+    if !store.prefs.contains_key("avatars-v2") {
+        store.avatars.retain(|_, (file, _)| !file.is_empty());
+        store.prefs.insert("avatars-v2".into(), "1".into());
+    }
     let mut phone: Option<String> = None;
     let mut open: Option<String> = None;
     let mut status = serde_json::json!({ "state": "connecting" });
@@ -1171,6 +1177,21 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         // For work done on the side (group names, address book, hidden-id lookups).
         let side = etx;
         let client = bot.client();
+        // Profile pictures are looked up one at a time, gently: asking for many at once gets refused.
+        let (avatar_q, mut avatar_rx) = unbounded_channel::<String>();
+        {
+            let (c, tx, dir) = (client.clone(), side.clone(), dir.clone());
+            tokio::spawn(async move {
+                while let Some(j) = avatar_rx.recv().await {
+                    let r = fetch_avatar(&c, &dir, &j).await;
+                    if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                        eprintln!("avatar {}: {:?}", j.split('@').nth(1).unwrap_or(""), r.as_ref().map(|f| f.is_some()));
+                    }
+                    let _ = tx.send(BotEv::Avatar { jid: j, file: r.ok().map(|f| f.unwrap_or_default()) });
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                }
+            });
+        }
         let mut handle = Some(bot.spawn());
         let mut restart = false;
         let mut wipe = false;
@@ -1456,20 +1477,15 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         Cmd::Avatars(jids) => {
                             let now = chrono_now();
-                            let want: Vec<String> = jids.iter().map(|j| store.canonical(j)).filter(|j| store.avatars.get(j).map(|(_, t)| now - t > 7 * 86400).unwrap_or(true)).take(25).collect();
-                            for j in &want {
-                                // Looked up now: don't ask again while the answer is on its way.
-                                let old = store.avatars.get(j).map(|a| a.0.clone()).unwrap_or_default();
+                            // Pictures are checked again after a week; "none" after a day (people add one).
+                            let stale = |file: &str, t: i64| now - t > if file.is_empty() { 86400 } else { 7 * 86400 };
+                            let want: Vec<String> = jids.iter().map(|j| store.canonical(j)).filter(|j| store.avatars.get(j).map(|(f, t)| stale(f, *t)).unwrap_or(true)).take(60).collect();
+                            for j in want {
+                                // Asked now: don't queue it again while the answer is on its way.
+                                let old = store.avatars.get(&j).map(|a| a.0.clone()).unwrap_or_default();
                                 store.avatars.insert(j.clone(), (old, now));
+                                let _ = avatar_q.send(j);
                             }
-                            if want.is_empty() { continue; }
-                            let (c, tx, dir) = (client.clone(), side.clone(), dir.clone());
-                            tokio::spawn(async move {
-                                for j in want {
-                                    let file = fetch_avatar(&c, &dir, &j).await.unwrap_or_default();
-                                    let _ = tx.send(BotEv::Avatar { jid: j, file });
-                                }
-                            });
                         }
                         Cmd::Stickers => {
                             let mut seen = std::collections::HashSet::new();
@@ -2027,7 +2043,14 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         BotEv::Avatar { jid, file } => {
-                            store.avatars.insert(jid, (file, chrono_now()));
+                            match file {
+                                Some(f) => { store.avatars.insert(jid, (f, chrono_now())); }
+                                // Didn't work this time (busy, offline): ask again in about 30 minutes.
+                                None => {
+                                    let old = store.avatars.get(&jid).map(|a| a.0.clone()).unwrap_or_default();
+                                    store.avatars.insert(jid, (old, chrono_now() - 86400 + 1800));
+                                }
+                            }
                             refresh_names = true;
                             dirty_since.get_or_insert_with(Instant::now);
                         }
@@ -2205,23 +2228,44 @@ fn send_group_info(sink: &Sink, store: &Store, chat: &str) {
 }
 
 /// Looks up a profile picture (the small one) and saves it in the media folder. "" when there's none.
-async fn fetch_avatar(client: &Client, dir: &Path, jid: &str) -> Option<String> {
-    use whatsapp_rust::{ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
-    let j: Jid = jid.parse().ok()?;
-    let target = if jid.ends_with("@g.us") { ProfilePictureTarget::Group(&j) } else { ProfilePictureTarget::Contact(&j) };
-    let found = client.pictures().lookup(ProfilePictureRequest::new(target, ProfilePictureType::Preview)).await.ok()?;
-    let url = found.found()?.url.clone();
-    let data = tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
-        let mut resp = ureq::get(&url).call().ok()?;
-        resp.body_mut().with_config().limit(5 << 20).read_to_vec().ok()
+/// Looks up a profile picture (the small one) and saves it in the media folder.
+/// Ok(Some(file)): found. Ok(None): there is none (or it's private). Err: ask again later.
+async fn fetch_avatar(client: &Client, dir: &Path, jid: &str) -> Result<Option<String>, String> {
+    use whatsapp_rust::{ProfilePictureLookup, ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
+    let j: Jid = jid.parse().map_err(|_| "bad address".to_string())?;
+    let group = jid.ends_with("@g.us");
+    let ask = |target| async move {
+        tokio::time::timeout(Duration::from_secs(15), client.pictures().lookup(ProfilePictureRequest::new(target, ProfilePictureType::Preview)))
+            .await
+            .map_err(|_| "timed out".to_string())?
+            .map_err(|e| e.to_string())
+    };
+    let mut found = ask(if group { ProfilePictureTarget::Group(&j) } else { ProfilePictureTarget::Contact(&j) }).await;
+    // A community's picture lives on the community, not its announcement group.
+    if group && !matches!(found, Ok(ProfilePictureLookup::Found(_))) {
+        if let Ok(f @ ProfilePictureLookup::Found(_)) = ask(ProfilePictureTarget::Community(&j)).await {
+            found = Ok(f);
+        }
+    }
+    let url = match found? {
+        ProfilePictureLookup::Found(p) => p.url,
+        ProfilePictureLookup::NotFound | ProfilePictureLookup::NotAuthorized => return Ok(None),
+        _ => return Err("no answer".into()),
+    };
+    let data = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let mut resp = ureq::get(&url).call().map_err(|e| e.to_string())?;
+        resp.body_mut().with_config().limit(5 << 20).read_to_vec().map_err(|e| e.to_string())
     })
     .await
-    .ok()??;
+    .map_err(|e| e.to_string())??;
+    if data.is_empty() {
+        return Err("empty picture".into());
+    }
     let name = format!("avatar-{}.jpg", safe_name(&jid.replace('@', "_")));
     let folder = dir.join("media");
     let _ = std::fs::create_dir_all(&folder);
-    write_private(&folder.join(&name), &data).ok()?;
-    Some(name)
+    write_private(&folder.join(&name), &data).map_err(|e| e.to_string())?;
+    Ok(Some(name))
 }
 
 /// Tells WhatsApp (and so the phone) about a chat's new state, on the side.
