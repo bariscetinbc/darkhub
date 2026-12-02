@@ -1,7 +1,8 @@
 # Changelog
 
-## Next
+## 1.5.0 (2026-12-02)
 
+- Native WhatsApp: **create polls** (⋮ → Create poll…) and **Alt+↑ / Alt+↓** to move between chats.
 - Fixed: many group pictures were missing. A lookup that failed (WhatsApp refuses bursts of requests) was
   saved as "no picture" for a week; now pictures are fetched one at a time, failures are retried after about
   30 minutes, communities' pictures are found too, and chats further down the list get theirs as you scroll.

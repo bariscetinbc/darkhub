@@ -640,11 +640,10 @@ fn edit(s: &Shared, what: &str) {
                 let js = format!(
                     "(() => {{ const t = {}; if (!document.execCommand('insertText', false, t)) {{ const a = document.activeElement; \
                      if (a && typeof a.setRangeText === 'function') {{ a.setRangeText(t, a.selectionStart, a.selectionEnd, 'end'); a.dispatchEvent(new Event('input', {{ bubbles: true }})); }} }} }})()",
-                    serde_json::json!(&*t)
+                    serde_json::json!(t)
                 );
                 frame.execute_java_script(Some(&CefString::from(js.as_str())), Some(&CefString::from("zapdark://paste")), 0);
             });
-            return;
         }
         "copy" | "cut" => {
             // The selection goes to the desktop clipboard first, then the page copies or cuts as usual.

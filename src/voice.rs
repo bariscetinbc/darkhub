@@ -40,8 +40,8 @@ impl Recorder {
         sink.set_property("location", path.to_string_lossy().to_string());
         pipeline.set_state(gst::State::Playing).map_err(|_| "Couldn't open the microphone.".to_string())?;
         // A missing or busy microphone shows up as an error right away.
-        if let Some(bus) = pipeline.bus() {
-            if let Some(msg) = bus.timed_pop_filtered(gst::ClockTime::from_mseconds(300), &[gst::MessageType::Error]) {
+        if let Some(bus) = pipeline.bus()
+            && let Some(msg) = bus.timed_pop_filtered(gst::ClockTime::from_mseconds(300), &[gst::MessageType::Error]) {
                 let _ = pipeline.set_state(gst::State::Null);
                 let _ = std::fs::remove_file(&path);
                 let why = match msg.view() {
@@ -50,7 +50,6 @@ impl Recorder {
                 };
                 return Err(format!("Couldn't open the microphone. {why}"));
             }
-        }
         Ok(Self { pipeline, path, started: Instant::now() })
     }
 

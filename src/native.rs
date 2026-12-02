@@ -43,6 +43,7 @@ pub enum Cmd {
     /// Send text, optionally as a reply to message `reply`.
     Send { chat: String, text: String, reply: Option<String>, mentions: Vec<(String, String)> },
     Vote { chat: String, id: String, options: Vec<String> },
+    CreatePoll { chat: String, question: String, options: Vec<String>, multi: bool },
     Star { chat: String, id: String, on: bool },
     SearchAll(String),
     Starred,
@@ -617,11 +618,10 @@ fn contact_card(display: &str, vcard: &str) -> serde_json::Value {
     let mut phones = Vec::new();
     for line in vcard.lines() {
         let line = line.trim();
-        if name.is_empty() {
-            if let Some(n) = line.strip_prefix("FN:") {
+        if name.is_empty()
+            && let Some(n) = line.strip_prefix("FN:") {
                 name = n.to_string();
             }
-        }
         if line.to_ascii_uppercase().starts_with("TEL") {
             // "TEL;type=CELL;waid=491701234567:+49 170 1234567"
             let waid = line.split(';').find_map(|p| p.strip_prefix("waid=")).map(|w| w.split(':').next().unwrap_or(w).to_string());
@@ -878,7 +878,7 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
             archived: conv.archived.unwrap_or(false),
             marked_unread: conv.marked_as_unread.unwrap_or(false),
             pinned: conv.pinned.map(|p| p as i64 * 1000).unwrap_or(0),
-            mute_until: conv.mute_end_time.map(|m| m as i64).filter(|m| *m != 0).map(|m| if m < 0 || m > 4_000_000_000_000 { -1 } else if m < 100_000_000_000 { m * 1000 } else { m }).unwrap_or(0),
+            mute_until: conv.mute_end_time.map(|m| m as i64).filter(|m| *m != 0).map(|m| if !(0..=4_000_000_000_000).contains(&m) { -1 } else if m < 100_000_000_000 { m * 1000 } else { m }).unwrap_or(0),
             ..Default::default()
         };
         for hm in &conv.messages {
@@ -1357,6 +1357,38 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't vote: {e}"))),
                             }
                         }
+                        Cmd::CreatePoll { chat, question, options, multi } => {
+                            let chat = store.canonical(&chat);
+                            let options: Vec<String> = options.into_iter().map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).take(12).collect();
+                            if question.trim().is_empty() || options.len() < 2 {
+                                js(&sink, "toast", serde_json::json!("A poll needs a question and at least two options."));
+                                continue;
+                            }
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let (c, tx) = (client.clone(), side.clone());
+                            tokio::spawn(async move {
+                                // 1: one answer; 0: as many as people like.
+                                match c.polls().create(jid, question.trim(), &options, if multi { 0 } else { 1 }).await {
+                                    Ok(created) => {
+                                        let msg = Msg {
+                                            id: created.send_result().message_id.to_string(),
+                                            from_me: true,
+                                            ts: chrono_now(),
+                                            status: 1,
+                                            kind: "poll".into(),
+                                            text: question.trim().to_string(),
+                                            extra: serde_json::json!({
+                                                "options": options, "multi": multi, "votes": {},
+                                                "secret": b64(created.secret().as_bytes()), "creator": bare(&created.creator().to_string()),
+                                            }),
+                                            ..Default::default()
+                                        };
+                                        let _ = tx.send(BotEv::Sent { chat, msg });
+                                    }
+                                    Err(e) => { let _ = tx.send(BotEv::Toast(format!("Couldn't create the poll: {e}"))); }
+                                }
+                            });
+                        }
                         Cmd::Star { chat, id, on } => {
                             let chat = store.canonical(&chat);
                             let Some(m) = store.find(&chat, &id).cloned() else { continue };
@@ -1697,13 +1729,12 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 None if !mentioned.is_empty() => reply_message_plain(&text),
                                 None => wa::Message::text(text.clone()),
                             };
-                            if !mentioned.is_empty() {
-                                if let Some(et) = message.extended_text_message.as_option_mut() {
+                            if !mentioned.is_empty()
+                                && let Some(et) = message.extended_text_message.as_option_mut() {
                                     let mut ci = et.context_info.as_option().cloned().unwrap_or_default();
                                     ci.mentioned_jid = mentioned.clone();
                                     et.context_info = MessageField::some(ci);
                                 }
-                            }
                             let timer = store.chats.get(&chat).map(|c| c.ephemeral).unwrap_or(0);
                             match send_with_timer(&client, &jid, message, timer).await {
                                 Ok(sent) => {
@@ -2081,9 +2112,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
                                 js(&sink, "chats", store.list_json());
                                 send_unread(&sink, &store);
-                                if msg.expires > 0 {
-                                    if let Some(c) = store.chats.get_mut(&chat) { c.ephemeral = msg.expires; }
-                                }
+                                if msg.expires > 0
+                                    && let Some(c) = store.chats.get_mut(&chat) { c.ephemeral = msg.expires; }
                                 let muted = chat == STATUS || store.chats.get(&chat).map(|c| c.muted()).unwrap_or(false);
                                 if !msg.from_me && !muted {
                                     let title = store.display_name(&chat);
@@ -2242,11 +2272,10 @@ async fn fetch_avatar(client: &Client, dir: &Path, jid: &str) -> Result<Option<S
     };
     let mut found = ask(if group { ProfilePictureTarget::Group(&j) } else { ProfilePictureTarget::Contact(&j) }).await;
     // A community's picture lives on the community, not its announcement group.
-    if group && !matches!(found, Ok(ProfilePictureLookup::Found(_))) {
-        if let Ok(f @ ProfilePictureLookup::Found(_)) = ask(ProfilePictureTarget::Community(&j)).await {
+    if group && !matches!(found, Ok(ProfilePictureLookup::Found(_)))
+        && let Ok(f @ ProfilePictureLookup::Found(_)) = ask(ProfilePictureTarget::Community(&j)).await {
             found = Ok(f);
         }
-    }
     let url = match found? {
         ProfilePictureLookup::Found(p) => p.url,
         ProfilePictureLookup::NotFound | ProfilePictureLookup::NotAuthorized => return Ok(None),

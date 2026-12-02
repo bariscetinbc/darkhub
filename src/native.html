@@ -231,6 +231,7 @@ input, textarea { font: inherit; color: var(--text); }
 #recTime { font-variant-numeric: tabular-nums; color: var(--text); flex: 1; }
 .fwd { width: 320px; }
 .fwd input { width: 100%; background: var(--surface); border: none; border-radius: 10px; padding: 8px 12px; outline: none; margin-bottom: 6px; }
+.fwd input[type=checkbox] { width: 18px; height: 18px; margin: 0; padding: 0; flex: 0 0 auto; accent-color: var(--accent); }
 .fwd .opts { max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
 .fwd label { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
 .fwd label:hover { background: var(--surface-hover); }
@@ -879,6 +880,30 @@ function fitPop() {
   if (r.bottom > innerHeight - 8) pop.style.top = Math.max(8, innerHeight - r.height - 8) + "px";
   if (r.right > innerWidth - 8) pop.style.left = Math.max(8, innerWidth - r.width - 8) + "px";
 }
+// Create a poll: a question, 2–12 options, one answer or several.
+function showPollForm() {
+  if (!open) return;
+  popFor = { pollForm: true };
+  const opt = (i) => `<input class="po" placeholder="Option ${i}" style="width:100%;margin-top:6px">`;
+  const box = $("composer").getBoundingClientRect();
+  showPopAt(box.left + 20, box.top - 420, `<div class="fwd"><input class="pq" placeholder="Ask a question"><div class="opts">${opt(1)}${opt(2)}${opt(3)}</div>`
+    + `<label style="padding:8px 2px"><input type="checkbox" class="pm"> Allow several answers</label><button class="primary go2" style="width:100%">Send poll</button></div>`);
+  fitPop();
+  pop.querySelector(".pq").focus();
+  // A new empty option appears when the last one is used.
+  pop.querySelector(".opts").addEventListener("input", () => {
+    const all = [...pop.querySelectorAll(".po")];
+    if (all.length < 12 && all[all.length - 1].value.trim()) { all[all.length - 1].insertAdjacentHTML("afterend", opt(all.length + 1)); fitPop(); }
+  });
+  pop.querySelector(".go2").onclick = (e) => {
+    e.stopPropagation();
+    const question = pop.querySelector(".pq").value.trim();
+    const options = [...pop.querySelectorAll(".po")].map((x) => x.value.trim()).filter(Boolean);
+    if (!question || options.length < 2) { toast("Write a question and at least two options."); return; }
+    post({ t: "native", a: "poll", chat: open, question, options, multi: pop.querySelector(".pm").checked });
+    closePop();
+  };
+}
 // Forward: pick up to five chats.
 function showForward(m) {
   popFor = { id: m.id, fwd: true };
@@ -945,6 +970,7 @@ pop.addEventListener("click", (e) => {
   if (act === "save" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: true });
   if (act === "openext" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: false });
   if (act === "older") post({ t: "native", a: "older", chat: open });
+  if (act === "poll") showPollForm();
   if (act === "readall") post({ t: "native", a: "readall" });
   if ((act === "star" || act === "unstar") && m) post({ t: "native", a: "star", chat: open, id: m.id, on: act === "star" });
   if (act === "info" && m) post({ t: "native", a: "info", chat: open, id: m.id });
@@ -960,7 +986,7 @@ pop.addEventListener("click", (e) => {
 document.addEventListener("click", (e) => { if (!pop.contains(e.target)) closePop(); });
 $("moreBtn").onclick = (e) => {
   e.stopPropagation(); popFor = {};
-  showPop($("moreBtn"), `<div class="menu"><button data-menu="older">Load older messages</button><button data-menu="export">Save chat as text file</button></div>`, true);
+  showPop($("moreBtn"), `<div class="menu"><button data-menu="poll">Create poll…</button><button data-menu="older">Load older messages</button><button data-menu="export">Save chat as text file</button></div>`, true);
 };
 
 $("msgs").addEventListener("click", (e) => {
@@ -1323,6 +1349,14 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && /^[1-9,qQrRlL]$/.test(e.key)) { e.preventDefault(); post({ t: "key", k: e.key.toLowerCase() }); }
   if (e.ctrlKey && (e.key === "f" || e.key === "F") && open) { e.preventDefault(); openFind(); return; }
   if (e.ctrlKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); openSwitcher(); return; }
+  // Alt+↑ / Alt+↓: the chat above or below in the list.
+  if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && listShown.length) {
+    e.preventDefault();
+    const i = listShown.findIndex((c) => c.id === open);
+    const next = listShown[Math.max(0, Math.min(listShown.length - 1, i < 0 ? 0 : i + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (next && next.id !== open) { openChat(next.id); const el = [...$("list").querySelectorAll(".chat")].find((x) => x.dataset.id === next.id); if (el) el.scrollIntoView({ block: "nearest" }); }
+    return;
+  }
   if ($("viewer").classList.contains("show")) {
     if (e.key === "Escape") closeViewer();
     if (e.key === "ArrowLeft" && zoom === 1) viewStep(-1);

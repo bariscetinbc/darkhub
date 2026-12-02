@@ -1325,11 +1325,10 @@ impl Shell {
                 let (acc, chat) = rest.split_once(':').unwrap_or((rest, ""));
                 if let Ok(acc) = acc.parse::<u32>() {
                     self.select(acc);
-                    if !chat.is_empty() {
-                        if let Some(v) = self.views.get(&acc) {
+                    if !chat.is_empty()
+                        && let Some(v) = self.views.get(&acc) {
                             let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
                         }
-                    }
                 }
             }
             return;
@@ -1560,6 +1559,12 @@ impl Shell {
                 mentions: v["mentions"].as_array().map(|a| a.iter().filter_map(|m| Some((m["id"].as_str()?.to_string(), m["name"].as_str()?.to_string()))).collect()).unwrap_or_default(),
             },
             (_, Some("vote")) => native::Cmd::Vote { chat: s("chat"), id: s("id"), options: v["options"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() },
+            (_, Some("poll")) => native::Cmd::CreatePoll {
+                chat: s("chat"),
+                question: s("question"),
+                options: v["options"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+                multi: v["multi"].as_bool().unwrap_or(false),
+            },
             (_, Some("star")) => native::Cmd::Star { chat: s("chat"), id: s("id"), on: v["on"].as_bool().unwrap_or(true) },
             (_, Some("searchall")) => native::Cmd::SearchAll(s("q")),
             (_, Some("starred")) => native::Cmd::Starred,
@@ -1632,7 +1637,10 @@ impl Shell {
             {"id":"n","me":false,"kind":"contact","text":"Lena","ts":now-62,"sender":"","extra":{"contacts":[{"name":"Lena Fischer","phones":[{"shown":"+49 170 1234567","wa":"491701234567"}]}]}},
             {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
-        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_PANEL").is_some() {
+        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_POLL").is_some() {
+                ";setTimeout(() => { document.getElementById('moreBtn').click(); document.querySelector('#pop [data-menu=poll]').click(); \
+                 document.querySelector('#pop .pq').value = 'Where shall we eat?'; const o = document.querySelectorAll('#pop .po'); o[0].value = 'Pizza'; o[1].value = 'Sushi'; }, 300)"
+            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_PANEL").is_some() {
                 // Development check of the details panel.
                 ";setTimeout(() => { document.getElementById('cav').click(); zdNative.groupInfo({chat: '1@s.whatsapp.net', group: true, name: 'Maya', \
                  desc: 'Dinner club 🍝', ephemeral: 604800, members: [{id: 'a', name: 'Maya', admin: true, number: '+491701111111'}, \
@@ -1887,11 +1895,10 @@ impl Shell {
         }
         let p = self.proxy.clone();
         dialog.connect_response(move |d, r| {
-            if r == gtk::ResponseType::Accept {
-                if let Some(f) = d.filename() {
+            if r == gtk::ResponseType::Accept
+                && let Some(f) = d.filename() {
                     let _ = p.send_event(Ev::Menu(id, format!("backup:{}:{}", if backup { "save" } else { "load" }, f.display())));
                 }
-            }
         });
         dialog.show();
         let keep = dialog.clone();
@@ -2597,13 +2604,12 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                         Some("phone") => {
                             shell.open_settings_page("chat");
                         }
-                        Some("inbox") => {
-                            if !shell.locked {
+                        Some("inbox")
+                            if !shell.locked => {
                                 shell.in_settings = false;
                                 shell.in_inbox = !shell.in_inbox;
                                 shell.show_selected();
                             }
-                        }
                         _ => {}
                     }
                 }
