@@ -497,7 +497,7 @@ function renderList() {
   $("list").innerHTML = head + shown.map((c) => `<div class="chat${c.id === open ? " sel" : ""}${c.unread || c.marked ? " unread" : ""}" data-id="${esc(c.id)}">
     ${avatar(c)}
     <div class="meta"><div class="row"><span class="name">${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
-    <div class="row"><span class="last">${draftOf(c.id) && c.id !== open ? `<span class="draft">Draft:</span> ${esc(draftOf(c.id))}` : (c.last_me ? "You: " : "") + esc(c.last || "")}</span><span class="icons">${c.muted ? '<span title="Muted">🔕</span>' : ""}${c.pinned ? '<span title="Pinned">📌</span>' : ""}</span>${c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread}</span>` : c.marked ? `<span class="badge dot${c.muted ? " muted" : ""}" title="Marked as unread"></span>` : ""}</div></div></div>`).join("");
+    <div class="row"><span class="last">${draftOf(c.id) && c.id !== open ? `<span class="draft">Draft:</span> ${esc(draftOf(c.id))}` : (c.last_me ? "You: " : "") + esc(c.last || "")}</span><span class="icons">${reminderFor(c.id) ? `<span title="Reminder ${esc(whenAt(reminderFor(c.id).at))}">⏰</span>` : ""}${c.muted ? '<span title="Muted">🔕</span>' : ""}${c.pinned ? '<span title="Pinned">📌</span>' : ""}</span>${c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread}</span>` : c.marked ? `<span class="badge dot${c.muted ? " muted" : ""}" title="Marked as unread"></span>` : ""}</div></div></div>`).join("");
 }
 $("search").oninput = renderList;
 // Filters: all chats, unread, groups or people.
@@ -522,6 +522,29 @@ function wantAvatars(list) {
 // Small settings live with the account in DarkHub (this page has no storage of its own).
 let prefs = {};
 const prefTimers = {};
+// Reminders (like Beeper's): the engine sends a notification when one is due, on every device it runs.
+function reminders() { try { return JSON.parse(prefs["reminders"] || "[]"); } catch (_) { return []; } }
+function reminderFor(chat) { return reminders().find((r) => r.chat === chat); }
+function whenAt(secs) {
+  const d = new Date(secs * 1000), today = new Date().toDateString() === d.toDateString();
+  return (today ? "" : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " ") + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+function setReminder(chat, how) {
+  const list = reminders().filter((r) => r.chat !== chat);
+  const d = new Date(), at = (x) => Math.floor(x.getTime() / 1000);
+  let when = 0;
+  if (how === "1h") when = at(new Date(Date.now() + 3600e3));
+  else if (how === "eve") { d.setHours(d.getHours() >= 18 ? d.getHours() + 2 : 18, 0, 0, 0); when = at(d); }
+  else if (how === "morn") { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); when = at(d); }
+  else if (how === "week") { d.setDate(d.getDate() + 7); d.setHours(9, 0, 0, 0); when = at(d); }
+  if (when) list.push({ chat, at: when });
+  // Saved at once (not after the usual pause) so a reminder is never lost.
+  prefs["reminders"] = list.length ? JSON.stringify(list) : "";
+  if (!list.length) delete prefs["reminders"];
+  post({ t: "native", a: "pref", key: "reminders", value: list.length ? JSON.stringify(list) : "" });
+  renderList();
+  toast(when ? "I'll remind you " + whenAt(when) + "." : "Reminder cancelled.");
+}
 function setPref(key, value) {
   if ((prefs[key] || "") === (value || "")) return;
   if (value) prefs[key] = value; else delete prefs[key];
@@ -561,6 +584,9 @@ $("list").addEventListener("contextmenu", (e) => {
     : '<button data-chat="mute" data-hours="8">Mute for 8 hours</button><button data-chat="mute" data-hours="168">Mute for a week</button><button data-chat="mute" data-hours="0">Mute always</button>';
   h += c.archived ? '<button data-chat="unarchive">Unarchive</button>' : '<button data-chat="archive">Archive</button>';
   h += c.unread || c.marked ? '<button data-chat="read">Mark as read</button>' : '<button data-chat="unread">Mark as unread</button>';
+  const r = reminderFor(c.id);
+  h += r ? `<button data-remind="0">⏰ Cancel reminder (${esc(whenAt(r.at))})</button>`
+    : '<button data-remind="1h">⏰ Remind me in an hour</button><button data-remind="eve">⏰ Remind me this evening</button><button data-remind="morn">⏰ Remind me tomorrow morning</button><button data-remind="week">⏰ Remind me next week</button>';
   showPopAt(e.clientX, e.clientY, h + "</div>");
 });
 $("listMore").onclick = (e) => {
@@ -3094,6 +3120,7 @@ pop.addEventListener("click", (e) => {
     $("text").value = ""; grow(); saveDraft(); closePop(); return;
   }
   if (b.dataset.sticker) { post({ t: "native", a: "sendsticker", chat: open, from: b.dataset.from, id: b.dataset.sticker }); closePop(); return; }
+  if (b.dataset.remind && popFor.chat) { setReminder(popFor.chat, b.dataset.remind); closePop(); return; }
   if (b.dataset.chat) {
     post({ t: "native", a: "chat", chat: popFor.chat, action: b.dataset.chat, hours: +(b.dataset.hours || 0) });
     closePop(); return;

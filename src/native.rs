@@ -24,9 +24,9 @@ pub enum Update {
     Js(String),
     /// Unread chats, for the badge, and the unread chats themselves (for "All unread").
     Unread(u32),
-    UnreadChats(serde_json::Value),
+    UnreadChats(#[cfg_attr(not(target_os = "android"), allow(dead_code))] serde_json::Value),
     /// The whole chat list (for a unified inbox across accounts, like on Android).
-    Chats(#[cfg_attr(not(target_os = "android"), allow(dead_code))] serde_json::Value),
+    Chats(serde_json::Value),
     /// Whether the account still has to be linked.
     NeedsLogin(bool),
     /// A new message for a desktop notification.
@@ -2194,6 +2194,28 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 }
                 _ = tick.tick() => {
                     let now = chrono_now();
+                    // Chat reminders ("Remind me about this chat"): a notification when due, then gone.
+                    if let Some(raw) = store.prefs.get("reminders").cloned()
+                        && let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
+                        && list.iter().any(|r| r["at"].as_i64().unwrap_or(0) <= now)
+                    {
+                        let (due, keep): (Vec<_>, Vec<_>) = list.into_iter().partition(|r| r["at"].as_i64().unwrap_or(0) <= now);
+                        for r in due {
+                            let Some(chat) = r["chat"].as_str().filter(|c| !c.is_empty()) else { continue };
+                            let nid = next_note;
+                            next_note += 1;
+                            js(&sink, "note", serde_json::json!([nid, chat]));
+                            let body = r["note"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or("You asked to be reminded about this chat.").to_string();
+                            sink(Update::Notify { nid, title: format!("⏰ {}", store.display_name(chat)), body });
+                        }
+                        if keep.is_empty() {
+                            store.prefs.remove("reminders");
+                        } else {
+                            store.prefs.insert("reminders".into(), serde_json::Value::Array(keep).to_string());
+                        }
+                        js(&sink, "prefs", serde_json::json!(store.prefs));
+                        dirty_since.get_or_insert_with(Instant::now);
+                    }
                     if store.scheduled.iter().any(|s| s.at <= now) && status["state"] == "ready" {
                         let due: Vec<Scheduled> = store.scheduled.iter().filter(|s| s.at <= now).cloned().collect();
                         store.scheduled.retain(|s| s.at > now);

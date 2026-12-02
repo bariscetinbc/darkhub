@@ -123,6 +123,13 @@ html, body, aside, header, .card, .page, .page .ic, .search, .btn, input, select
 @keyframes fadeOut { to { opacity:0; transform: translateX(-12px); } }
 @keyframes shake { 0%,100% { transform:none; } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+#pw { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 50; }
+#pw.show { display: flex; }
+#pw .box { background: var(--panel, #111); border: 1px solid var(--outline, #222); border-radius: 14px; padding: 22px; width: min(420px, 90vw); }
+#pw h3 { margin: 0 0 6px; font-size: 17px; }
+#pw p { margin: 0 0 14px; opacity: .75; font-size: 13.5px; line-height: 1.45; }
+#pw input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--outline, #333); background: var(--surface, #1a1a1a); color: inherit; font: inherit; margin-bottom: 8px; }
+#pw .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 </style></head>
 <body>
 <div id="app">
@@ -218,6 +225,29 @@ function text(parent, key, label, help, placeholder, type, width) {
   let tmr; i.oninput = () => { clearTimeout(tmr); tmr = setTimeout(() => set(key, i.value), 400); };
   return row(parent, label, help, i);
 }
+// Backups: an optional password (asked twice when making one), then the file is chosen.
+function askPassword(making, done) {
+  let box = document.getElementById("pw");
+  if (!box) { box = el("div"); box.id = "pw"; document.body.appendChild(box); }
+  box.innerHTML = "";
+  const inner = el("div", "box");
+  inner.append(el("h3", null, making ? "Lock the backup with a password?" : "Restore a backup"),
+    el("p", null, making ? "Anyone with the file can read your chats unless it has a password. Leave it empty for no password. A forgotten password can't be recovered."
+      : "If the backup has a password, type it here. Leave it empty for a backup without one."));
+  const p1 = el("input"); p1.type = "password"; p1.placeholder = "Password (optional)";
+  const p2 = el("input"); p2.type = "password"; p2.placeholder = "Type it again";
+  inner.append(p1); if (making) inner.append(p2);
+  const acts = el("div", "acts");
+  const close = () => box.classList.remove("show");
+  const go = () => {
+    if (making && p1.value !== p2.value) { toast("The two passwords aren't the same."); return; }
+    close(); done(p1.value);
+  };
+  acts.append(button("Cancel", "outline", close), button(making ? "Choose where to save…" : "Choose the file…", "", go));
+  inner.append(acts); box.append(inner);
+  for (const i of [p1, p2]) i.onkeydown = (e) => { if (e.key === "Enter") go(); if (e.key === "Escape") close(); };
+  box.classList.add("show"); p1.focus();
+}
 function button(label, cls, fn) { const b = el("button", "btn " + (cls || ""), label); b.onclick = fn; return b; }
 function group(...items) { const d = el("div"); d.style.display = "flex"; d.style.gap = "8px"; for (const i of items) d.appendChild(i); return d; }
 function enable(rows, on) { for (const r of rows) r.classList.toggle("dis", !on); }
@@ -292,9 +322,9 @@ function pAccounts(c) {
       if (a.engine === "chromium" || a.engine === "chrome" || (!a.engine && a.service === "teams")) ua.style.display = "none";  // Chromium uses its own identity
     } else eng.style.display = "none";
     if (native) {
-      const bk = button("Back up…", "outline", () => post({ t: "acct_backup", id: a.id }));
+      const bk = button("Back up…", "outline", () => askPassword(true, (pw) => post({ t: "acct_backup", id: a.id, password: pw })));
       bk.title = "Save this account's link, chats and media to one file";
-      const rs = button("Restore…", "outline", () => post({ t: "acct_restore", id: a.id }));
+      const rs = button("Restore…", "outline", () => askPassword(false, (pw) => post({ t: "acct_restore", id: a.id, password: pw })));
       rs.title = "Replace this account's data with a backup file";
       r2.append(lab("On"), on, lab("Notifications"), nt, el("div", "grow"), bk, rs, reset, eng, ua);
     } else

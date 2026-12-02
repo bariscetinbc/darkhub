@@ -184,7 +184,12 @@ function render() {
   $("main").innerHTML = tab === "inbox" ? inbox() : tab === "accounts" ? accountsPage() : addPage();
   for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabAdd", "add"]]) $(id).classList.toggle("on", tab === t);
 }
-function go(t) { tab = t; render(); $("main").scrollTop = 0; }
+function go(t) {
+  // On the computer, accounts are added and managed in Settings.
+  if (window.zdDesktop && t !== "inbox") { post({ t: "add" }); return; }
+  tab = t; render(); $("main").scrollTop = 0;
+}
+if (window.zdDesktop) document.querySelector("header h1").textContent = "Inbox";
 $("tabInbox").onclick = () => go("inbox");
 $("tabAccounts").onclick = () => go("accounts");
 $("tabAdd").onclick = () => go("add");
@@ -226,7 +231,14 @@ $("main").addEventListener("touchstart", (e) => {
 }, { passive: true });
 $("main").addEventListener("touchmove", (e) => { const t = e.touches[0]; if (lpStart && Math.hypot(t.clientX - lpStart.x, t.clientY - lpStart.y) > 10) clearTimeout(lpTimer); }, { passive: true });
 $("main").addEventListener("touchend", (e) => { clearTimeout(lpTimer); if (lpFired) e.preventDefault(); });
-$("main").addEventListener("contextmenu", (e) => e.preventDefault());
+// Right-click (computers) does what a long-press does on a phone.
+$("main").addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  const row = e.target.closest(".row[data-chat]"); if (!row || share || lpFired) return;
+  const a = acct(+row.dataset.open), c = a && (chats[a.id] || []).find((x) => x.id === row.dataset.chat);
+  if (c) openSheet(a, c);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("sheet").classList.contains("show")) closeSheet(); });
 $("main").onclick = (e) => {
   if (lpFired) { lpFired = false; return; }
   if (e.target.closest("[data-battery]")) { post({ t: "battery" }); return; }

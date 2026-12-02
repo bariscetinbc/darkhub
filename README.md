@@ -20,8 +20,10 @@ Several accounts, tray, notifications and a true AMOLED black theme. Written in 
   messages, profile pictures, group details, pin / mute / archive (synced with the phone) and notifications.
   Built on [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) (MIT).
 - **Teams with calls (Linux)** – drawn by a built-in Chromium inside the window, so calls and meetings work.
-- **App lock, do not disturb, "All unread"** – a PIN lock, quiet hours, and one list of unread chats from every
-  account.
+- **Unified inbox** – every chat from every account in one list (like Beeper, with no server in between),
+  with search and filters; on the computer and on Android.
+- **Reminders and safe backups** – "remind me about this chat", and backups locked with a password.
+- **App lock, do not disturb** – a PIN lock and quiet hours for notifications.
 - **Darker look** – Midnight and AMOLED black themes that also recolour WhatsApp's chats, plus Dark,
   Light and System. Pick an accent colour.
 - **Everything in one window** – an account bar on the left (Small to Extra large), with unread badges,

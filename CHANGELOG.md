@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0 (2026-12-02)
+
+- **Unified inbox on the computer** (like Beeper): the inbox button in the left bar now shows every chat
+  of every account in one list, newest first, with search, filters (Unread, Groups, each account,
+  Archived) and network badges. Right-click a chat to mark it read or unread, pin, mute or archive (synced
+  with the phone). It's the same inbox as the Android app.
+- **Reminders**: right-click (or long-press) a chat → *Remind me in an hour / this evening / tomorrow
+  morning / next week*. A notification comes when it's due, and ⏰ marks the chat until then.
+- **Backups with a password**: Settings → Accounts → *Back up…* can lock the file with a password
+  (Argon2id and AES-256-GCM). Restoring asks for it.
+- Fixed: restoring a backup removed the account's data before checking the file, so a wrong file
+  could empty the account. It's now unpacked separately first and only swapped in when it's good.
+- Android 2.0.0 (same version as the computer from now on).
+
 ## 1.6.0 (2026-12-02)
 
 - **Emoji, done properly**: every current emoji (about 1,900, Unicode's full list) in the picker, with

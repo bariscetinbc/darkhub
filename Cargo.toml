@@ -1,6 +1,6 @@
 [package]
 name = "darkhub"
-version = "1.6.0"
+version = "2.0.0"
 edition = "2024"
 description = "A darker desktop app for WhatsApp Web and other messengers, with several accounts, tray, notifications and AMOLED black"
 license = "GPL-2.0-or-later"
@@ -23,6 +23,10 @@ tao = "0.38.0"
 wry = "0.58.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Backups with a password: Argon2id turns the password into a key, AES-256-GCM seals the file.
+argon2 = "0.5"
+aes-gcm = "0.10"
+getrandom = "0.2"
 # Native WhatsApp: the whatsapp-rust library (MIT) speaks WhatsApp's own protocol, no browser.
 whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "719f29498124acaede51c555c8f1c7a1c423fb3d" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

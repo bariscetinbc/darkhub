@@ -12,8 +12,8 @@ android {
         applicationId = "app.darkhub"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "2.0.0"
     }
 
     // One APK per processor: phones get only the arm64 engine (half the download); x86_64 is for emulators.

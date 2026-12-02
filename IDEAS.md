@@ -4,6 +4,7 @@ Effort: **S** small (an hour or two), **M** medium (a day), **L** large (several
 
 ## Done
 
+- 2.0.0: unified inbox on the computer, chat reminders, backups with a password.
 - 1.5.0: create polls; Alt+↑ / Alt+↓ between chats.
 - Chat filters, drafts per chat, search in a chat (Ctrl+F), search across all chats.
 - Pin, mute, archive, mark read / unread, mark all read — synced with the phone.
@@ -52,7 +53,6 @@ Effort: **S** small (an hour or two), **M** medium (a day), **L** large (several
 | Native WhatsApp on Windows and macOS | The in-window WhatsApp everywhere, not only on Linux | L |
 | WhatsApp calls (voice, then video) | Call from DarkHub itself; whatsapp-rust has early call support | L |
 | Telegram native (TDLib) | A real Telegram client in the window, like native WhatsApp | L |
-| End-to-end encrypted backups | Back up to a file or cloud folder with your own password | M |
 | Plugin / script API | Let people add their own buttons and automations safely | L |
 
 ## Android next steps
@@ -71,7 +71,6 @@ Effort: **S** small (an hour or two), **M** medium (a day), **L** large (several
 | Calls (voice, video) | whatsapp-rust's call support is still early | L |
 | Communities and channels | Needs new parts of the WhatsApp protocol | L |
 | View-once photos, pinned messages in a chat | Need new message kinds from the engine | M |
-| Reminders / snooze a chat (Beeper) | Bring a chat back at a chosen time | S |
 | Merge the same person across networks (Beeper) | One contact for their WhatsApp and Telegram | M |
 | GIF search | Needs an outside GIF service and a key | M |
 
