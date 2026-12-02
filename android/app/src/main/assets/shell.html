@@ -21,6 +21,8 @@ header h1 b { color: var(--accent); }
 main { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
 .row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 14px; }
 .row:active { background: var(--hover); }
+/* Rows below the screen aren't laid out or drawn until scrolled to. */
+#main .row { content-visibility: auto; contain-intrinsic-size: auto 70px; }
 .av { position: relative; flex: 0 0 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 19px; color: #fff; }
 .av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .net { position: absolute; right: -3px; bottom: -3px; min-width: 20px; height: 20px; border-radius: 7px; border: 2px solid var(--bg); color: #fff;
@@ -184,6 +186,13 @@ function render() {
   $("main").innerHTML = tab === "inbox" ? inbox() : tab === "accounts" ? accountsPage() : addPage();
   for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabAdd", "add"]]) $(id).classList.toggle("on", tab === t);
 }
+// Updates arriving close together are drawn once, on the next frame.
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; render(); });
+}
 function go(t) {
   // On the computer, accounts are added and managed in Settings.
   if (window.zdDesktop && t !== "inbox") { post({ t: "add" }); return; }
@@ -193,7 +202,7 @@ if (window.zdDesktop) document.querySelector("header h1").textContent = "Inbox";
 $("tabInbox").onclick = () => go("inbox");
 $("tabAccounts").onclick = () => go("accounts");
 $("tabAdd").onclick = () => go("add");
-$("search").oninput = render;
+$("search").oninput = scheduleRender;
 $("chips").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; render(); } };
 $("shareX").onclick = () => { share = null; post({ t: "shareCancel" }); render(); };
 // Long-press a chat: mark read or unread, pin, mute, archive — synced with the phone it belongs to.
@@ -263,11 +272,11 @@ $("main").onclick = (e) => {
 };
 
 window.hub = {
-  accounts(list, svcs, more) { accounts = list; services = svcs; info = more || {}; if (!SPECIAL.includes(filter) && !acct(+filter)) filter = "all"; render(); },
+  accounts(list, svcs, more) { accounts = list; services = svcs; info = more || {}; if (!SPECIAL.includes(filter) && !acct(+filter)) filter = "all"; scheduleRender(); },
   share(what) { share = what; tab = "inbox"; filter = "all"; $("search").value = ""; render(); if (!accounts.some((a) => a.native)) toast("Add a WhatsApp account first to share to it."); },
   toast,
-  chats(id, list) { chats[id] = list; if (tab === "inbox") render(); },
-  login(id, needed) { needsLogin[id] = needed; if (tab === "inbox") render(); },
+  chats(id, list) { chats[id] = list; if (tab === "inbox") scheduleRender(); },
+  login(id, needed) { needsLogin[id] = needed; if (tab === "inbox") scheduleRender(); },
   removed(id) { delete chats[id]; delete needsLogin[id]; render(); },
   back() { if ($("sheet").classList.contains("show")) { closeSheet(); return true; } if (share) { share = null; post({ t: "shareCancel" }); render(); return true; } if (tab !== "inbox") { go("inbox"); return true; } if (filter !== "all" || $("search").value) { filter = "all"; $("search").value = ""; render(); return true; } return false; },
 };

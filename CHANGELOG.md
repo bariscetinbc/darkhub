@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Faster phone app** (Android 2.0.1): web accounts (Telegram, Teams, Slack…) load the first time you open
+  them instead of all at start-up, so they no longer slow down the inbox and chats; chat-list updates,
+  which come in bursts while chats sync, are gathered off the screen's thread and drawn once per frame
+  (300 updates: about 3 seconds of stutter before, one redraw now); the inbox is only redrawn while it's
+  on screen; rows out of view aren't drawn; the WhatsApp engine is built for speed again.
+- Computer: the chat list is drawn once per frame too.
+
 ## 2.0.0 (2026-12-02)
 
 - **Unified inbox on the computer** (like Beeper): the inbox button in the left bar now shows every chat

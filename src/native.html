@@ -55,6 +55,8 @@ input, textarea { font: inherit; color: var(--text); }
 #search { margin: 0 14px 10px; background: var(--surface); border: none; border-radius: 10px; padding: 9px 14px; outline: none; }
 #list { flex: 1; overflow-y: auto; padding: 2px 8px 10px; scrollbar-width: thin; scrollbar-color: var(--surface-active) transparent; }
 .chat { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 12px; cursor: pointer; transition: background-color .15s; }
+/* Long chat lists: rows out of view aren't laid out or drawn until scrolled to. */
+#list .chat { content-visibility: auto; contain-intrinsic-size: auto 66px; }
 .chat:hover { background: var(--surface-hover); }
 .chat.sel { background: var(--surface-active); }
 .av { flex: 0 0 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
@@ -480,6 +482,13 @@ $("phoneForm").onsubmit = (e) => {
   post({ t: "native", a: "phone", phone: p });
 };
 
+// Chat lists come again with every change (many a second while chats sync): drawn once per frame.
+let listQueued = false;
+function listSoon() {
+  if (listQueued) return;
+  listQueued = true;
+  requestAnimationFrame(() => { listQueued = false; renderList(); });
+}
 function renderList() {
   const q = $("search").value.trim().toLowerCase();
   const keep = { all: () => true, unread: (c) => c.unread > 0 || c.marked, groups: (c) => c.group, people: (c) => !c.group }[filter];
@@ -3448,7 +3457,7 @@ window.zdNative = {
     }
     if (linked) $("offline").classList.add("hidden");
   },
-  chats(list) { chats = list || []; renderList(); if (open) { const c = chats.find((x) => x.id === open); if (c) { $("title").textContent = c.name; setHeader(c, open); } } },
+  chats(list) { chats = list || []; listSoon(); if (open) { const c = chats.find((x) => x.id === open); if (c) { $("title").textContent = c.name; setHeader(c, open); } } },
   messages(d) {
     if (d.chat !== open) return;
     lastDay = ""; lastWho = null; msgs = {};

@@ -24,8 +24,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 jni = "0.21"
 
 [profile.release]
-# Phones download this: smaller beats the last few percent of speed (the engine mostly waits on the network).
-opt-level = "s"
+# Full speed: decrypting and sorting thousands of messages while chats sync runs on the phone's own
+# processor, and a size-tuned build made that noticeably slower.
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true

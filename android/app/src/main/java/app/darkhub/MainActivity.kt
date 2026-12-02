@@ -42,6 +42,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A messaging network DarkHub can show. Native accounts run the engine; the others are web pages. */
 data class Service(val id: String, val label: String, val url: String, val mark: String, val color: String)
@@ -86,13 +88,18 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var shell: WebView
     private val accounts = mutableListOf<Account>()
-    private val loaded = HashMap<Int, Loaded>()
+    private val loaded = ConcurrentHashMap<Int, Loaded>()
     /** Notifications from native accounts: id → (account, chat note id). */
     private val threads = HashMap<String, Thread>()
     private var recorder: MediaRecorder? = null
     private var pendingShare: Share? = null
     /** The latest chat list and link state per account, given again whenever the inbox page (re)loads. */
-    private val lastChats = HashMap<Int, String>()
+    private val lastChats = ConcurrentHashMap<Int, String>()
+    /** Chat lists waiting to be drawn: only the newest of each is, a few times a second at most. */
+    private val pendingPageChats = ConcurrentHashMap<Int, String>()
+    private val inboxChatsDirty: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    @Volatile private var accountsDirty = false
+    private val flushQueued = AtomicBoolean(false)
     private val lastLogin = HashMap<Int, String>()
     private var shellReady = false
     private var showing: Int? = null
@@ -132,7 +139,9 @@ class MainActivity : Activity() {
 
         loadAccounts()
         shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText(), "text/html", "utf-8", null)
-        for (a in accounts) load(a)
+        // WhatsApp connects at once; web accounts (heavy sites) load the first time they're opened,
+        // so they don't slow down the inbox and chats they share the browser engine with.
+        for (a in accounts) if (service(a.service).id == "whatsapp-native") load(a)
         keepAlive()
         handleIntent(intent)
     }
@@ -247,7 +256,7 @@ class MainActivity : Activity() {
             view.addJavascriptInterface(PageBridge(a.id), "ipcBridge")
             val dir = File(accountDir(a.id), "native").apply { mkdirs() }
             l.handle = Native.start(dir.absolutePath, "DarkHub", object : Native.Callback {
-                override fun onUpdate(kind: String, payload: String) = runOnUiThread { fromEngine(a.id, kind, payload) }
+                override fun onUpdate(kind: String, payload: String) = fromEngineThread(a.id, kind, payload)
             })
             view.loadDataWithBaseURL(base, nativePage(a), "text/html", "utf-8", null)
         } else {
@@ -274,20 +283,46 @@ class MainActivity : Activity() {
 
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-    /** An update from a native account's engine. */
+    /**
+     * An update from a native account's engine, on the engine's thread. The big ones (whole chat
+     * lists, sent again with every change) are prepared here and gathered, so the screen's thread
+     * draws only the newest list a few times a second instead of every one.
+     */
+    private fun fromEngineThread(id: Int, kind: String, payload: String) {
+        // Media addresses become this account's own (served from its folder).
+        val fixed = if (kind == "js" || kind == "chats") payload.replace("zdm://media/", "${base}a$id/") else payload
+        when {
+            kind == "js" && fixed.startsWith(CHATS_JS) -> { pendingPageChats[id] = fixed; scheduleFlush() }
+            kind == "chats" -> { lastChats[id] = fixed; inboxChatsDirty.add(id); scheduleFlush() }
+            kind == "unread" -> { loaded[id]?.unread = fixed.toIntOrNull() ?: 0; accountsDirty = true; scheduleFlush() }
+            else -> runOnUiThread { fromEngine(id, kind, fixed) }
+        }
+    }
+
     private fun fromEngine(id: Int, kind: String, payload: String) {
         val l = loaded[id] ?: return
         when (kind) {
-            // Media addresses become this account's own (served from its folder).
-            "js" -> l.view.evaluateJavascript(payload.replace("zdm://media/", "${base}a$id/"), null)
-            "unread" -> { l.unread = payload.toIntOrNull() ?: 0; pushAccounts() }
+            "js" -> l.view.evaluateJavascript(payload, null)
             "login" -> { lastLogin[id] = payload; if (shellReady) shell.evaluateJavascript("hub.login($id, $payload)", null) }
-            "chats" -> {
-                val list = payload.replace("zdm://media/", "${base}a$id/")
-                lastChats[id] = list
-                if (shellReady) shell.evaluateJavascript("hub.chats($id, $list)", null)
-            }
             "notify" -> notifyMessage(id, JSONObject(payload))
+        }
+    }
+
+    private fun scheduleFlush() {
+        if (flushQueued.compareAndSet(false, true)) root.postDelayed({ flushQueued.set(false); flush() }, 150)
+    }
+
+    /** Draws what was gathered. The inbox is only redrawn while it's on screen (and when it comes back). */
+    private fun flush() {
+        for (id in pendingPageChats.keys.toList()) {
+            val js = pendingPageChats.remove(id) ?: continue
+            loaded[id]?.view?.evaluateJavascript(js, null)
+        }
+        if (!shellReady || showing != null) return
+        if (accountsDirty) { accountsDirty = false; pushAccounts() }
+        for (id in inboxChatsDirty.toList()) {
+            inboxChatsDirty.remove(id)
+            lastChats[id]?.let { shell.evaluateJavascript("hub.chats($id, $it)", null) }
         }
     }
 
@@ -306,7 +341,10 @@ class MainActivity : Activity() {
 
     /** Shows one account (null: the inbox). */
     private fun show(id: Int?) {
+        // A web account loads the first time it's opened.
+        if (id != null && !loaded.containsKey(id)) accounts.firstOrNull { it.id == id }?.let { load(it) }
         showing = id
+        if (id == null) flush()
         for ((k, l) in loaded) l.view.visibility = if (k == id) View.VISIBLE else View.GONE
         shell.visibility = if (id == null) View.VISIBLE else View.GONE
         if (id != null) loaded[id]?.view?.requestFocus()
@@ -695,6 +733,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** How the engine's whole-chat-list update to a chat page starts (gathered, see fromEngineThread). */
+        const val CHATS_JS = "window.zdNative && zdNative.chats("
+
         /** The running screen, for notification buttons. */
         var current: WeakReference<MainActivity>? = null
 
