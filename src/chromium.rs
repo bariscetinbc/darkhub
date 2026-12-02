@@ -316,6 +316,7 @@ impl View {
             ZdPermission::new(h.clone()),
             ZdDownload::new(h.clone()),
             ZdDialog::new(h.clone()),
+            ZdMenu::new(h.clone()),
         );
         let ok = browser_host_create_browser(
             Some(&window_info),
@@ -538,7 +539,7 @@ fn connect_widget(s: &StdRc<Shared>) {
         // ZapDark's own shortcuts.
         if state.contains(gdk::ModifierType::CONTROL_MASK) && !state.contains(gdk::ModifierType::MOD1_MASK)
             && let Some(c) = keyval.to_unicode().map(|c| c.to_ascii_lowercase())
-                && (c.is_ascii_digit() && c != '0' || matches!(c, ',' | 'q' | 'r')) {
+                && (c.is_ascii_digit() && c != '0' || matches!(c, ',' | 'q' | 'r' | 'l')) {
                     if let Some(s) = w.upgrade() {
                         (s.sink)(PageEvent::Key(c.to_string()));
                     }
@@ -750,6 +751,7 @@ wrap_client! {
         permission: PermissionHandler,
         download: DownloadHandler,
         dialog: DialogHandler,
+        menu: ContextMenuHandler,
     }
 
     impl Client {
@@ -773,6 +775,9 @@ wrap_client! {
         }
         fn dialog_handler(&self) -> Option<DialogHandler> {
             Some(self.dialog.clone())
+        }
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(self.menu.clone())
         }
     }
 }
@@ -1138,6 +1143,70 @@ wrap_dialog_handler! {
             dialog.connect_response(move |_, _| {
                 let _ = &keep;
             });
+            1
+        }
+    }
+}
+
+wrap_context_menu_handler! {
+    struct ZdMenu {
+        h: Handle,
+    }
+
+    impl ContextMenuHandler {
+        // Right-click: a small GTK menu with what fits where you clicked (the page draws no menu of its own here).
+        fn run_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            _model: Option<&mut MenuModel>,
+            callback: Option<&mut RunContextMenuCallback>,
+        ) -> ::std::os::raw::c_int {
+            if let Some(cb) = callback {
+                cb.cancel();
+            }
+            let (Some(frame), Some(params)) = (frame, params) else { return 1 };
+            let frame = frame.clone();
+            let link = CefString::from(&params.link_url()).to_string();
+            let selection = CefString::from(&params.selection_text()).to_string();
+            let editable = params.is_editable() == 1;
+            let menu = gtk::Menu::new();
+            let add = |label: &str, f: Box<dyn Fn()>| {
+                let item = gtk::MenuItem::with_label(label);
+                item.connect_activate(move |_| f());
+                menu.append(&item);
+            };
+            if !link.is_empty() {
+                let l = link.clone();
+                add("Open link in browser", Box::new(move || crate::config::open_external(&l)));
+                let l = link.clone();
+                add("Copy link", Box::new(move || gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&l)));
+            }
+            if editable {
+                let f = frame.clone();
+                add("Cut", Box::new(move || f.cut()));
+            }
+            if editable || !selection.is_empty() {
+                let f = frame.clone();
+                add("Copy", Box::new(move || f.copy()));
+            }
+            if editable {
+                let f = frame.clone();
+                add("Paste", Box::new(move || f.paste()));
+                let f = frame.clone();
+                add("Undo", Box::new(move || f.undo()));
+            }
+            let f = frame.clone();
+            add("Select all", Box::new(move || f.select_all()));
+            if menu.children().is_empty() {
+                return 1;
+            }
+            if let Some(top) = self.h.0.area.toplevel() {
+                menu.set_attach_widget(Some(&top));
+            }
+            menu.show_all();
+            menu.popup_at_pointer(None);
             1
         }
     }

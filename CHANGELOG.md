@@ -2,6 +2,16 @@
 
 ## Next
 
+- Native WhatsApp: **profile pictures**; **group details** (members, admins, description) from the chat
+  header; **@mentions** in groups; **link previews**, **locations** (with a map link) and **contact cards**;
+  **polls** with results and voting; **starred messages** (synced); **message info** (who got and read it);
+  **disappearing messages** timer; **status updates**; **search across all chats**; **scheduled messages**
+  (right-click the send button); **send stickers** you've received; Ctrl+B / Ctrl+I / Ctrl+Shift+X /
+  Ctrl+Shift+M formatting; spell-checking; compact layout; **back up and restore** (Settings → Accounts).
+- Notifications: **Reply** and **Mark as read** buttons; a **sound per account**.
+- **App lock** with a PIN (Settings → Privacy): on start, after being away, or Ctrl+L.
+- **All unread**: one list of unread chats from every account (inbox button in the left bar).
+- Teams: right-click menu with copy, paste and links.
 - Native WhatsApp: **pin, mute and archive chats** and **mark as read / unread** (right-click a chat), plus
   "Mark all as read" — synced with your phone; muted chats don't notify or count in the badge; archived chats
   sit in an "Archived" folder. **Forward** messages to up to five chats. **Record voice messages** with the

@@ -46,7 +46,7 @@ header h2 { font-size:20px; font-weight:600; }
 .seg button { border:none; background:none; color:var(--sec); padding:6px 12px; border-radius:8px; cursor:pointer; }
 .seg button:hover { background:var(--hover); }
 .seg button.on { background:var(--accent); color:var(--on); font-weight:600; }
-.btn { border:none; background:var(--surface); color:var(--text); padding:7px 14px; border-radius:10px; cursor:pointer; }
+.btn { border:none; background:var(--surface); color:var(--text); padding:7px 14px; border-radius:10px; cursor:pointer;  white-space:nowrap; }
 .btn:hover { background:var(--hover); }
 .btn.primary { background:var(--accent); color:var(--on); font-weight:600; border-radius:20px; padding:9px 18px; }
 .btn.outline { background:none; border:1px solid var(--active); color:var(--accent); border-radius:20px; }
@@ -228,7 +228,7 @@ const PAGES = [
   { id: "accounts", icon: "users", title: "Accounts", sub: "Add, rename and remove accounts", render: pAccounts },
   { id: "appearance", icon: "palette", title: "Appearance", sub: "Theme, AMOLED black, accent, scale", render: pAppearance },
   { id: "notifications", icon: "bell", title: "Notifications", sub: "What notifications may show", render: pNotifications },
-  { id: "network", icon: "lock", title: "Privacy and network", sub: "Proxy and WebRTC protection", render: pNetwork },
+  { id: "network", icon: "lock", title: "Privacy and network", sub: "App lock, proxy and WebRTC protection", render: pNetwork },
   { id: "downloads", icon: "download", title: "Downloads and spelling", sub: "Download folder, spell checker", render: pDownloads },
   { id: "permissions", icon: "mic", title: "Permissions", sub: "Microphone, camera, screen sharing", render: pPermissions },
   { id: "startup", icon: "power", title: "System and startup", sub: "Start with the system, closing", render: pStartup },
@@ -268,6 +268,7 @@ function pAccounts(c) {
     box.appendChild(r);
     // second line: on/off, notifications, browser identity
     const r2 = el("div", "row"); r2.style.borderTop = "none"; r2.style.paddingLeft = "56px"; r2.style.minHeight = "40px";
+    r2.style.flexWrap = "wrap"; r2.style.rowGap = "8px";
     const on = el("div", "switch" + (a.enabled ? " on" : "")); on.onclick = () => { a.enabled = !a.enabled; post({ t: "acct_update", id: a.id, field: "enabled", value: a.enabled }); render(); };
     const nt = el("div", "switch" + (a.notifications ? " on" : "")); nt.onclick = () => { a.notifications = !a.notifications; post({ t: "acct_update", id: a.id, field: "notifications", value: a.notifications }); nt.classList.toggle("on", a.notifications); };
     const ua = el("select"); for (const u of S.user_agents) { const o = el("option", null, u); o.value = u; if (a.user_agent === u) o.selected = true; ua.appendChild(o); }
@@ -282,14 +283,21 @@ function pAccounts(c) {
     // Which engine draws a web account (Linux): Chromium can make calls, the system's engine can't.
     const eng = el("select");
     if (!native && S.chromium) {
-      const auto = a.service === "teams" ? "Engine: automatic (Chromium, calls work)" : "Engine: automatic (system, lighter)";
-      for (const [v, t] of [["", auto], ["webkit", "Engine: system (lighter, no calls)"], ["chromium", "Engine: Chromium (calls work)"]]) {
+      const auto = a.service === "teams" ? "Engine: auto (Chromium)" : "Engine: auto (system)";
+      for (const [v, t] of [["", auto], ["webkit", "Engine: system, no calls"], ["chromium", "Engine: Chromium, calls"]]) {
         const o = el("option", null, t); o.value = v; if ((a.engine === "chrome" ? "chromium" : (a.engine || "")) === v) o.selected = true; eng.appendChild(o);
       }
       eng.title = "Calls and screen sharing need Chromium: the browser engine built into Linux has no calling support. Both draw inside this window.";
       eng.onchange = () => post({ t: "acct_update", id: a.id, field: "engine", value: eng.value });
       if (a.engine === "chromium" || a.engine === "chrome" || (!a.engine && a.service === "teams")) ua.style.display = "none";  // Chromium uses its own identity
     } else eng.style.display = "none";
+    if (native) {
+      const bk = button("Back up…", "outline", () => post({ t: "acct_backup", id: a.id }));
+      bk.title = "Save this account's link, chats and media to one file";
+      const rs = button("Restore…", "outline", () => post({ t: "acct_restore", id: a.id }));
+      rs.title = "Replace this account's data with a backup file";
+      r2.append(lab("On"), on, lab("Notifications"), nt, el("div", "grow"), bk, rs, reset, eng, ua);
+    } else
     r2.append(lab("On"), on, lab("Notifications"), nt, el("div", "grow"), reset, eng, ua);
     box.appendChild(r2);
   });
@@ -353,6 +361,8 @@ function pAdd(c) {
 }
 
 function pAppearance(c) {
+  const d = card(c, "Density", "Compact fits more chats and messages on small screens (native WhatsApp).");
+  seg(d, "density", "Spacing", "", [["comfortable", "Comfortable"], ["compact", "Compact"]]);
   let b = card(c, "Theme", "AMOLED is pure black, best for OLED screens. Midnight is near-black.");
   const themes = [["Amoled", "AMOLED black", "#000000"], ["Midnight", "Midnight", "#05090c"], ["Dark", "Dark", "#111b21"], ["Light", "Light", "#f0f2f5"], ["Automatic", "System", "linear-gradient(90deg,#05090c 50%,#f0f2f5 50%)"]];
   const pv = el("div", "preview");
@@ -407,11 +417,40 @@ function pNotifications(c) {
   for (const a of S.settings.accounts) {
     const s = el("div", "switch" + (a.notifications ? " on" : ""));
     s.onclick = () => { a.notifications = !a.notifications; s.classList.toggle("on", a.notifications); post({ t: "acct_update", id: a.id, field: "notifications", value: a.notifications }); };
-    row(b, a.name, "", s);
+    const snd = el("select");
+    for (const [v, t] of [["", "Message (default)"], ["bell", "Bell"], ["complete", "Chime"], ["dialog-information", "Soft"], ["phone-incoming-call", "Ring"], ["none", "Silent"]]) {
+      const o = el("option", null, t); o.value = v; if ((a.sound || "") === v) o.selected = true; snd.appendChild(o);
+    }
+    snd.title = "Sound for this account's notifications";
+    snd.onchange = () => { a.sound = snd.value; post({ t: "acct_update", id: a.id, field: "sound", value: snd.value }); };
+    row(b, a.name, "", group(snd, s));
+  }
+}
+
+function pLock(c) {
+  const b = card(c, "App lock", S.settings.lock_hash ? "A PIN is set. Ctrl+L locks ZapDark at any time." : "Hide your chats behind a PIN when someone else uses this computer.");
+  const pin = el("input"); pin.type = "password"; pin.placeholder = "New PIN (4 or more)"; pin.style.width = "170px";
+  const pin2 = el("input"); pin2.type = "password"; pin2.placeholder = "Repeat it"; pin2.style.width = "130px";
+  const setBtn = button(S.settings.lock_hash ? "Change PIN" : "Set PIN", "primary", () => {
+    if (pin.value.length < 4) { toast("Use at least 4 characters."); return; }
+    if (pin.value !== pin2.value) { toast("The two PINs don't match."); return; }
+    post({ t: "lock_set", pin: pin.value }); pin.value = pin2.value = "";
+  });
+  row(b, "PIN", "Only a scrambled form is stored. If you forget it, delete lock_hash from settings.json.", group(pin, pin2, setBtn));
+  if (S.settings.lock_hash) {
+    toggle(b, "lock_on_start", "Lock when ZapDark starts", "");
+    const idle = el("select");
+    for (const [v, t] of [[0, "Never"], [1, "1 minute"], [5, "5 minutes"], [15, "15 minutes"], [60, "1 hour"]]) {
+      const o = el("option", null, t); o.value = v; if ((S.settings.lock_idle || 0) === v) o.selected = true; idle.appendChild(o);
+    }
+    idle.onchange = () => set("lock_idle", +idle.value);
+    row(b, "Lock after being away", "When the window has been in the background this long.", idle);
+    row(b, "", "", group(button("Lock now", "outline", () => post({ t: "lock_now" })), button("Remove PIN", "outline", () => { post({ t: "lock_clear" }); toast("App lock removed"); })));
   }
 }
 
 function pNetwork(c) {
+  pLock(c);
   let b = card(c, "Proxy", "Route WhatsApp's traffic through a proxy.");
   let rows = [];
   toggle(b, "proxy_enabled", "Use proxy", "", (v) => enable(rows, v));

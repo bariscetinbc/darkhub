@@ -10,6 +10,8 @@ keywords = ["whatsapp", "messenger", "desktop", "dark-theme"]
 categories = ["gui"]
 
 [dependencies]
+# App-lock PINs and poll option hashes.
+sha2 = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 directories = "6"
 ecolor = "0.37"
@@ -31,6 +33,8 @@ gtk = "0.19"
 cef = { version = "158", default-features = false }
 # Recording voice messages (GStreamer is already needed by the web engine).
 gstreamer = "0.25"
+# Profile pictures (WhatsApp's picture server).
+ureq = "3"
 ksni = { version = "0.3.8", features = ["blocking"] }
 signal-hook = "0.3"
 webkit2gtk = "3"

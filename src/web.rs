@@ -236,7 +236,7 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
   }})({device_name});
 
   document.addEventListener("keydown", function(e) {{
-    if (e.ctrlKey && !e.altKey && !e.shiftKey && (/^[1-9]$/.test(e.key) || e.key === ",")) {{
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && (/^[1-9]$/.test(e.key) || e.key === "," || e.key === "l")) {{
       e.preventDefault(); e.stopPropagation(); post({{ t: "key", k: e.key }});
     }}
   }}, true);
@@ -343,7 +343,8 @@ pub(crate) fn unread_from_title(title: &str) -> u32 {
     0
 }
 
-pub(crate) fn notify(settings: &Settings, account_name: &str, title: &str, body: &str) -> Option<notify_rust::NotificationHandle> {
+/// `sound`: the account's sound ("" default, "none" silent). `actions`: extra buttons (id, label).
+pub(crate) fn notify(settings: &Settings, account_name: &str, title: &str, body: &str, sound: &str, actions: &[(&str, &str)]) -> Option<notify_rust::NotificationHandle> {
     // Off, or inside "Do not disturb" quiet hours.
     if !settings.notifications || settings.quiet_now() {
         return None;
@@ -356,11 +357,18 @@ pub(crate) fn notify(settings: &Settings, account_name: &str, title: &str, body:
     let body = if settings.notify_preview { body.to_string() } else { "New message".into() };
     let mut n = notify_rust::Notification::new();
     n.appname(config::APP_NAME).summary(&summary).body(&body).icon("chat");
-    if settings.notify_sound {
-        n.sound_name("message-new-instant");
+    if settings.notify_sound && sound != "none" {
+        n.sound_name(if sound.is_empty() { "message-new-instant" } else { sound });
     }
     #[cfg(all(unix, not(target_os = "macos")))]
-    n.action("default", "Open");
+    {
+        n.action("default", "Open");
+        for (id, label) in actions {
+            n.action(id, label);
+        }
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    let _ = actions;
     n.show().ok()
 }
 
@@ -552,7 +560,8 @@ pub fn run(id: u32) -> Result<(), Box<dyn std::error::Error>> {
             }
             Event::UserEvent(UserEvent::Notify { title, body }) => {
                 if account.notifications {
-                    let _ = notify(&settings, &name, &title, &body);
+                    let sound = settings.account(id).map(|a| a.sound.clone()).unwrap_or_default();
+                    let _ = notify(&settings, &name, &title, &body, &sound, &[]);
                 }
             }
             Event::UserEvent(UserEvent::Title(t)) => {

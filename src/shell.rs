@@ -206,6 +206,7 @@ body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 
 </style></head><body>
 <div id="accts"></div>
 <div class="spacer"></div>
+<div class="btn" id="inbox" title="All unread"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg></div>
 <div class="btn" id="phone" title="Chat with a phone number"><svg viewBox="0 0 24 24"><path d="M5 4h3l1.5 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></div>
 <div class="btn" id="reload" title="Reload WhatsApp (Ctrl+R)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></div>
 <div class="btn" id="gear" title="Settings (Ctrl+,)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
@@ -276,6 +277,7 @@ document.getElementById("reload").onclick = () => {{
   post({{ t: "reload" }});
 }};
 document.getElementById("phone").onclick = () => post({{ t: "phone" }});
+document.getElementById("inbox").onclick = () => post({{ t: "inbox" }});
 document.addEventListener("keydown", (e) => {{
   if (e.ctrlKey && !e.altKey && (/^[1-9]$/.test(e.key) || e.key === "," || e.key === "q" || e.key === "r")) {{ e.preventDefault(); post({{ t: "key", k: e.key }}); }}
 }});
@@ -370,6 +372,34 @@ popover.zd separator {{ background-color: {outline}; margin: 2px 6px; }}",
     )
 }
 
+/// The app-lock screen.
+fn lock_html(p: &Palette) -> String {
+    format!(
+        r##"<!doctype html><html><head><meta charset="utf-8"><style>
+html,body {{ height:100%; margin:0; background:{win}; color:{text}; font-family: Inter, "Noto Sans", sans-serif; }}
+body {{ display:flex; align-items:center; justify-content:center; }}
+.box {{ text-align:center; animation: in .35s ease-out; }}
+@keyframes in {{ from {{ opacity:0; transform: translateY(10px); }} }}
+.ic {{ font-size:46px; margin-bottom:12px; }}
+h1 {{ font-size:22px; margin:0 0 6px; }} p {{ color:{sec}; margin:0 0 18px; }}
+input {{ font-size:22px; letter-spacing:6px; text-align:center; width:220px; padding:10px; border-radius:12px; border:1px solid {out};
+  background:{panel}; color:{text}; outline:none; }}
+input:focus {{ border-color:{acc}; }}
+button {{ display:block; margin:14px auto 0; border:none; border-radius:20px; padding:10px 28px; background:{acc}; color:{on}; font:600 15px sans-serif; cursor:pointer; }}
+.shake {{ animation: shake .4s; }} @keyframes shake {{ 25% {{ transform:translateX(-8px); }} 75% {{ transform:translateX(8px); }} }}
+#err {{ color:{danger}; min-height:20px; margin-top:10px; }}
+</style></head><body><form class="box" id="f"><div class="ic">🔒</div><h1>ZapDark is locked</h1><p>Type your PIN to open your chats.</p>
+<input id="pin" type="password" autocomplete="off" autofocus><button>Unlock</button><div id="err"></div></form><script>
+const f = document.getElementById("f"), pin = document.getElementById("pin");
+f.onsubmit = (e) => {{ e.preventDefault(); window.ipc.postMessage("unlock:" + pin.value); }};
+window.zdWrong = () => {{ pin.value = ""; f.classList.remove("shake"); void f.offsetWidth; f.classList.add("shake"); document.getElementById("err").textContent = "That's not the PIN."; pin.focus(); }};
+setTimeout(() => pin.focus(), 100);
+</script></body></html>"##,
+        win = hex(p.window), text = hex(p.text), sec = hex(p.secondary), out = hex(p.outline), panel = hex(p.panel),
+        acc = hex(p.accent), on = hex(p.on_accent), danger = hex(p.danger)
+    )
+}
+
 /// Colours of a native WhatsApp account's page, as CSS variables.
 fn native_vars(p: &Palette) -> serde_json::Value {
     serde_json::json!({
@@ -438,6 +468,14 @@ struct Shell {
     shot_parts: Rc<RefCell<(Option<cairo::Surface>, Option<cairo::Surface>, Option<String>)>>,
     shot_requested: bool,
     started: Instant,
+    /// App lock: the window shows only the PIN screen.
+    locked: bool,
+    /// Last time the window had the focus (for locking after being away).
+    last_active: Instant,
+    /// The "All unread" page is showing.
+    in_inbox: bool,
+    /// Native accounts' unread chats, for "All unread".
+    native_unread: HashMap<u32, serde_json::Value>,
 }
 
 impl Shell {
@@ -739,8 +777,9 @@ impl Shell {
         for acc in s.accounts.iter().filter(|a| a.is_native()) {
             if let Some(v) = self.views.get(&acc.id) {
                 let _ = v.webview.evaluate_script(&format!(
-                    "window.zdNative && (zdNative.colors({vars}), zdNative.name({}))",
-                    serde_json::json!(acc.name)
+                    "window.zdNative && (zdNative.colors({vars}), zdNative.name({}), zdNative.density({}))",
+                    serde_json::json!(acc.name),
+                    serde_json::json!(s.density)
                 ));
             }
         }
@@ -847,7 +886,7 @@ impl Shell {
             "set" => {
                 let Some(key) = v["key"].as_str() else { return };
                 let mut j = serde_json::to_value(&self.settings).unwrap_or_default();
-                if j.get(key).is_none() || key == "accounts" {
+                if j.get(key).is_none() || matches!(key, "accounts" | "lock_hash" | "lock_salt") {
                     return;
                 }
                 j[key] = v["value"].clone();
@@ -894,6 +933,30 @@ impl Shell {
             "acct_remove" => {
                 if let Some(id) = v["id"].as_u64() {
                     self.remove_account(id as u32);
+                }
+            }
+            "lock_set" => {
+                let pin = v["pin"].as_str().unwrap_or("").trim().to_string();
+                if pin.chars().count() < 4 {
+                    let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Use at least 4 characters.')");
+                    return;
+                }
+                let mut new = self.settings.clone();
+                new.lock_salt = config::new_salt();
+                new.lock_hash = config::pin_hash(&new.lock_salt, &pin);
+                self.apply_settings(new, true);
+                let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('App lock is on. Ctrl+L locks now.')");
+            }
+            "lock_clear" => {
+                let mut new = self.settings.clone();
+                new.lock_hash.clear();
+                new.lock_salt.clear();
+                self.apply_settings(new, true);
+            }
+            "lock_now" => self.lock(),
+            "acct_backup" | "acct_restore" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.backup_restore(id as u32, v["t"] == "acct_backup");
                 }
             }
             "acct_reset" => {
@@ -1218,6 +1281,49 @@ impl Shell {
 
     fn menu_action(&mut self, id: u32, act: &str) {
         let name = self.settings.account(id).map(|a| a.name.clone()).unwrap_or_default();
+        if let Some(rest) = act.strip_prefix("backup:") {
+            let (how, file) = rest.split_once(':').unwrap_or(("", ""));
+            self.do_backup(id, how == "save", file);
+            return;
+        }
+        if let Some(list) = act.strip_prefix("unreadchats:") {
+            if let Ok(v) = serde_json::from_str(list) {
+                self.native_unread.insert(id, v);
+                if self.in_inbox && !self.locked {
+                    let _ = self.empty.load_html(&self.inbox_html());
+                }
+            }
+            return;
+        }
+        if let Some(msg) = act.strip_prefix("page:") {
+            if let Some(pin) = msg.strip_prefix("unlock:") {
+                self.unlock(pin);
+            } else if let Some(rest) = msg.strip_prefix("inbox:") {
+                let (acc, chat) = rest.split_once(':').unwrap_or((rest, ""));
+                if let Ok(acc) = acc.parse::<u32>() {
+                    self.select(acc);
+                    if !chat.is_empty() {
+                        if let Some(v) = self.views.get(&acc) {
+                            let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if let Some(rest) = act.strip_prefix("notify:") {
+            // A button on a notification: "reply" opens the chat ready to type, "read" marks it read.
+            let (what, nid) = rest.split_once(':').unwrap_or((rest, "0"));
+            if what == "reply" {
+                self.select(id);
+                self.present();
+            }
+            if let Some(v) = self.views.get(&id) {
+                let f = if what == "reply" { "__zdNotifyReply" } else { "__zdNotifyRead" };
+                let _ = v.webview.evaluate_script(&format!("window.{f} && window.{f}({nid})"));
+            }
+            return;
+        }
         if let Some(body) = act.strip_prefix("native:") {
             self.native_msg(id, body);
             return;
@@ -1350,6 +1456,15 @@ impl Shell {
             return;
         };
         let _ = webview.zoom(self.settings.scale.clamp(0.5, 3.0) as f64);
+        {
+            // The composer underlines typos like the web accounts do.
+            use webkit2gtk::{WebContextExt, WebViewExt};
+            if let Some(ctx) = webview.webview().context() {
+                ctx.set_spell_checking_enabled(self.settings.spellcheck);
+                let langs: Vec<&str> = self.settings.spell_languages.iter().map(|x| x.as_str()).collect();
+                ctx.set_spell_checking_languages(&langs);
+            }
+        }
         container.show_all();
         let session = if self.demo {
             None
@@ -1359,6 +1474,7 @@ impl Shell {
                 let ev = match u {
                     native::Update::Js(js) => Ev::NativeJs(id, js),
                     native::Update::Unread(count) => Ev::Unread { id, count },
+                    native::Update::UnreadChats(list) => Ev::Menu(id, format!("unreadchats:{list}")),
                     native::Update::NeedsLogin(needed) => Ev::Login { id, needed },
                     native::Update::Notify { nid, title, body } => Ev::Notify { id, nid, title, body },
                 };
@@ -1407,9 +1523,32 @@ impl Shell {
         }
         let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
         let cmd = match (v["t"].as_str(), v["a"].as_str()) {
-            (Some("ready"), _) => native::Cmd::Ready,
+            (Some("ready"), _) => {
+                if let Some(v) = self.views.get(&id) {
+                    let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.density({})", serde_json::json!(self.settings.density)));
+                }
+                native::Cmd::Ready
+            }
             (_, Some("open")) => native::Cmd::Open(s("chat")),
-            (_, Some("send")) => native::Cmd::Send { chat: s("chat"), text: s("text"), reply: v["reply"].as_str().map(String::from) },
+            (_, Some("send")) => native::Cmd::Send {
+                chat: s("chat"),
+                text: s("text"),
+                reply: v["reply"].as_str().map(String::from),
+                mentions: v["mentions"].as_array().map(|a| a.iter().filter_map(|m| Some((m["id"].as_str()?.to_string(), m["name"].as_str()?.to_string()))).collect()).unwrap_or_default(),
+            },
+            (_, Some("vote")) => native::Cmd::Vote { chat: s("chat"), id: s("id"), options: v["options"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() },
+            (_, Some("star")) => native::Cmd::Star { chat: s("chat"), id: s("id"), on: v["on"].as_bool().unwrap_or(true) },
+            (_, Some("searchall")) => native::Cmd::SearchAll(s("q")),
+            (_, Some("starred")) => native::Cmd::Starred,
+            (_, Some("groupinfo")) => native::Cmd::GroupInfo(s("chat")),
+            (_, Some("timer")) => native::Cmd::SetTimer { chat: s("chat"), secs: v["secs"].as_u64().unwrap_or(0) as u32 },
+            (_, Some("status")) => native::Cmd::Status,
+            (_, Some("schedule")) => native::Cmd::Schedule { chat: s("chat"), text: s("text"), at: v["at"].as_i64().unwrap_or(0) },
+            (_, Some("unschedule")) => native::Cmd::Unschedule(v["id"].as_u64().unwrap_or(0)),
+            (_, Some("info")) => native::Cmd::Info { chat: s("chat"), id: s("id") },
+            (_, Some("avatars")) => native::Cmd::Avatars(v["ids"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()),
+            (_, Some("stickers")) => native::Cmd::Stickers,
+            (_, Some("sendsticker")) => native::Cmd::SendSticker { chat: s("chat"), from: s("from"), id: s("id") },
             (_, Some("seen")) => native::Cmd::Seen(s("chat")),
             (_, Some("media")) => native::Cmd::Media { chat: s("chat"), id: s("id") },
             (_, Some("file")) => native::Cmd::File { chat: s("chat"), id: s("id"), save: v["save"].as_bool().unwrap_or(false) },
@@ -1464,9 +1603,18 @@ impl Shell {
             {"id":"w","me":true,"text":"The view from here","kind":"video","secs":37,"ts":now-250,"sender":"","status":3},
             {"id":"c","me":false,"text":"See you at seven?","ts":now-120,"sender":"","edited":true},
             {"id":"j","me":false,"text":"🎉😄","ts":now-90,"sender":""},
+            {"id":"k","me":false,"kind":"location","text":"Riverside Café","ts":now-80,"sender":"","extra":{"lat":52.52,"lon":13.405,"name":"Riverside Café","address":"Spreeweg 4, Berlin"}},
+            {"id":"l","me":false,"kind":"poll","text":"Which dessert?","ts":now-70,"sender":"","extra":{"options":[{"name":"Tiramisu","n":2,"who":["Maya","You"],"mine":true},{"name":"Cheesecake","n":1,"who":["Jonas"],"mine":false}],"multi":false,"voters":3,"can_vote":true}},
+            {"id":"m","me":true,"text":"Menu: https://example.org/menu","ts":now-65,"sender":"","status":3,"starred":true,"extra":{"preview":{"url":"https://example.org/menu","title":"Riverside Café · Menu","desc":"Seasonal dishes and homemade desserts by the river."}}},
+            {"id":"n","me":false,"kind":"contact","text":"Lena","ts":now-62,"sender":"","extra":{"contacts":[{"name":"Lena Fischer","phones":[{"shown":"+49 170 1234567","wa":"491701234567"}]}]}},
             {"id":"e","me":true,"text":"Perfect 🙌","ts":now-60,"sender":"","status":2},
         ]});
-        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_SWITCH").is_some() {
+        let zoom_check = if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_PANEL").is_some() {
+                // Development check of the details panel.
+                ";setTimeout(() => { document.getElementById('cav').click(); zdNative.groupInfo({chat: '1@s.whatsapp.net', group: true, name: 'Maya', \
+                 desc: 'Dinner club 🍝', ephemeral: 604800, members: [{id: 'a', name: 'Maya', admin: true, number: '+491701111111'}, \
+                 {id: 'b', name: 'You', me: true, number: '+491702222222'}, {id: 'c', name: 'Jonas', number: '+491703333333'}]}); }, 300)"
+            } else if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_DEMO_SWITCH").is_some() {
                 // Development check of the quick switcher and the chat menu.
                 ";setTimeout(() => { const c = document.querySelectorAll('#list .chat')[1]; const r = c.getBoundingClientRect(); \
                  c.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + 120, clientY: r.top + 30})); \
@@ -1511,6 +1659,18 @@ impl Shell {
 
     fn show_selected(&mut self) {
         let id = self.settings.selected;
+        self.rail_box.set_visible(!self.locked);
+        if self.locked {
+            let _ = self.empty.load_html(&lock_html(&self.pal));
+            self.stack.set_visible_child_name("empty");
+            return;
+        }
+        if self.in_inbox && !self.in_settings {
+            let _ = self.empty.load_html(&self.inbox_html());
+            self.stack.set_visible_child_name("empty");
+            self.render_rail();
+            return;
+        }
         if self.in_settings {
             self.stack.set_visible_child_name("settings");
         } else if self.views.contains_key(&id) {
@@ -1533,9 +1693,10 @@ impl Shell {
     }
 
     fn select(&mut self, id: u32) {
-        if self.settings.account(id).is_none() {
+        if self.settings.account(id).is_none() || self.locked {
             return;
         }
+        self.in_inbox = false;
         self.settings.selected = id;
         self.in_settings = false;
         if let Some(acc) = self.settings.account(id).cloned() {
@@ -1687,7 +1848,140 @@ impl Shell {
         self.exit_at = Some(Instant::now() + Duration::from_millis(if self.demo { 0 } else { 1200 }));
     }
 
+    /// Native WhatsApp backup (`backup`) or restore: the account's link, chats and media in one
+    /// .tar.gz file. The connection is stopped while the files are copied, then started again.
+    fn backup_restore(&mut self, id: u32, backup: bool) {
+        let Some(acc) = self.settings.account(id).cloned() else { return };
+        if !acc.is_native() {
+            return;
+        }
+        let action = if backup { gtk::FileChooserAction::Save } else { gtk::FileChooserAction::Open };
+        let title = if backup { "Back up native WhatsApp" } else { "Restore native WhatsApp" };
+        let dialog = gtk::FileChooserNative::new(Some(title), None::<&gtk::Window>, action, None, None);
+        if backup {
+            dialog.set_current_name(&format!("ZapDark {} backup.tar.gz", acc.name));
+            dialog.set_do_overwrite_confirmation(true);
+        }
+        let p = self.proxy.clone();
+        dialog.connect_response(move |d, r| {
+            if r == gtk::ResponseType::Accept {
+                if let Some(f) = d.filename() {
+                    let _ = p.send_event(Ev::Menu(id, format!("backup:{}:{}", if backup { "save" } else { "load" }, f.display())));
+                }
+            }
+        });
+        dialog.show();
+        let keep = dialog.clone();
+        dialog.connect_response(move |_, _| { let _ = &keep; });
+    }
+
+    fn do_backup(&mut self, id: u32, save: bool, file: &str) {
+        let dir = config::account_dir(id);
+        let Some(acc) = self.settings.account(id).cloned() else { return };
+        // Stop the connection so the database is complete on disk.
+        self.unload_account(id);
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_millis(1500) {
+            while gtk::events_pending() {
+                gtk::main_iteration();
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        let ok = if save {
+            std::process::Command::new("tar").arg("-czf").arg(file).arg("-C").arg(&dir).arg("native").status().map(|s| s.success()).unwrap_or(false)
+        } else {
+            let _ = std::fs::remove_dir_all(dir.join("native"));
+            let _ = std::fs::create_dir_all(&dir);
+            std::process::Command::new("tar").arg("-xzf").arg(file).arg("-C").arg(&dir).arg("native").status().map(|s| s.success()).unwrap_or(false)
+        };
+        self.load_account(&acc);
+        self.show_selected();
+        let msg = match (save, ok) {
+            (true, true) => format!("Backed up to {file}. Keep it safe: it holds the account's link and chats."),
+            (false, true) => "Restored. The account reconnects with the restored link and chats.".to_string(),
+            (true, false) => "The backup didn't work.".to_string(),
+            (false, false) => "That file couldn't be restored (it must be a ZapDark native WhatsApp backup).".to_string(),
+        };
+        let _ = self.settings_view.evaluate_script(&format!("window.zdToast && window.zdToast({})", serde_json::json!(msg)));
+    }
+
+    /// App lock: hide everything behind the PIN screen.
+    fn lock(&mut self) {
+        if self.settings.lock_hash.is_empty() || self.demo || self.locked {
+            return;
+        }
+        self.locked = true;
+        self.show_selected();
+    }
+
+    fn unlock(&mut self, pin: &str) {
+        if config::pin_hash(&self.settings.lock_salt, pin) == self.settings.lock_hash {
+            self.locked = false;
+            self.last_active = Instant::now();
+            self.show_selected();
+        } else {
+            let _ = self.empty.evaluate_script("window.zdWrong && zdWrong()");
+        }
+    }
+
+    /// "All unread": every account's unread chats in one list.
+    fn inbox_html(&self) -> String {
+        let mut rows = String::new();
+        for a in self.settings.accounts.iter().filter(|a| a.enabled) {
+            let n = self.unread(a.id);
+            let chats = self.native_unread.get(&a.id).and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            if n == 0 && chats.is_empty() {
+                continue;
+            }
+            let (bgc, fgc) = AVATARS[a.color % AVATARS.len()];
+            rows.push_str(&format!(
+                r#"<div class="acc" data-a="{id}"><span class="av" style="background:{bg};color:{fg}">{init}</span><b>{name}</b><span class="svc">{svc}</span><span class="n">{n}</span></div>"#,
+                id = a.id, bg = hex(bgc), fg = hex(fgc), init = escape(&initial(&a.name)), name = escape(&a.name), svc = escape(a.service_label()),
+                n = if n > 0 { n.to_string() } else { String::new() }
+            ));
+            for c in chats {
+                rows.push_str(&format!(
+                    r#"<div class="chat" data-a="{id}" data-c="{chat}"><b>{name}</b><span class="last">{last}</span><span class="n{muted}">{unread}</span></div>"#,
+                    id = a.id,
+                    chat = escape(c["chat"].as_str().unwrap_or("")),
+                    name = escape(c["name"].as_str().unwrap_or("")),
+                    last = escape(c["last"].as_str().unwrap_or("")),
+                    muted = if c["muted"].as_bool().unwrap_or(false) { " m" } else { "" },
+                    unread = c["unread"].as_u64().filter(|n| *n > 0).map(|n| n.to_string()).unwrap_or_else(|| "•".into())
+                ));
+            }
+        }
+        if rows.is_empty() {
+            rows = r#"<p class="none">Nothing unread in any account. 🎉</p>"#.into();
+        }
+        let p = &self.pal;
+        format!(
+            r##"<!doctype html><html><head><meta charset="utf-8"><style>
+body {{ margin:0; background:{win}; color:{text}; font-family: Inter, "Noto Sans", sans-serif; }}
+.wrap {{ max-width: 720px; margin: 0 auto; padding: 28px 24px; }}
+h1 {{ font-size: 24px; margin: 0 0 18px; }}
+.acc {{ display:flex; align-items:center; gap:12px; margin: 18px 0 6px; cursor:pointer; }}
+.acc .av {{ width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; }}
+.acc .svc {{ color:{dim}; font-size:13px; }}
+.n {{ margin-left:auto; background:{acc}; color:{on}; border-radius:11px; min-width:22px; padding:0 7px; font-size:12px; font-weight:700; text-align:center; line-height:22px; }}
+.n:empty {{ display:none; }} .n.m {{ background:{dim}; }}
+.chat {{ display:flex; align-items:center; gap:12px; padding:10px 14px; margin-left:46px; border-radius:10px; background:{panel}; margin-bottom:6px; cursor:pointer; }}
+.chat:hover, .acc:hover b {{ filter: brightness(1.15); }}
+.chat .last {{ color:{sec}; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; }}
+.none {{ color:{sec}; font-size:16px; }}
+</style></head><body><div class="wrap"><h1>All unread</h1>{rows}</div><script>
+document.body.onclick = (e) => {{ const x = e.target.closest("[data-a]"); if (!x) return;
+  window.ipc.postMessage("inbox:" + x.dataset.a + ":" + (x.dataset.c || "")); }};
+</script></body></html>"##,
+            win = hex(p.window), text = hex(p.text), dim = hex(p.dim), acc = hex(p.accent), on = hex(p.on_accent), panel = hex(p.panel), sec = hex(p.secondary)
+        )
+    }
+
     fn handle_key(&mut self, k: &str) {
+        if k == "l" {
+            self.lock();
+            return;
+        }
         if k == "," {
             if self.in_settings {
                 self.close_settings();
@@ -1751,6 +2045,14 @@ impl Shell {
         }
         self.last_poll = Instant::now();
         let now = Instant::now();
+        // App lock after being away from the window for a while.
+        if self.window.is_focused() {
+            self.last_active = now;
+        } else if self.settings.lock_idle > 0 && !self.locked && !self.settings.lock_hash.is_empty()
+            && now.duration_since(self.last_active) > Duration::from_secs(self.settings.lock_idle as u64 * 60)
+        {
+            self.lock();
+        }
         let due: Vec<u32> = self.views.iter().filter(|(_, v)| v.js_due.map(|t| now >= t).unwrap_or(false)).map(|(id, _)| *id).collect();
         for id in due {
             // Read the files fresh, so edits apply on the next reload without restarting.
@@ -2010,9 +2312,14 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
 
     let empty_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     stack.add_named(&empty_box, "empty");
+    let p_empty = proxy.clone();
     let empty = WebViewBuilder::new()
         .with_background_color((bg.r(), bg.g(), bg.b(), 255))
         .with_html(placeholder_html(&pal, None, "", ""))
+        // The lock screen and "All unread" are drawn here too.
+        .with_ipc_handler(move |req| {
+            let _ = p_empty.send_event(Ev::Menu(0, format!("page:{}", req.body())));
+        })
         .build_gtk(&empty_box)?;
     empty_box.show_all();
 
@@ -2061,10 +2368,21 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
         shot_parts: Rc::new(RefCell::new((None, None, None))),
         shot_requested: false,
         started: Instant::now(),
+        locked: false,
+        last_active: Instant::now(),
+        in_inbox: false,
+        native_unread: HashMap::new(),
     };
     // Load the selected account first so its chats appear soonest, then the rest.
     if let Some(acc) = shell.settings.account(shell.settings.selected).cloned() {
         shell.load_account(&acc);
+    }
+    if shell.settings.lock_on_start && !shell.settings.lock_hash.is_empty() && !demo {
+        shell.lock();
+    }
+    // Development check: a picture of a settings page (ZAPDARK_DEMO_SETTINGS=network).
+    if let Some(page) = std::env::var("ZAPDARK_DEMO_SETTINGS").ok().filter(|_| cfg!(debug_assertions) && demo) {
+        shell.open_settings_page(&page);
     }
     if shell.settings.open_on_start {
         for acc in shell.settings.accounts.clone() {
@@ -2120,13 +2438,24 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 if let Some(acc) = shell.settings.account(id)
                     && acc.notifications {
                         let name = acc.name.clone();
-                        if let Some(handle) = web::notify(&shell.settings, &name, &title, &body) {
+                        let native = acc.is_native();
+                        let sound = acc.sound.clone();
+                        // While locked, notifications don't show who wrote or what.
+                        let mut s = shell.settings.clone();
+                        if shell.locked {
+                            s.notify_name = false;
+                            s.notify_preview = false;
+                        }
+                        let actions: &[(&str, &str)] = if shell.locked { &[] } else if native { &[("reply", "Reply"), ("read", "Mark as read")] } else { &[("reply", "Reply")] };
+                        if let Some(handle) = web::notify(&s, &name, &title, &body, &sound, actions) {
                             // Clicking the notification opens that account and the chat it is about.
                             let p = shell.proxy.clone();
                             std::thread::spawn(move || {
                                 handle.wait_for_action(|action| {
                                     if action == "default" || action == "__default" {
                                         let _ = p.send_event(Ev::NotifyClick { id, nid });
+                                    } else if action == "reply" || action == "read" {
+                                        let _ = p.send_event(Ev::Menu(id, format!("notify:{action}:{nid}")));
                                     }
                                 });
                             });
@@ -2134,6 +2463,10 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     }
             }
             Event::UserEvent(Ev::NotifyClick { id, nid }) => {
+                if shell.locked {
+                    shell.present();
+                    return;
+                }
                 shell.select(id);
                 shell.present();
                 if let Some(v) = shell.views.get(&id) {
@@ -2230,6 +2563,13 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                         }
                         Some("phone") => {
                             shell.open_settings_page("chat");
+                        }
+                        Some("inbox") => {
+                            if !shell.locked {
+                                shell.in_settings = false;
+                                shell.in_inbox = !shell.in_inbox;
+                                shell.show_selected();
+                            }
                         }
                         _ => {}
                     }

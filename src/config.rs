@@ -58,6 +58,8 @@ pub struct Account {
     /// Chromium for Teams, so calls work), "webkit" (the system's engine, lighter, no calls) or
     /// "chromium".
     pub engine: String,
+    /// Notification sound (a desktop sound name); "" uses the default, "none" is silent.
+    pub sound: String,
 }
 
 impl Default for Account {
@@ -72,6 +74,7 @@ impl Default for Account {
             custom_mode: "inherit".into(),
             service: "whatsapp".into(),
             engine: String::new(),
+            sound: String::new(),
         }
     }
 }
@@ -309,6 +312,14 @@ pub struct Settings {
     pub notify_preview: bool,
     pub notify_sound: bool,
     /// Do not disturb: no notifications between `dnd_from` and `dnd_to` (local time, "HH:MM").
+    /// App lock: a PIN (stored only as a salted SHA-256), when to ask for it.
+    pub lock_hash: String,
+    pub lock_salt: String,
+    pub lock_on_start: bool,
+    /// Lock after this many minutes away from the window (0: never).
+    pub lock_idle: u32,
+    /// "comfortable" or "compact" chat lists and bubbles.
+    pub density: String,
     pub dnd: bool,
     pub dnd_from: String,
     pub dnd_to: String,
@@ -369,6 +380,11 @@ impl Default for Settings {
             notify_name: true,
             notify_preview: true,
             notify_sound: true,
+            lock_hash: String::new(),
+            lock_salt: String::new(),
+            lock_on_start: false,
+            lock_idle: 0,
+            density: "comfortable".into(),
             dnd: false,
             dnd_from: "22:00".into(),
             dnd_to: "07:00".into(),
@@ -584,6 +600,28 @@ impl Account {
             _ => self.svc().id == "teams",
         }
     }
+}
+
+/// The stored form of an app-lock PIN.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn pin_hash(salt: &str, pin: &str) -> String {
+    use sha2::Digest;
+    let d = sha2::Sha256::digest(format!("zapdark-lock:{salt}:{pin}").as_bytes());
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Random hex for a PIN's salt.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn new_salt() -> String {
+    let mut buf = [0u8; 16];
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        use std::io::Read;
+        let _ = f.read_exact(&mut buf);
+    } else {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        buf.copy_from_slice(&t.to_le_bytes());
+    }
+    buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl Settings {

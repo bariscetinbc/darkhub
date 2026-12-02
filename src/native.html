@@ -244,6 +244,59 @@ input, textarea { font: inherit; color: var(--text); }
 #switcher .item.on, #switcher .item:hover { background: var(--surface-active); }
 #switcher .item .av { flex-basis: 36px; height: 36px; font-size: 15px; }
 #switcher .hint { color: var(--dim); font-size: 12px; padding: 8px 18px; border-top: 1px solid var(--outline); }
+.av { overflow: hidden; }
+.av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card2 { background: rgba(0,0,0,.2); border-radius: 8px; padding: 10px 12px; margin: 0 0 5px; min-width: 250px; white-space: normal; }
+.card2 .h { font-weight: 600; }
+.card2 .s { color: var(--secondary); font-size: 13px; margin-top: 2px; }
+.card2 .row2 { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.card2 button, .card2 a.btn2 { color: var(--accent); font-weight: 600; font-size: 13px; padding: 4px 8px; border-radius: 8px; text-decoration: none; }
+.card2 button:hover, .card2 a.btn2:hover { background: var(--surface-hover); }
+.preview { display: block; text-decoration: none; color: inherit; background: rgba(0,0,0,.2); border-radius: 8px; overflow: hidden; margin: 0 0 5px; white-space: normal; max-width: 420px; }
+.preview img { width: 100%; max-height: 180px; object-fit: cover; display: block; }
+.preview .pt { padding: 8px 10px 0; font-weight: 600; font-size: 14px; }
+.preview .pd { padding: 2px 10px; font-size: 13px; color: var(--secondary); max-height: 3.9em; overflow: hidden; }
+.preview .pu { padding: 2px 10px 8px; font-size: 12px; color: var(--dim); }
+.poll .q { font-weight: 600; margin-bottom: 8px; font-size: 15px; }
+.poll .opt { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
+.poll .opt input { accent-color: var(--accent); width: 18px; height: 18px; }
+.poll .opt .bar { flex: 1; }
+.poll .opt .bar .nm { display: flex; justify-content: space-between; font-size: 14px; }
+.poll .opt .bar .tr { height: 5px; border-radius: 3px; background: var(--surface-active); margin-top: 3px; overflow: hidden; }
+.poll .opt .bar .tr i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
+.poll .foot { color: var(--dim); font-size: 12px; margin-top: 6px; }
+.star { color: #f5c542; margin-right: 4px; }
+#panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 90%); background: var(--panel); border-left: 1px solid var(--outline);
+  z-index: 12; display: none; flex-direction: column; box-shadow: -8px 0 24px rgba(0,0,0,.35); }
+#panel.show { display: flex; animation: slidein .2s ease-out; }
+@keyframes slidein { from { transform: translateX(30px); opacity: 0; } }
+#panel header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--outline); }
+#panel header b { flex: 1; font-size: 16px; }
+#panelBody { flex: 1; overflow-y: auto; padding: 10px 12px; scrollbar-width: thin; }
+.pitem { display: flex; gap: 10px; padding: 9px 8px; border-radius: 10px; cursor: pointer; align-items: flex-start; }
+.pitem:hover { background: var(--surface-hover); }
+.pitem .av { flex: 0 0 36px; height: 36px; font-size: 14px; }
+.pitem .tx { flex: 1; min-width: 0; }
+.pitem .tx .a { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--secondary); }
+.pitem .tx .b { font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
+.pitem mark { background: color-mix(in srgb, var(--warning) 45%, transparent); color: inherit; border-radius: 3px; }
+.pbig { text-align: center; padding: 10px 0 14px; }
+.pbig .av { width: 96px; height: 96px; font-size: 38px; margin: 0 auto 10px; }
+.pbig .nm { font-size: 20px; font-weight: 600; }
+.pbig .sb { color: var(--secondary); margin-top: 4px; white-space: pre-wrap; }
+.psec { color: var(--accent); font-size: 13px; font-weight: 600; margin: 14px 8px 6px; }
+.pill { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+#panel select, #panel input { background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: 8px; padding: 7px 10px; }
+#panel select { -webkit-appearance: none; appearance: none; padding-right: 30px; min-width: 150px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--secondary) 50%), linear-gradient(135deg, var(--secondary) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+#timerTag { font-size: 12px; color: var(--dim); }
+body.compact .chat { padding: 6px 10px; }
+body.compact .chat .av { flex-basis: 36px; height: 36px; font-size: 15px; }
+body.compact .last { margin-top: 1px; font-size: 13px; }
+body.compact .msg { padding: 5px 9px 4px; }
+body.compact #msgs { gap: 1px; }
+body.compact .msg.first { margin-top: 4px; }
 .hl { animation: hl 1.4s ease; }
 @keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
@@ -294,13 +347,14 @@ input, textarea { font: inherit; color: var(--text); }
       <p>Pick a chat on the left. Messages you send here go straight from this computer.</p>
     </div>
     <div id="convo" class="hidden">
-      <header><div class="av" id="cav"></div><div class="grow"><div id="title"></div><div id="typing"></div></div>
+      <header><div class="av" id="cav" style="cursor:pointer" title="Chat details"></div><div class="grow" id="headInfo" style="cursor:pointer" title="Chat details"><div id="title"></div><div id="typing"></div><div id="timerTag"></div></div>
         <button class="iconbtn" id="findBtn" title="Search in this chat (Ctrl+F)"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         <button class="iconbtn" id="moreBtn" title="More"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg></button></header>
       <div id="find"><input id="findText" placeholder="Search in this chat"><span id="findCount"></span>
         <button class="iconbtn" id="findUp" title="Older match (Enter)">↑</button><button class="iconbtn" id="findDown" title="Newer match (Shift+Enter)">↓</button><button class="iconbtn" id="findX" title="Close (Esc)">✕</button></div>
       <div id="msgs"></div>
       <div id="drop">Drop files to send them</div>
+      <div id="panel"><header><b id="panelTitle"></b><button class="iconbtn" id="panelX" title="Close">✕</button></header><div id="panelBody"></div></div>
       <div id="bar"><div class="q" id="barQ"></div><button class="iconbtn" id="barX" title="Cancel">✕</button></div>
       <div id="composer">
         <button class="iconbtn" id="emojiBtn" title="Emoji">😊</button>
@@ -384,8 +438,9 @@ function renderList() {
     $("list").innerHTML = head + `<div class="empty">${!chats.length ? "Your chats are on their way…<br>The first time this can take a minute." : inArchive ? "No archived chats." : filter === "unread" && !q ? "No unread chats. 🎉" : "No chats match."}</div>`;
     return;
   }
+  wantAvatars(shown.slice(0, 40));
   $("list").innerHTML = head + shown.map((c) => `<div class="chat${c.id === open ? " sel" : ""}${c.unread || c.marked ? " unread" : ""}" data-id="${esc(c.id)}">
-    <div class="av" style="background:${colorFor(c.id)}">${esc(initial(c.name))}</div>
+    ${avatar(c)}
     <div class="meta"><div class="row"><span class="name">${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
     <div class="row"><span class="last">${draftOf(c.id) && c.id !== open ? `<span class="draft">Draft:</span> ${esc(draftOf(c.id))}` : (c.last_me ? "You: " : "") + esc(c.last || "")}</span><span class="icons">${c.muted ? '<span title="Muted">🔕</span>' : ""}${c.pinned ? '<span title="Pinned">📌</span>' : ""}</span>${c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread}</span>` : c.marked ? `<span class="badge dot${c.muted ? " muted" : ""}" title="Marked as unread"></span>` : ""}</div></div></div>`).join("");
 }
@@ -398,6 +453,16 @@ $("filters").onclick = (e) => {
   $("filters").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   renderList();
 };
+// Profile pictures: ask for the ones on screen once per session.
+const askedAvatars = new Set();
+function avatar(c, extra) {
+  return `<div class="av" style="background:${colorFor(c.id)}${extra || ""}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc(initial(c.name))}</div>`;
+}
+function wantAvatars(list) {
+  const ids = list.map((c) => c.id).filter((id) => !askedAvatars.has(id)).slice(0, 25);
+  ids.forEach((id) => askedAvatars.add(id));
+  if (ids.length) post({ t: "native", a: "avatars", ids });
+}
 // What you were typing stays with each chat until it's sent (kept on this computer).
 // Small settings live with the account in ZapDark (this page has no storage of its own).
 let prefs = {};
@@ -436,7 +501,7 @@ $("list").addEventListener("contextmenu", (e) => {
 });
 $("listMore").onclick = (e) => {
   e.stopPropagation(); popFor = {};
-  showPop($("listMore"), '<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button></div>', true);
+  showPop($("listMore"), '<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button><button data-menu="searchall">Search all messages…</button><button data-menu="starred">Starred messages</button><button data-menu="status">Status updates</button><button data-menu="scheduled">Scheduled messages</button></div>', true);
 };
 
 let msgs = {}, cache = {}, asked = new Set(), replyTo = null, editing = null, typingOff = null, lastTyping = 0;
@@ -447,7 +512,9 @@ function openChat(id) {
   const c = chats.find((x) => x.id === id);
   $("welcome").classList.add("hidden"); $("convo").classList.remove("hidden");
   $("title").textContent = c ? c.name : id; $("typing").textContent = "";
-  $("cav").textContent = initial(c ? c.name : id); $("cav").style.background = colorFor(id);
+  setHeader(c, id);
+  closePanel();
+  if (id.endsWith("@g.us")) post({ t: "native", a: "groupinfo", chat: id });
   $("msgs").innerHTML = "";
   renderList();
   post({ t: "native", a: "open", chat: id });
@@ -491,12 +558,31 @@ function inner(m, showWho) {
     h += `<div class="vid" title="Play">${m.thumb ? `<img src="${m.thumb}">` : ""}<span class="play">▶</span>${m.secs ? `<span class="dur">${dur(m.secs)}</span>` : ""}</div>`;
   } else if (m.kind === "audio") {
     h += `<div class="aud"><button class="pbtn" title="Play">▶</button><span class="info">Voice message${m.secs ? " · " + dur(m.secs) : ""}</span></div>`;
+  } else if (m.kind === "location" && m.extra) {
+    const e = m.extra, lat = +e.lat, lon = +e.lon;
+    const map = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
+    h += `<div class="card2"><div class="h">📍 ${esc(e.name || (e.live ? "Live location" : "Location"))}</div>${e.address ? `<div class="s">${esc(e.address)}</div>` : ""}`
+      + `<div class="s">${lat.toFixed(5)}, ${lon.toFixed(5)}</div><div class="row2"><a class="btn2" href="${map}" target="_blank" rel="noopener">Open map</a></div></div>`;
+  } else if (m.kind === "contact" && m.extra) {
+    for (const c of (m.extra.contacts || [])) {
+      h += `<div class="card2"><div class="h">👤 ${esc(c.name || "Contact")}</div>${(c.phones || []).map((p) => `<div class="s">${esc(p.shown || "")}</div>`).join("")}`
+        + `<div class="row2">${(c.phones || []).filter((p) => p.wa).slice(0, 1).map((p) => `<button data-wa="${esc(p.wa)}">Message</button>`).join("")}<button data-copy="${esc((c.phones || []).map((p) => p.shown).join(", "))}">Copy number</button></div></div>`;
+    }
+  } else if (m.kind === "poll" && m.extra) {
+    const e = m.extra, total = Math.max(1, ...(e.options || []).map((o) => o.n));
+    h += `<div class="card2 poll"><div class="q">📊 ${esc(m.text)}</div>`
+      + (e.options || []).map((o, i) => `<label class="opt" title="${esc((o.who || []).join(", "))}"><input type="${e.multi ? "checkbox" : "radio"}" name="poll-${esc(m.id)}" data-vote="${i}" ${o.mine ? "checked" : ""} ${e.can_vote ? "" : "disabled"}>`
+        + `<span class="bar"><span class="nm"><span>${esc(o.name)}</span><span>${o.n || ""}</span></span><span class="tr"><i style="width:${Math.round(100 * o.n / total)}%"></i></span></span></label>`).join("")
+      + `<div class="foot">${e.voters ? e.voters + (e.voters === 1 ? " vote" : " votes") : "No votes yet"}${e.multi ? " · choose one or more" : ""}${e.can_vote ? "" : " · vote on your phone"}</div></div>`;
   } else if (FILE_ICON[m.kind]) {
     h += `<div class="filecard"><span class="ic">${FILE_ICON[m.kind]}</span><span class="fn">${esc(m.file || FILE_NAME[m.kind])}</span>`
       + `<button data-f="open">${m.kind === "document" ? "Open" : "Play"}</button><button data-f="save">Save</button></div>`;
   }
-  const time = `<span class="t">${m.edited ? '<span class="ed">edited</span>' : ""}${hhmm(m.ts)}${m.me ? tick(m.status) : ""}</span>`;
-  const text = m.deleted ? (m.me ? "🚫 You deleted this message" : "🚫 This message was deleted") : m.text;
+  const time = `<span class="t">${m.starred ? '<span class="star" title="Starred">★</span>' : ""}${m.expires ? '<span title="Disappears">⏱ </span>' : ""}${m.edited ? '<span class="ed">edited</span>' : ""}${hhmm(m.ts)}${m.me ? tick(m.status) : ""}</span>`;
+  const pv = m.extra && m.extra.preview;
+  if (pv && !m.deleted) h += `<a class="preview" href="${esc(pv.url.startsWith("http") ? pv.url : "https://" + pv.url)}" target="_blank" rel="noopener">${pv.thumb ? `<img src="${pv.thumb}" alt="">` : ""}<div class="pt">${esc(pv.title || "")}</div>${pv.desc ? `<div class="pd">${esc(pv.desc)}</div>` : ""}<div class="pu">${esc(pv.url)}</div></a>`;
+  // Locations, polls and contact cards already show their text in the card.
+  const text = m.deleted ? (m.me ? "🚫 You deleted this message" : "🚫 This message was deleted") : (["location", "poll", "contact"].includes(m.kind) ? "" : m.text);
   h += `<div class="body${!m.deleted && !m.kind && jumbo(text) ? " jumbo" : ""}">${time}${m.deleted ? esc(text) : fmt(text)}</div>`;
   if (m.reactions && m.reactions.length)
     h += `<div class="reacts">${m.reactions.map((r) => `<span class="${r.mine ? "mine" : ""}" data-e="${esc(r.e)}" title="${esc((r.who || []).join(", "))}${r.mine ? " · click to take back" : ""}">${esc(r.e)}${r.n > 1 ? " " + r.n : ""}</span>`).join("")}</div>`;
@@ -661,7 +747,8 @@ function send() {
   const t = $("text").value;
   if (!t.trim() || !open) return;
   if (editing) post({ t: "native", a: "edit", chat: open, id: editing, text: t });
-  else post({ t: "native", a: "send", chat: open, text: t, reply: replyTo });
+  else post({ t: "native", a: "send", chat: open, text: t, reply: replyTo, mentions: mentionsPicked.filter((x) => t.includes("@" + x.name)) });
+  mentionsPicked = [];
   $("text").value = ""; grow(); cancelBar(); stopTyping();
   if (!editing) setPref("draft:" + open, "");
 }
@@ -733,11 +820,17 @@ const EMOJI_SETS = [
 function recentEmoji() { try { return JSON.parse(prefs["emoji-recent"] || "[]"); } catch (e) { return []; } }
 function rememberEmoji(e) { setPref("emoji-recent", JSON.stringify([e, ...recentEmoji().filter((x) => x !== e)].slice(0, 32))); }
 let emojiTab = 1;
+let stickerList = [], stickerSrc = {};
 function emojiGrid(tab) {
   if (tab !== undefined) emojiTab = tab;
+  if (emojiTab === -1) {
+    const tabs = EMOJI_SETS.map(([icon, name], i) => `<button data-cat="${i}" title="${name}">${icon}</button>`).join("") + '<button data-cat="-1" class="on" title="Stickers">🏷️</button>';
+    const cells = stickerList.length ? stickerList.map((x) => `<button data-sticker="${esc(x.id)}" data-from="${esc(x.chat)}" style="width:76px;height:76px">${stickerSrc[x.id] ? `<img src="${stickerSrc[x.id]}" style="width:68px;height:68px;object-fit:contain">` : "…"}</button>`).join("") : '<div class="none">Stickers you receive appear here.</div>';
+    return `<div class="tabs">${tabs}</div><div class="emo" style="grid-template-columns:repeat(4,76px)">${cells}</div>`;
+  }
   if (emojiTab === 0 && !recentEmoji().length) emojiTab = 1;
   const list = emojiTab === 0 ? recentEmoji() : EMOJI_SETS[emojiTab][2].split(" ").filter(Boolean);
-  const tabs = EMOJI_SETS.map(([icon, name], i) => `<button data-cat="${i}" class="${i === emojiTab ? "on" : ""}" title="${name}">${icon}</button>`).join("");
+  const tabs = EMOJI_SETS.map(([icon, name], i) => `<button data-cat="${i}" class="${i === emojiTab ? "on" : ""}" title="${name}">${icon}</button>`).join("") + (popFor && popFor.insert ? '<button data-cat="-1" title="Stickers">🏷️</button>' : "");
   const cells = list.length ? list.map((c) => `<button data-emo="${c}">${c}</button>`).join("") : '<div class="none">Emoji you use appear here.</div>';
   return `<div class="tabs">${tabs}</div><div class="emo">${cells}</div>`;
 }
@@ -765,6 +858,8 @@ function messageMenu(m) {
   if (m.text) h += '<button data-menu="copy">Copy text</button>';
   if (m.kind) h += '<button data-menu="save">Save to Downloads</button><button data-menu="openext">Open with another app</button>';
   if (m.me && !m.kind && m.text) h += '<button data-menu="edit">Edit</button>';
+  h += m.starred ? '<button data-menu="unstar">Unstar</button>' : '<button data-menu="star">Star</button>';
+  if (m.me) h += '<button data-menu="info">Message info</button>';
   if (m.me) h += '<button data-menu="delete" class="danger">Delete for everyone</button>';
   return h + "</div>";
 }
@@ -801,6 +896,7 @@ function showPopAt(x, y, html) {
 pop.addEventListener("click", (e) => {
   e.stopPropagation();
   const b = e.target.closest("button"); if (!b || !popFor) return;
+  if (b.dataset.cat === "-1") { post({ t: "native", a: "stickers" }); }
   if (b.dataset.cat !== undefined) { const keep = pop.querySelector(".quick"); pop.innerHTML = (keep ? keep.outerHTML : "") + emojiGrid(+b.dataset.cat); fitPop(); return; }
   if (b.dataset.emo) {
     rememberEmoji(b.dataset.emo);
@@ -812,6 +908,14 @@ pop.addEventListener("click", (e) => {
     }
     post({ t: "native", a: "react", chat: open, id: popFor.id, emoji: b.dataset.emo }); closePop(); return;
   }
+  if (b.dataset.mention) { pickMention(b.dataset.mention, b.dataset.name); closePop(); return; }
+  if (b.dataset.when && popFor.schedule) {
+    const at = b.dataset.when === "pick" ? +new Date(pop.querySelector("#schedAt").value) : +b.dataset.when;
+    if (!at || at <= Date.now()) { toast("Pick a time in the future."); return; }
+    post({ t: "native", a: "schedule", chat: open, text: $("text").value, at: Math.floor(at / 1000) });
+    $("text").value = ""; grow(); saveDraft(); closePop(); return;
+  }
+  if (b.dataset.sticker) { post({ t: "native", a: "sendsticker", chat: open, from: b.dataset.from, id: b.dataset.sticker }); closePop(); return; }
   if (b.dataset.chat) {
     post({ t: "native", a: "chat", chat: popFor.chat, action: b.dataset.chat, hours: +(b.dataset.hours || 0) });
     closePop(); return;
@@ -832,6 +936,12 @@ pop.addEventListener("click", (e) => {
   if (act === "openext" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: false });
   if (act === "older") post({ t: "native", a: "older", chat: open });
   if (act === "readall") post({ t: "native", a: "readall" });
+  if ((act === "star" || act === "unstar") && m) post({ t: "native", a: "star", chat: open, id: m.id, on: act === "star" });
+  if (act === "info" && m) post({ t: "native", a: "info", chat: open, id: m.id });
+  if (act === "searchall") showSearchAll();
+  if (act === "starred") { openPanel("Starred messages", '<div class="empty">Loading…</div>'); post({ t: "native", a: "starred" }); }
+  if (act === "status") { openPanel("Status", '<div class="empty">Loading…</div>'); post({ t: "native", a: "status" }); }
+  if (act === "scheduled") showScheduled();
   if (act === "archived") { inArchive = true; renderList(); }
   if (act === "switch") openSwitcher();
   if (act === "forward" && m) showForward(m);
@@ -853,6 +963,18 @@ $("msgs").addEventListener("click", (e) => {
   if (e.target.closest(".aud .pbtn")) { play(id); return; }
   const f = e.target.closest("[data-f]");
   if (f) { post({ t: "native", a: "file", chat: open, id, save: f.dataset.f === "save" }); if (f.dataset.f === "open") toast("Opening…"); return; }
+  const wa = e.target.closest("[data-wa]");
+  if (wa) { inArchive = false; openChat(wa.dataset.wa + "@s.whatsapp.net"); return; }
+  const cp = e.target.closest("[data-copy]");
+  if (cp) { navigator.clipboard.writeText(cp.dataset.copy).then(() => toast("Copied"), () => {}); return; }
+  const vt = e.target.closest("[data-vote]");
+  if (vt && m && m.kind === "poll") {
+    setTimeout(() => {
+      const picked = [...b.querySelectorAll("[data-vote]")].filter((x) => x.checked).map((x) => m.extra.options[+x.dataset.vote].name);
+      post({ t: "native", a: "vote", chat: open, id, options: picked });
+    }, 0);
+    return;
+  }
   const r = e.target.closest(".reacts span");
   if (r) { post({ t: "native", a: "react", chat: open, id, emoji: r.dataset.e }); return; }
   const a = e.target.closest("[data-act]"); if (!a || !m) return;
@@ -909,6 +1031,15 @@ $("findText").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFind(); $("text").focus(); }
 });
 
+function setHeader(c, id) {
+  $("cav").innerHTML = c && c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc(initial(c ? c.name : id));
+  $("cav").style.background = colorFor(id);
+  const t = c && c.ephemeral;
+  $("timerTag").textContent = t ? "⏱ Disappearing messages: " + timerName(t) : "";
+}
+const TIMERS = [[0, "Off"], [86400, "24 hours"], [604800, "7 days"], [7776000, "90 days"]];
+function timerName(s) { const t = TIMERS.find((x) => x[0] === s); return t ? t[1] : Math.round(s / 3600) + " hours"; }
+
 // Ctrl+K: type a few letters of a chat's name and press Enter.
 let swAt = 0, swList = [];
 function openSwitcher() { $("switcher").classList.add("show"); $("swText").value = ""; swRender(); $("swText").focus(); }
@@ -934,11 +1065,103 @@ $("swRes").onclick = (e) => { const it = e.target.closest(".item"); if (it) { cl
 $("switcher").onclick = (e) => { if (e.target === $("switcher")) closeSwitcher(); };
 $("switchBtn").onclick = (e) => { e.stopPropagation(); openSwitcher(); };
 
+// The side panel: chat details, search results, starred, status, scheduled, message info.
+function openPanel(title, html) { $("panelTitle").textContent = title; $("panelBody").innerHTML = html; $("panel").classList.add("show"); }
+function closePanel() { $("panel").classList.remove("show"); }
+$("panelX").onclick = closePanel;
+const showDetails = () => { if (open) { openPanel("Details", '<div class="empty">Loading…</div>'); post({ t: "native", a: "groupinfo", chat: open }); } };
+$("cav").onclick = showDetails; $("headInfo").onclick = showDetails;
+function msgItem(r, q) {
+  let t = esc(r.text || "");
+  if (q) { const i = t.toLowerCase().indexOf(esc(q).toLowerCase()); if (i >= 0) t = t.slice(0, i) + "<mark>" + t.slice(i, i + esc(q).length) + "</mark>" + t.slice(i + esc(q).length); }
+  const c = chats.find((x) => x.id === r.chat) || { id: r.chat, name: r.name };
+  return `<div class="pitem" data-go="${esc(r.chat)}" data-mid="${esc(r.id || "")}">${avatar(c)}<div class="tx"><div class="a"><span>${esc(r.name)}${r.me ? " · You" : ""}</span><span>${when(r.ts)}</span></div><div class="b">${t}</div></div></div>`;
+}
+$("panelBody").addEventListener("click", (e) => {
+  const tm = e.target.closest("[data-timer]");
+  if (tm) return;
+  const un = e.target.closest("[data-unsched]");
+  if (un) { post({ t: "native", a: "unschedule", id: +un.dataset.unsched }); return; }
+  const g = e.target.closest("[data-go]"); if (!g) return;
+  const id = g.dataset.go, mid = g.dataset.mid;
+  if (id === "status@broadcast") return;
+  inArchive = false;
+  if (id !== open) openChat(id);
+  if (mid) setTimeout(() => { const t = bubbleEl(mid); if (t) { t.scrollIntoView({ behavior: "smooth", block: "center" }); t.classList.remove("hl"); void t.offsetWidth; t.classList.add("hl"); } }, 400);
+});
+$("panelBody").addEventListener("change", (e) => {
+  if (e.target.id === "timerSel") post({ t: "native", a: "timer", chat: open, secs: +e.target.value });
+});
+function showSearchAll() {
+  openPanel("Search all messages", '<input id="saq" placeholder="Words to find (2 letters or more)" style="width:100%;margin-bottom:8px"><div id="sar"></div>');
+  const q = $("saq"); q.focus();
+  let tmr; q.oninput = () => { clearTimeout(tmr); tmr = setTimeout(() => post({ t: "native", a: "searchall", q: q.value }), 250); };
+}
+function showScheduled() {
+  openPanel("Scheduled messages", scheduledHtml());
+}
+let scheduledList = [];
+function scheduledHtml() {
+  if (!scheduledList.length) return '<div class="empty">Nothing scheduled. Right-click the send button (or Ctrl+Shift+Enter) to send a message later.</div>';
+  return scheduledList.map((s) => `<div class="pitem"><div class="tx"><div class="a"><span>${esc(s.name)}</span><span>${new Date(s.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span></div><div class="b">${esc(s.text)}</div></div><button class="iconbtn" data-unsched="${s.id}" title="Cancel">✕</button></div>`).join("");
+}
+// Send later: right-click the send button or Ctrl+Shift+Enter.
+function showSchedule() {
+  const t = $("text").value.trim();
+  if (!t || !open) { toast("Type the message first."); return; }
+  const at = (d) => { const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const now = new Date(), hour = new Date(+now + 3600e3), tonight = new Date(now); tonight.setHours(20, 0, 0, 0);
+  const morning = new Date(now); morning.setDate(now.getDate() + 1); morning.setHours(9, 0, 0, 0);
+  popFor = { schedule: true };
+  showPop($("send"), `<div class="menu" style="width:260px"><button data-when="${+hour}">In one hour</button>${tonight > now ? `<button data-when="${+tonight}">Tonight at 20:00</button>` : ""}<button data-when="${+morning}">Tomorrow at 09:00</button>`
+    + `<div style="padding:8px 12px"><input type="datetime-local" id="schedAt" value="${at(hour)}" style="width:100%;background:var(--surface);color:var(--text);border:1px solid var(--outline);border-radius:8px;padding:6px"></div><button data-when="pick">Schedule at that time</button></div>`);
+}
+$("send").addEventListener("contextmenu", (e) => { e.preventDefault(); showSchedule(); });
+
+// @mentions in groups: type @ and pick a member.
+let members = [], mentionsPicked = [];
+function mentionQuery() {
+  const t = $("text"), upto = t.value.slice(0, t.selectionStart);
+  const m = upto.match(/(?:^|\s)@([^\s@]*)$/);
+  return m ? m[1] : null;
+}
+$("text").addEventListener("input", () => {
+  if (!open || !open.endsWith("@g.us") || !members.length) return;
+  const q = mentionQuery();
+  if (q === null) { if (popFor && popFor.mention) closePop(); return; }
+  const list = members.filter((x) => !x.me && x.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
+  if (!list.length) { if (popFor && popFor.mention) closePop(); return; }
+  popFor = { mention: true };
+  showPop($("text"), `<div class="menu">${list.map((x) => `<button data-mention="${esc(x.id)}" data-name="${esc(x.name)}">@${esc(x.name)}</button>`).join("")}</div>`);
+});
+function pickMention(id, name) {
+  const t = $("text"), at = t.selectionStart, before = t.value.slice(0, at).replace(/@[^\s@]*$/, "@" + name + " ");
+  t.value = before + t.value.slice(at); t.selectionStart = t.selectionEnd = before.length; t.focus(); grow();
+  mentionsPicked.push({ id, name });
+}
+// WhatsApp formatting: Ctrl+B bold, Ctrl+I italic, Ctrl+Shift+X strike, Ctrl+Shift+M monospace.
+function wrapSel(mark) {
+  const t = $("text"), a = t.selectionStart, b = t.selectionEnd, sel = t.value.slice(a, b);
+  t.value = t.value.slice(0, a) + mark + sel + mark + t.value.slice(b);
+  t.selectionStart = a + mark.length; t.selectionEnd = b + mark.length; grow();
+}
+$("text").addEventListener("keydown", (e) => {
+  if (!e.ctrlKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "b" && !e.shiftKey) { e.preventDefault(); wrapSel("*"); }
+  else if (k === "i" && !e.shiftKey) { e.preventDefault(); wrapSel("_"); }
+  else if (k === "x" && e.shiftKey) { e.preventDefault(); wrapSel("~"); }
+  else if (k === "m" && e.shiftKey) { e.preventDefault(); wrapSel("```"); }
+  else if (k === "enter" && e.shiftKey) { e.preventDefault(); showSchedule(); }
+});
+
 window.addEventListener("focus", () => { if (open) post({ t: "native", a: "seen", chat: open }); });
 
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3500); }
 
 window.zdNative = {
+  openChat(id) { $("link").classList.add("gone"); inArchive = false; openChat(id); },
+  density(mode) { document.body.classList.toggle("compact", mode === "compact"); },
   prefs(p) { prefs = p || {}; renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
   status(s) {
     const linked = s.state === "ready";
@@ -956,7 +1179,7 @@ window.zdNative = {
     }
     if (linked) $("offline").classList.add("hidden");
   },
-  chats(list) { chats = list || []; renderList(); if (open) { const c = chats.find((x) => x.id === open); if (c) $("title").textContent = c.name; } },
+  chats(list) { chats = list || []; renderList(); if (open) { const c = chats.find((x) => x.id === open); if (c) { $("title").textContent = c.name; setHeader(c, open); } } },
   messages(d) {
     if (d.chat !== open) return;
     lastDay = ""; lastWho = null; msgs = {};
@@ -994,6 +1217,11 @@ window.zdNative = {
     watch(b);
   },
   media(d) {
+    if (stickerList.some((x) => x.id === d.id) && !d.error) {
+      stickerSrc[d.id] = d.src;
+      const cell = pop.querySelector(`[data-sticker="${CSS.escape(d.id)}"]`);
+      if (cell) cell.innerHTML = `<img src="${d.src}" style="width:68px;height:68px;object-fit:contain">`;
+    }
     if (d.chat !== open) return;
     const b = bubbleEl(d.id), m = msgs[d.id];
     if (!d.error) cache[d.id] = d.src;
@@ -1019,6 +1247,48 @@ window.zdNative = {
       if (sp) { const old = sp.querySelector(".tick"); if (old) old.outerHTML = tick(d.level); }
     }
   },
+  searchResults(d) {
+    const box = $("sar"); if (!box) return;
+    box.innerHTML = d.results.length ? d.results.map((r) => msgItem(r, d.q)).join("") + (d.more ? '<div class="empty">Showing the newest 100.</div>' : "")
+      : `<div class="empty">${d.q.length < 2 ? "" : "Nothing found."}</div>`;
+  },
+  starredList(list) {
+    if ($("panelTitle").textContent !== "Starred messages") return;
+    $("panelBody").innerHTML = list.length ? list.map((r) => msgItem(r)).join("") : '<div class="empty">No starred messages. Star one from its ⋯ menu.</div>';
+  },
+  statusList(list) {
+    if ($("panelTitle").textContent !== "Status") return;
+    $("panelBody").innerHTML = list.length ? list.map((s) => `<div class="pitem" data-go="status@broadcast">${avatar({ id: s.sender, name: s.who })}<div class="tx"><div class="a"><span>${esc(s.who)}</span><span>${when(s.ts)}</span></div><div class="b">${s.thumb ? `<img src="${s.thumb}" style="max-width:100%;border-radius:8px;display:block;margin:4px 0">` : ""}${esc(s.text || (s.kind === "image" ? "📷 Photo" : s.kind === "video" ? "🎥 Video" : ""))}</div></div></div>`).join("")
+      : '<div class="empty">No status updates from the last two days.</div>';
+  },
+  scheduled(list) { scheduledList = list || []; if ($("panelTitle").textContent === "Scheduled messages" && $("panel").classList.contains("show")) $("panelBody").innerHTML = scheduledHtml(); },
+  info(d) {
+    const row = (x) => `<div class="pitem"><div class="tx"><div class="a"><span>${esc(x.name)}</span><span>${when(x.ts)} ${hhmm(x.ts)}</span></div></div></div>`;
+    let h = "";
+    if (!d.read.length && !d.delivered.length) h = `<div class="empty">${d.status >= 3 ? "Read." : d.status >= 2 ? "Delivered." : "Sent, not delivered yet."} Details appear for messages sent while ZapDark was running.</div>`;
+    if (d.read.length) h += '<div class="psec">Read by</div>' + d.read.map(row).join("");
+    if (d.delivered.length) h += '<div class="psec">Delivered to</div>' + d.delivered.map(row).join("");
+    openPanel("Message info", h);
+  },
+  groupInfo(d) {
+    if (d.chat !== open) return;
+    if (d.group) members = d.members || [];
+    const c = chats.find((x) => x.id === d.chat) || { id: d.chat, name: d.name, avatar: d.avatar };
+    if (!$("panel").classList.contains("show") || $("panelTitle").textContent !== "Details") return;
+    let h = `<div class="pbig">${avatar({ ...c, avatar: d.avatar || c.avatar })}<div class="nm">${esc(d.name)}</div>`
+      + (d.group ? (d.desc ? `<div class="sb">${esc(d.desc)}</div>` : "") + `<div class="sb">Group · ${(d.members || []).length} members</div>` : `<div class="sb">+${esc(d.number || "")}</div>`) + "</div>";
+    h += '<div class="psec">Disappearing messages</div><div style="padding:0 8px"><select id="timerSel">' + TIMERS.map(([v, n]) => `<option value="${v}" ${v === (d.ephemeral || 0) ? "selected" : ""}>${n}</option>`).join("") + "</select></div>";
+    if (d.group) {
+      h += `<div class="psec">Members</div>` + (d.members || []).map((x) => `<div class="pitem" ${x.me ? "" : `data-go="${esc(x.id)}"`}>${avatar({ id: x.id, name: x.name, avatar: x.avatar })}<div class="tx"><div class="a"><span style="color:var(--text);font-size:14px">${esc(x.name)}${x.admin ? '<span class="pill">admin</span>' : ""}</span></div><div class="b" style="font-size:12px;color:var(--dim)">${esc(x.number || "")}</div></div></div>`).join("");
+    }
+    $("panelBody").innerHTML = h;
+  },
+  timer(d) { const c = chats.find((x) => x.id === d.chat); if (c) c.ephemeral = d.secs; if (d.chat === open) setHeader(c, d.chat); },
+  stickers(list) {
+    stickerList = list || [];
+    for (const x of stickerList) if (!stickerSrc[x.id]) post({ t: "native", a: "media", chat: x.chat, id: x.id });
+    if (pop.classList.contains("show") && pop.querySelector('[data-cat="-1"]')) { pop.innerHTML = emojiGrid(-1); fitPop(); }
+  },
   recording(d) {
     recordingUi(!!d.on);
     if (d.error) toast(d.error);
@@ -1036,9 +1306,11 @@ window.zdNative = {
   colors(vars) { for (const k in vars) document.documentElement.style.setProperty(k, vars[k]); },
   name(n) { $("acctName").textContent = n; },
 };
+window.__zdNotifyReply = (nid) => { const c = notes[nid]; if (c) { $("link").classList.add("gone"); inArchive = false; openChat(c); setTimeout(() => $("text").focus(), 100); } };
+window.__zdNotifyRead = (nid) => { const c = notes[nid]; if (c) post({ t: "native", a: "chat", chat: c, action: "read" }); };
 window.__zdNotifyClick = (nid) => { const c = notes[nid]; if (c) { $("link").classList.add("gone"); openChat(c); } };
 document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && /^[1-9,qQrR]$/.test(e.key)) { e.preventDefault(); post({ t: "key", k: e.key.toLowerCase() }); }
+  if (e.ctrlKey && /^[1-9,qQrRlL]$/.test(e.key)) { e.preventDefault(); post({ t: "key", k: e.key.toLowerCase() }); }
   if (e.ctrlKey && (e.key === "f" || e.key === "F") && open) { e.preventDefault(); openFind(); return; }
   if (e.ctrlKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); openSwitcher(); return; }
   if ($("viewer").classList.contains("show")) {

@@ -1868,6 +1868,7 @@ impl ZapApp {
                             custom_mode: ed.custom_mode,
                             service: "whatsapp".into(),
                             engine: String::new(),
+                            sound: String::new(),
                         });
                         self.settings.selected = id;
                         self.view = View::Account;

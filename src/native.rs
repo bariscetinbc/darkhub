@@ -22,8 +22,9 @@ use whatsapp_rust::wacore::types::presence::ReceiptType;
 pub enum Update {
     /// JavaScript to run in the account's page.
     Js(String),
-    /// Unread chats, for the badge.
+    /// Unread chats, for the badge, and the unread chats themselves (for "All unread").
     Unread(u32),
+    UnreadChats(serde_json::Value),
     /// Whether the account still has to be linked.
     NeedsLogin(bool),
     /// A new message for a desktop notification.
@@ -40,7 +41,21 @@ pub enum Cmd {
     Ready,
     Open(String),
     /// Send text, optionally as a reply to message `reply`.
-    Send { chat: String, text: String, reply: Option<String> },
+    Send { chat: String, text: String, reply: Option<String>, mentions: Vec<(String, String)> },
+    Vote { chat: String, id: String, options: Vec<String> },
+    Star { chat: String, id: String, on: bool },
+    SearchAll(String),
+    Starred,
+    GroupInfo(String),
+    /// Disappearing messages: seconds (0 turns them off).
+    SetTimer { chat: String, secs: u32 },
+    Status,
+    Schedule { chat: String, text: String, at: i64 },
+    Unschedule(u64),
+    Info { chat: String, id: String },
+    Avatars(Vec<String>),
+    Stickers,
+    SendSticker { chat: String, from: String, id: String },
     /// The person is looking at the chat: tell the phone it has been read.
     Seen(String),
     /// Show a picture or sticker (download it when needed).
@@ -118,6 +133,21 @@ struct Msg {
     /// Own messages: 1 sent, 2 delivered, 3 read.
     #[serde(skip_serializing_if = "is_zero")]
     status: u8,
+    /// Kind-specific details: link preview, location, contact cards, poll (with votes).
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    extra: serde_json::Value,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    starred: bool,
+    /// Own messages: who received (2) or read (3) it, and when.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    receipts: std::collections::BTreeMap<String, (u8, i64)>,
+    /// Disappears after this many seconds (0: kept).
+    #[serde(skip_serializing_if = "is_zero32")]
+    expires: u32,
+}
+
+fn is_zero32(n: &u32) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -142,6 +172,9 @@ fn label(m: &Msg) -> String {
     let with = |icon: &str, what: &str| if m.text.trim().is_empty() { format!("{icon} {what}") } else { format!("{icon} {}", m.text) };
     match m.kind.as_str() {
         "image" => with("📷", "Photo"),
+        "location" => with("📍", "Location"),
+        "contact" => with("👤", "Contact"),
+        "poll" => format!("📊 {}", if m.text.is_empty() { "Poll" } else { &m.text }),
         "video" => with("🎥", "Video"),
         "audio" => "🎤 Voice message".into(),
         "sticker" => "Sticker".into(),
@@ -166,6 +199,8 @@ struct Chat {
     archived: bool,
     /// "Mark as unread" from here or the phone.
     marked_unread: bool,
+    /// Disappearing messages timer in seconds (0: off).
+    ephemeral: u32,
 }
 
 impl Chat {
@@ -195,6 +230,24 @@ struct Store {
     /// The page's small settings: drafts per chat, recently used emoji.
     #[serde(default)]
     prefs: HashMap<String, String>,
+    /// Group members (address, admin), fetched when a group opens.
+    #[serde(default)]
+    members: HashMap<String, Vec<(String, bool)>>,
+    /// Profile pictures: address → (file in the media folder, "" when there's none; when looked up).
+    #[serde(default)]
+    avatars: HashMap<String, (String, i64)>,
+    /// Messages to send later.
+    #[serde(default)]
+    scheduled: Vec<Scheduled>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Scheduled {
+    id: u64,
+    chat: String,
+    text: String,
+    at: i64,
 }
 
 /// An address without its device part: `4915…:12@s.whatsapp.net` → `4915…@s.whatsapp.net`.
@@ -351,11 +404,11 @@ impl Store {
 
     /// Unread chats for the badge: muted and archived chats don't count, like on the phone.
     fn unread_total(&self) -> u32 {
-        self.chats.values().filter(|c| (c.unread > 0 || c.marked_unread) && !c.muted() && !c.archived).count() as u32
+        self.chats.values().filter(|c| c.id != STATUS && (c.unread > 0 || c.marked_unread) && !c.muted() && !c.archived).count() as u32
     }
 
     fn list_json(&self) -> serde_json::Value {
-        let mut chats: Vec<&Chat> = self.chats.values().filter(|c| !c.messages.is_empty() || !c.name.is_empty()).collect();
+        let mut chats: Vec<&Chat> = self.chats.values().filter(|c| c.id != STATUS && (!c.messages.is_empty() || !c.name.is_empty())).collect();
         // Pinned chats first (most recently pinned on top), then the newest.
         chats.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
         serde_json::Value::Array(
@@ -369,6 +422,7 @@ impl Store {
                         "last": last.map(|m| { let mut l = m.clone(); l.text = self.render_text(m); label(&l) }).unwrap_or_default(),
                         "last_me": last.map(|m| m.from_me).unwrap_or(false),
                         "pinned": c.pinned != 0, "muted": c.muted(), "archived": c.archived, "marked": c.marked_unread,
+                        "ephemeral": c.ephemeral, "avatar": self.avatar_url(&c.id),
                     })
                 })
                 .collect(),
@@ -403,8 +457,37 @@ impl Store {
             "id": m.id, "me": m.from_me, "text": if m.deleted { String::new() } else { self.render_text(m) }, "ts": m.ts,
             "sender": sender, "kind": m.kind, "file": m.file, "mime": m.mime, "quote": quote, "edited": m.edited,
             "deleted": m.deleted, "status": m.status, "thumb": thumb_of(m), "secs": seconds_of(m),
+            "extra": self.extra_json(m), "starred": m.starred, "expires": m.expires,
             "reactions": counts.iter().map(|(e, n, mine, who)| serde_json::json!({ "e": e, "n": n, "mine": mine, "who": who })).collect::<Vec<_>>(),
         })
+    }
+
+    /// A profile picture for the page, when one was found.
+    fn avatar_url(&self, id: &str) -> Option<String> {
+        let (file, _) = self.avatars.get(id)?;
+        (!file.is_empty()).then(|| format!("zdm://media/{file}"))
+    }
+
+    /// Details for the page: poll results with names, the rest as stored.
+    fn extra_json(&self, m: &Msg) -> serde_json::Value {
+        if m.kind != "poll" {
+            return m.extra.clone();
+        }
+        let options: Vec<String> = m.extra["options"].as_array().map(|a| a.iter().filter_map(|o| o.as_str().map(String::from)).collect()).unwrap_or_default();
+        let votes = m.extra["votes"].as_object().cloned().unwrap_or_default();
+        let results: Vec<serde_json::Value> = options
+            .iter()
+            .map(|o| {
+                let who: Vec<String> = votes
+                    .iter()
+                    .filter(|(_, v)| v.as_array().map(|a| a.iter().any(|x| x.as_str() == Some(o))).unwrap_or(false))
+                    .map(|(voter, _)| if voter == "me" { "You".to_string() } else { self.display_name(voter).trim_start_matches("~ ").to_string() })
+                    .collect();
+                let mine = votes.get("me").and_then(|v| v.as_array()).map(|a| a.iter().any(|x| x.as_str() == Some(o))).unwrap_or(false);
+                serde_json::json!({ "name": o, "n": who.len(), "who": who, "mine": mine })
+            })
+            .collect();
+        serde_json::json!({ "options": results, "multi": m.extra["multi"], "voters": votes.len(), "can_vote": !m.extra["secret"].is_null() })
     }
 
     fn is_me(&self, id: &str) -> bool {
@@ -488,10 +571,65 @@ fn content(m: &wa::Message) -> Option<Msg> {
         out.file = d.file_name.clone().or_else(|| d.title.clone()).unwrap_or_else(|| "Document".into());
     } else if let Some(st) = m.sticker_message.as_option() {
         (out.kind, out.media, out.mime) = ("sticker".into(), b64(&st.encode_to_vec()), text(&st.mimetype));
+    } else if let Some(l) = m.location_message.as_option() {
+        out.kind = "location".into();
+        out.text = l.name.clone().or_else(|| l.address.clone()).unwrap_or_default();
+        out.extra = serde_json::json!({ "lat": l.degrees_latitude, "lon": l.degrees_longitude, "name": l.name, "address": l.address });
+    } else if let Some(l) = m.live_location_message.as_option() {
+        out.kind = "location".into();
+        out.text = l.caption.clone().unwrap_or_default();
+        out.extra = serde_json::json!({ "lat": l.degrees_latitude, "lon": l.degrees_longitude, "live": true });
+    } else if let Some(c) = m.contact_message.as_option() {
+        out.kind = "contact".into();
+        let card = contact_card(c.display_name.as_deref().unwrap_or(""), c.vcard.as_deref().unwrap_or(""));
+        out.text = card["name"].as_str().unwrap_or("").to_string();
+        out.extra = serde_json::json!({ "contacts": [card] });
+    } else if let Some(cs) = m.contacts_array_message.as_option() {
+        out.kind = "contact".into();
+        let cards: Vec<serde_json::Value> = cs.contacts.iter().map(|c| contact_card(c.display_name.as_deref().unwrap_or(""), c.vcard.as_deref().unwrap_or(""))).collect();
+        out.text = cs.display_name.clone().unwrap_or_else(|| format!("{} contacts", cards.len()));
+        out.extra = serde_json::json!({ "contacts": cards });
+    } else if let Some(p) = m.poll_creation_message.as_option().or(m.poll_creation_message_v2.as_option()).or(m.poll_creation_message_v3.as_option()) {
+        out.kind = "poll".into();
+        out.text = p.name.clone().unwrap_or_default();
+        let options: Vec<String> = p.options.iter().filter_map(|o| o.option_name.clone()).collect();
+        out.extra = serde_json::json!({ "options": options, "multi": p.selectable_options_count.unwrap_or(0) != 1, "votes": {} });
     } else {
         out.text = describe(m)?;
+        // A link preview the sender's app made (nothing is fetched here).
+        if let Some(et) = m.extended_text_message.as_option() {
+            let url = et.matched_text.clone().unwrap_or_default();
+            if !url.is_empty() && (et.title.is_some() || et.description.is_some()) {
+                out.extra = serde_json::json!({ "preview": {
+                    "url": url, "title": et.title, "desc": et.description,
+                    "thumb": et.jpeg_thumbnail.as_ref().filter(|t| !t.is_empty()).map(|t| format!("data:image/jpeg;base64,{}", b64(t))),
+                } });
+            }
+        }
     }
+    out.expires = m.context_info().and_then(|c| c.expiration).unwrap_or(0);
     Some(out)
+}
+
+/// A shared contact: its name and phone numbers (from the vCard).
+fn contact_card(display: &str, vcard: &str) -> serde_json::Value {
+    let mut name = display.to_string();
+    let mut phones = Vec::new();
+    for line in vcard.lines() {
+        let line = line.trim();
+        if name.is_empty() {
+            if let Some(n) = line.strip_prefix("FN:") {
+                name = n.to_string();
+            }
+        }
+        if line.to_ascii_uppercase().starts_with("TEL") {
+            // "TEL;type=CELL;waid=491701234567:+49 170 1234567"
+            let waid = line.split(';').find_map(|p| p.strip_prefix("waid=")).map(|w| w.split(':').next().unwrap_or(w).to_string());
+            let shown = line.rsplit(':').next().unwrap_or("").trim().to_string();
+            phones.push(serde_json::json!({ "shown": shown, "wa": waid }));
+        }
+    }
+    serde_json::json!({ "name": name, "phones": phones })
 }
 
 /// The small preview picture WhatsApp sends with photos and videos, as a data address.
@@ -708,7 +846,12 @@ enum BotEv {
     Edited { chat: String, target: String, text: String },
     Deleted { chat: String, target: String },
     /// Own messages delivered (2) or read (3).
-    Receipt { chat: String, ids: Vec<String>, level: u8 },
+    Receipt { chat: String, ids: Vec<String>, level: u8, reader: String },
+    PollVote { chat: String, poll: String, voter: String, voter_jid: String, payload: Vec<u8>, iv: Vec<u8> },
+    PollResult { chat: String, poll: String, voter: String, names: Vec<String> },
+    Starred { chat: String, id: String, on: bool },
+    Group { chat: String, subject: Option<String>, desc: Option<String>, members: Vec<(String, bool)>, ephemeral: u32 },
+    Avatar { jid: String, file: String },
     /// The chat was read on another of this account's devices.
     ReadElsewhere(String),
     Typing { chat: String, sender: String, on: bool },
@@ -754,6 +897,11 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
             msg.sender = sender;
             msg.ts = w.message_timestamp.unwrap_or(0) as i64;
             msg.status = if from_me { 2 } else { 0 };
+            if msg.kind == "poll" {
+                let secret = inner.message_context_info.as_option().and_then(|c| c.message_secret.clone());
+                msg.extra["secret"] = secret.map(|s| serde_json::json!(b64(&s))).unwrap_or(serde_json::Value::Null);
+                msg.extra["creator"] = serde_json::json!(bare(&msg.sender));
+            }
             for r in &w.reactions {
                 if let (Some(k), Some(e)) = (r.key.as_option(), r.text.clone().filter(|e| !e.is_empty())) {
                     let who = if k.from_me.unwrap_or(false) { "me".to_string() } else { bare(&k.participant.clone().or_else(|| k.remote_jid.clone()).unwrap_or_default()) };
@@ -890,7 +1038,14 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 let base = ctx.message.get_base_message();
                 let me = info.source.is_from_me;
                 let sender = if me { "me".to_string() } else { bare(&info.source.sender.to_string()) };
-                let ev = if let Some(r) = base.reaction_message.as_option() {
+                let ev = if let Some(pu) = base.poll_update_message.as_option() {
+                    let poll = pu.poll_creation_message_key.as_option().and_then(|k| k.id.clone()).unwrap_or_default();
+                    let enc = pu.vote.as_option();
+                    match (poll.is_empty(), enc.and_then(|v| v.enc_payload.clone()), enc.and_then(|v| v.enc_iv.clone())) {
+                        (false, Some(payload), Some(iv)) => Some(BotEv::PollVote { chat, poll, voter: sender, voter_jid: info.source.sender.to_string(), payload, iv }),
+                        _ => None,
+                    }
+                } else if let Some(r) = base.reaction_message.as_option() {
                     r.key.as_option().and_then(|k| k.id.clone()).map(|target| BotEv::Reaction { chat, target, sender, emoji: r.text.clone().unwrap_or_default() })
                 } else if let Some(pm) = base.protocol_message.as_option() {
                     let target = pm.key.as_option().and_then(|k| k.id.clone()).unwrap_or_default();
@@ -908,6 +1063,11 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         msg.sender = info.source.sender.to_string();
                         msg.ts = info.timestamp.timestamp();
                         msg.status = if me { 1 } else { 0 };
+                        if msg.kind == "poll" {
+                            let secret = ctx.message.message_context_info.as_option().and_then(|c| c.message_secret.clone());
+                            msg.extra["secret"] = secret.map(|s| serde_json::json!(b64(&s))).unwrap_or(serde_json::Value::Null);
+                            msg.extra["creator"] = serde_json::json!(bare(&info.source.sender.to_string()));
+                        }
                         BotEv::Message { chat, group: info.source.is_group, push: info.push_name.to_string(), msg }
                     })
                 };
@@ -926,6 +1086,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     EventKind::Receipt,
                     EventKind::ChatPresence,
                     EventKind::PinUpdate,
+                    EventKind::StarUpdate,
                     EventKind::MuteUpdate,
                     EventKind::ArchiveUpdate,
                     EventKind::MarkChatAsReadUpdate,
@@ -936,12 +1097,17 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let chat = r.source.chat.to_string();
                             let ids = r.message_ids.iter().map(|i| i.to_string()).collect();
                             match r.r#type {
-                                ReceiptType::Delivered => Some(BotEv::Receipt { chat, ids, level: 2 }),
-                                ReceiptType::Read | ReceiptType::Played => Some(BotEv::Receipt { chat, ids, level: 3 }),
+                                ReceiptType::Delivered => Some(BotEv::Receipt { chat, ids, level: 2, reader: r.source.sender.to_string() }),
+                                ReceiptType::Read | ReceiptType::Played => Some(BotEv::Receipt { chat, ids, level: 3, reader: r.source.sender.to_string() }),
                                 ReceiptType::ReadSelf => Some(BotEv::ReadElsewhere(chat)),
                                 _ => None,
                             }
                         }
+                        Event::StarUpdate(u) => Some(BotEv::Starred {
+                            chat: u.chat_jid.to_string(),
+                            id: u.message_id.clone(),
+                            on: u.action.starred.unwrap_or(false),
+                        }),
                         Event::PinUpdate(u) => Some(BotEv::ChatState {
                             chat: u.jid.to_string(),
                             pinned: Some(if u.action.pinned.unwrap_or(false) { u.timestamp.timestamp_millis().max(1) } else { 0 }),
@@ -1026,6 +1192,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         Cmd::Ready => {
                             js(&sink, "prefs", serde_json::json!(store.prefs));
+                            js(&sink, "scheduled", scheduled_json(&store));
                             js(&sink, "status", status.clone());
                             js(&sink, "chats", store.list_json());
                             if let Some(o) = &open {
@@ -1045,7 +1212,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat) }));
                             open = Some(chat);
                             js(&sink, "chats", store.list_json());
-                            sink(Update::Unread(store.unread_total()));
+                            send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         Cmd::ChatAction { chat, action, hours } => {
@@ -1070,7 +1237,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                             chat_action(&client, &sink, &chat, &action, hours);
                             js(&sink, "chats", store.list_json());
-                            sink(Update::Unread(store.unread_total()));
+                            send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         Cmd::ReadAll => {
@@ -1085,7 +1252,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 chat_action(&client, &sink, id, "read", 0);
                             }
                             js(&sink, "chats", store.list_json());
-                            sink(Update::Unread(store.unread_total()));
+                            send_unread(&sink, &store);
                             js(&sink, "toast", serde_json::json!(if ids.is_empty() { "Nothing unread.".to_string() } else { format!("Marked {} chat{} as read.", ids.len(), if ids.len() == 1 { "" } else { "s" }) }));
                             dirty_since.get_or_insert_with(Instant::now);
                         }
@@ -1146,6 +1313,195 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 match send_voice(&c, &dir, &chat, data, secs).await {
                                     Ok(msg) => { let _ = tx.send(BotEv::Sent { chat, msg }); }
                                     Err(e) => { let _ = tx.send(BotEv::Toast(e)); }
+                                }
+                            });
+                        }
+                        Cmd::Vote { chat, id, options } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &id).cloned() else { continue };
+                            let (Some(secret), Some(creator)) = (m.extra["secret"].as_str().and_then(unb64), m.extra["creator"].as_str().map(String::from)) else {
+                                js(&sink, "toast", serde_json::json!("This poll can only be answered on your phone."));
+                                continue;
+                            };
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let Ok(creator_jid) = (if creator.is_empty() || m.from_me { store.me.first().cloned().unwrap_or_default() } else { creator }).parse::<Jid>() else { continue };
+                            match client.polls().vote_raw(jid, &id, &creator_jid, &secret, &options).await {
+                                Ok(_) => {
+                                    if let Some(t) = store.find_mut(&chat, &id) {
+                                        t.extra["votes"]["me"] = serde_json::json!(options);
+                                    }
+                                    update_msg(&sink, &store, &chat, &id);
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't vote: {e}"))),
+                            }
+                        }
+                        Cmd::Star { chat, id, on } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &id).cloned() else { continue };
+                            if let Some(t) = store.find_mut(&chat, &id) { t.starred = on; }
+                            update_msg(&sink, &store, &chat, &id);
+                            dirty_since.get_or_insert_with(Instant::now);
+                            let (c, sink2) = (client.clone(), sink.clone());
+                            let group = chat.ends_with("@g.us");
+                            tokio::spawn(async move {
+                                let (Ok(cj), Ok(mid)) = (chat.parse::<Jid>(), whatsapp_rust::MessageId::new(&m.id)) else { return };
+                                let sender: Option<Jid> = if group && !m.from_me { m.sender.parse().ok() } else { None };
+                                let Ok(r) = whatsapp_rust::MessageRef::new(&cj, mid, sender.as_ref(), m.from_me) else { return };
+                                let done = if on { c.chat_actions().star_message(&r).await } else { c.chat_actions().unstar_message(&r).await };
+                                if let Err(e) = done {
+                                    js(&sink2, "toast", serde_json::json!(format!("Your phone didn't get the star: {e}")));
+                                }
+                            });
+                        }
+                        Cmd::SearchAll(q) => {
+                            let q = q.trim().to_lowercase();
+                            let mut hits: Vec<(&Chat, &Msg)> = Vec::new();
+                            if q.chars().count() >= 2 {
+                                for c in store.chats.values().filter(|c| c.id != STATUS) {
+                                    for m in c.messages.iter().filter(|m| !m.deleted) {
+                                        if m.text.to_lowercase().contains(&q) || m.file.to_lowercase().contains(&q) {
+                                            hits.push((c, m));
+                                        }
+                                    }
+                                }
+                            }
+                            hits.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+                            let results: Vec<serde_json::Value> = hits.iter().take(100).map(|(c, m)| {
+                                let mut shown = (*m).clone();
+                                shown.text = store.render_text(m);
+                                serde_json::json!({ "chat": c.id, "name": store.display_name(&c.id), "id": m.id, "text": label(&shown), "ts": m.ts, "me": m.from_me })
+                            }).collect();
+                            js(&sink, "searchResults", serde_json::json!({ "q": q, "results": results, "more": hits.len() > 100 }));
+                        }
+                        Cmd::Starred => {
+                            let mut all: Vec<(&Chat, &Msg)> = store.chats.values().flat_map(|c| c.messages.iter().filter(|m| m.starred && !m.deleted).map(move |m| (c, m))).collect();
+                            all.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+                            let list: Vec<serde_json::Value> = all.iter().take(300).map(|(c, m)| {
+                                let mut shown = (*m).clone();
+                                shown.text = store.render_text(m);
+                                serde_json::json!({ "chat": c.id, "name": store.display_name(&c.id), "id": m.id, "text": label(&shown), "ts": m.ts, "me": m.from_me })
+                            }).collect();
+                            js(&sink, "starredList", serde_json::json!(list));
+                        }
+                        Cmd::GroupInfo(chat) => {
+                            let chat = store.canonical(&chat);
+                            if !chat.ends_with("@g.us") {
+                                let c = store.chats.get(&chat);
+                                js(&sink, "groupInfo", serde_json::json!({ "chat": chat, "group": false, "name": store.display_name(&chat),
+                                    "number": chat.split('@').next(), "ephemeral": c.map(|c| c.ephemeral).unwrap_or(0) }));
+                                continue;
+                            }
+                            send_group_info(&sink, &store, &chat);
+                            let (c, tx) = (client.clone(), side.clone());
+                            tokio::spawn(async move {
+                                let Ok(jid) = chat.parse::<Jid>() else { return };
+                                if let Ok(Ok(meta)) = tokio::time::timeout(Duration::from_secs(20), c.groups().fetch_metadata(&jid)).await {
+                                    let members = meta.participants.iter().map(|p| {
+                                        let id = p.phone_number.as_ref().unwrap_or(&p.jid).to_string();
+                                        (id, p.participant_type.is_admin())
+                                    }).collect();
+                                    let ephemeral = meta.ephemeral.as_ref().and_then(|e| e.expiration).unwrap_or(0);
+                                    let _ = tx.send(BotEv::Group { chat, subject: meta.subject.clone(), desc: meta.description.clone(), members, ephemeral });
+                                }
+                            });
+                        }
+                        Cmd::SetTimer { chat, secs } => {
+                            let chat = store.canonical(&chat);
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let done = if chat.ends_with("@g.us") {
+                                client.groups().set_ephemeral(jid, secs).await.map_err(|e| e.to_string())
+                            } else {
+                                client.set_chat_disappearing_timer(jid, secs).await.map(|_| ()).map_err(|e| e.to_string())
+                            };
+                            match done {
+                                Ok(()) => {
+                                    if let Some(c) = store.chats.get_mut(&chat) { c.ephemeral = secs; }
+                                    js(&sink, "timer", serde_json::json!({ "chat": chat, "secs": secs }));
+                                    js(&sink, "toast", serde_json::json!(if secs == 0 { "Disappearing messages off.".to_string() } else { format!("New messages disappear after {}.", timer_label(secs)) }));
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't change the timer: {e}"))),
+                            }
+                        }
+                        Cmd::Status => {
+                            let cutoff = chrono_now() - 48 * 3600;
+                            let list: Vec<serde_json::Value> = store.chats.get(STATUS).map(|c| c.messages.iter().rev().filter(|m| m.ts >= cutoff && !m.deleted).take(100).map(|m| {
+                                serde_json::json!({ "id": m.id, "who": if m.from_me { "You".to_string() } else { store.display_name(&m.sender).trim_start_matches("~ ").to_string() },
+                                    "sender": bare(&m.sender), "kind": m.kind, "text": store.render_text(m), "ts": m.ts, "thumb": thumb_of(m) })
+                            }).collect()).unwrap_or_default();
+                            js(&sink, "statusList", serde_json::json!(list));
+                        }
+                        Cmd::Schedule { chat, text, at } => {
+                            let chat = store.canonical(&chat);
+                            if text.trim().is_empty() || at <= chrono_now() { continue; }
+                            let id = (chrono_now() as u64) * 1000 + store.scheduled.len() as u64;
+                            store.scheduled.push(Scheduled { id, chat, text, at });
+                            js(&sink, "scheduled", scheduled_json(&store));
+                            js(&sink, "toast", serde_json::json!("Scheduled. ZapDark sends it at that time if it's running then."));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::Unschedule(id) => {
+                            store.scheduled.retain(|s| s.id != id);
+                            js(&sink, "scheduled", scheduled_json(&store));
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::Info { chat, id } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &id) else { continue };
+                            let list = |level: u8| -> Vec<serde_json::Value> {
+                                m.receipts.iter().filter(|(_, (l, _))| *l == level).map(|(who, (_, ts))| serde_json::json!({ "name": store.display_name(who).trim_start_matches("~ ").to_string(), "ts": ts })).collect()
+                            };
+                            js(&sink, "info", serde_json::json!({ "chat": chat, "id": id, "status": m.status, "read": list(3), "delivered": list(2), "group": chat.ends_with("@g.us") }));
+                        }
+                        Cmd::Avatars(jids) => {
+                            let now = chrono_now();
+                            let want: Vec<String> = jids.iter().map(|j| store.canonical(j)).filter(|j| store.avatars.get(j).map(|(_, t)| now - t > 7 * 86400).unwrap_or(true)).take(25).collect();
+                            for j in &want {
+                                // Looked up now: don't ask again while the answer is on its way.
+                                let old = store.avatars.get(j).map(|a| a.0.clone()).unwrap_or_default();
+                                store.avatars.insert(j.clone(), (old, now));
+                            }
+                            if want.is_empty() { continue; }
+                            let (c, tx, dir) = (client.clone(), side.clone(), dir.clone());
+                            tokio::spawn(async move {
+                                for j in want {
+                                    let file = fetch_avatar(&c, &dir, &j).await.unwrap_or_default();
+                                    let _ = tx.send(BotEv::Avatar { jid: j, file });
+                                }
+                            });
+                        }
+                        Cmd::Stickers => {
+                            let mut seen = std::collections::HashSet::new();
+                            let mut all: Vec<(&Chat, &Msg)> = store.chats.values().flat_map(|c| c.messages.iter().filter(|m| m.kind == "sticker" && !m.media.is_empty()).map(move |m| (c, m))).collect();
+                            all.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+                            let list: Vec<serde_json::Value> = all.iter().filter(|(_, m)| seen.insert(m.media.clone())).take(48).map(|(c, m)| serde_json::json!({ "chat": c.id, "id": m.id })).collect();
+                            js(&sink, "stickers", serde_json::json!(list));
+                        }
+                        Cmd::SendSticker { chat, from, id } => {
+                            let chat = store.canonical(&chat);
+                            let from = store.canonical(&from);
+                            let Some(m) = store.find(&from, &id).cloned() else { continue };
+                            let Some(mut message) = forward_message(&m) else { continue };
+                            if let Some(st) = message.sticker_message.as_option_mut() {
+                                st.context_info = MessageField::none();
+                            }
+                            let (c, tx) = (client.clone(), side.clone());
+                            tokio::spawn(async move {
+                                let Ok(jid) = chat.parse::<Jid>() else { return };
+                                match c.send_message(jid, message).await {
+                                    Ok(sent) => {
+                                        let mut copy = m.clone();
+                                        copy.id = sent.message_id.to_string();
+                                        copy.from_me = true;
+                                        copy.sender = String::new();
+                                        copy.ts = chrono_now();
+                                        copy.status = 1;
+                                        copy.quote = None;
+                                        copy.reactions.clear();
+                                        let _ = tx.send(BotEv::Sent { chat, msg: copy });
+                                    }
+                                    Err(e) => { let _ = tx.send(BotEv::Toast(format!("Couldn't send the sticker: {e}"))); }
                                 }
                             });
                         }
@@ -1302,23 +1658,41 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't save the chat: {e}"))),
                             }
                         }
-                        Cmd::Send { chat, text, reply } => {
+                        Cmd::Send { chat, text, reply, mentions } => {
                             let chat = store.canonical(&chat);
-                            let text = text.trim().to_string();
+                            let mut text = text.trim().to_string();
                             if text.is_empty() { continue; }
                             let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            // "@Maya" picked from the list becomes "@4915…" on the wire, as WhatsApp sends it.
+                            let mut mentioned = Vec::new();
+                            for (who, name) in &mentions {
+                                let user = who.split('@').next().unwrap_or(who).to_string();
+                                if text.contains(&format!("@{name}")) {
+                                    text = text.replacen(&format!("@{name}"), &format!("@{user}"), 1);
+                                    mentioned.push(who.clone());
+                                }
+                            }
                             let quoted = reply.and_then(|r| store.find(&chat, &r).cloned());
-                            let message = match &quoted {
+                            let mut message = match &quoted {
                                 Some(q) => {
                                     let who = if q.from_me { store.me.first().cloned().unwrap_or_default() } else if chat.ends_with("@g.us") { bare(&q.sender) } else { chat.clone() };
                                     reply_message(&text, q, who)
                                 }
+                                None if !mentioned.is_empty() => reply_message_plain(&text),
                                 None => wa::Message::text(text.clone()),
                             };
-                            match client.send_message(jid, message).await {
+                            if !mentioned.is_empty() {
+                                if let Some(et) = message.extended_text_message.as_option_mut() {
+                                    let mut ci = et.context_info.as_option().cloned().unwrap_or_default();
+                                    ci.mentioned_jid = mentioned.clone();
+                                    et.context_info = MessageField::some(ci);
+                                }
+                            }
+                            let timer = store.chats.get(&chat).map(|c| c.ephemeral).unwrap_or(0);
+                            match send_with_timer(&client, &jid, message, timer).await {
                                 Ok(sent) => {
                                     let quote = quoted.map(|q| Quote { id: q.id.clone(), sender: if q.from_me { String::new() } else { q.sender.clone() }, text: label(&q) });
-                                    let msg = Msg { id: sent.message_id.to_string(), from_me: true, text, ts: chrono_now(), status: 1, quote, ..Default::default() };
+                                    let msg = Msg { id: sent.message_id.to_string(), from_me: true, text, ts: chrono_now(), status: 1, quote, mentions: mentioned, expires: timer, ..Default::default() };
                                     let group = chat.ends_with("@g.us");
                                     store.add(&chat, group, msg.clone(), false);
                                     js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
@@ -1389,7 +1763,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             js(&sink, "status", status.clone());
                             js(&sink, "chats", store.list_json());
                             sink(Update::NeedsLogin(false));
-                            sink(Update::Unread(store.unread_total()));
+                            send_unread(&sink, &store);
                             let (c, tx) = (client.clone(), side.clone());
                             let lids = store.unlinked_lids();
                             tokio::spawn(async move {
@@ -1452,7 +1826,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 });
                             }
                             js(&sink, "chats", store.list_json());
-                            sink(Update::Unread(store.unread_total()));
+                            send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         BotEv::Contact { jid, name, lid, pn } => {
@@ -1555,14 +1929,21 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 dirty_since.get_or_insert_with(Instant::now);
                             }
                         }
-                        BotEv::Receipt { chat, ids, level } => {
+                        BotEv::Receipt { chat, ids, level, reader } => {
                             let chat = store.canonical(&chat);
+                            let reader = store.canonical(&reader);
                             let mut changed = Vec::new();
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 for m in c.messages.iter_mut().rev().take(400) {
-                                    if m.from_me && m.status < level && ids.contains(&m.id) {
-                                        m.status = level;
-                                        changed.push(m.id.clone());
+                                    if m.from_me && ids.contains(&m.id) {
+                                        // Who got it and who read it, for "Message info".
+                                        if !reader.is_empty() && m.receipts.get(&reader).map(|r| r.0 < level).unwrap_or(true) {
+                                            m.receipts.insert(reader.clone(), (level, chrono_now()));
+                                        }
+                                        if m.status < level {
+                                            m.status = level;
+                                            changed.push(m.id.clone());
+                                        }
                                     }
                                 }
                             }
@@ -1577,7 +1958,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             if let Some(c) = store.chats.get_mut(&chat).filter(|c| c.unread > 0) {
                                 c.unread = 0;
                                 js(&sink, "chats", store.list_json());
-                                sink(Update::Unread(store.unread_total()));
+                                send_unread(&sink, &store);
                                 dirty_since.get_or_insert_with(Instant::now);
                             }
                         }
@@ -1596,6 +1977,60 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         BotEv::Toast(t) => js(&sink, "toast", serde_json::json!(t)),
+                        BotEv::PollVote { chat, poll, voter, voter_jid, payload, iv } => {
+                            let chat = store.canonical(&chat);
+                            let Some(m) = store.find(&chat, &poll).cloned() else { continue };
+                            let (Some(secret), Some(creator)) = (m.extra["secret"].as_str().and_then(unb64), m.extra["creator"].as_str().map(String::from)) else { continue };
+                            let options: Vec<String> = m.extra["options"].as_array().map(|a| a.iter().filter_map(|o| o.as_str().map(String::from)).collect()).unwrap_or_default();
+                            let creator = if creator.is_empty() || m.from_me { store.me.first().cloned().unwrap_or_default() } else { creator };
+                            let voter = if voter == "me" || store.is_me(&voter) { "me".to_string() } else { store.canonical(&voter) };
+                            let (c, tx) = (client.clone(), side.clone());
+                            tokio::spawn(async move {
+                                let (Ok(creator_jid), Ok(voter_jid)) = (creator.parse::<Jid>(), voter_jid.parse::<Jid>()) else { return };
+                                let ct = whatsapp_rust::wacore::poll::PollVoteCiphertext { enc_payload: &payload, enc_iv: &iv };
+                                if let Ok(hashes) = c.polls().decrypt_vote_raw(ct, &secret, &poll, &creator_jid, &voter_jid).await {
+                                    use sha2::Digest;
+                                    let names = options.iter().filter(|o| hashes.iter().any(|h| h.as_slice() == sha2::Sha256::digest(o.as_bytes()).as_slice())).cloned().collect();
+                                    let _ = tx.send(BotEv::PollResult { chat, poll, voter, names });
+                                }
+                            });
+                        }
+                        BotEv::PollResult { chat, poll, voter, names } => {
+                            if let Some(t) = store.find_mut(&chat, &poll) {
+                                if names.is_empty() {
+                                    if let Some(v) = t.extra["votes"].as_object_mut() { v.remove(&voter); }
+                                } else {
+                                    t.extra["votes"][voter.as_str()] = serde_json::json!(names);
+                                }
+                                update_msg(&sink, &store, &chat, &poll);
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::Starred { chat, id, on } => {
+                            let chat = store.canonical(&chat);
+                            if let Some(t) = store.find_mut(&chat, &id) {
+                                t.starred = on;
+                                update_msg(&sink, &store, &chat, &id);
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::Group { chat, subject, desc, members, ephemeral } => {
+                            let chat = store.canonical(&chat);
+                            let members: Vec<(String, bool)> = members.into_iter().map(|(m, a)| (store.canonical(&m), a)).collect();
+                            store.members.insert(chat.clone(), members);
+                            if let Some(c) = store.chats.get_mut(&chat) {
+                                if let Some(sub) = subject.filter(|s| !s.is_empty()) { c.name = sub; }
+                                c.ephemeral = ephemeral;
+                            }
+                            if let Some(d) = desc { store.prefs.insert(format!("desc:{chat}"), d); }
+                            send_group_info(&sink, &store, &chat);
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        BotEv::Avatar { jid, file } => {
+                            store.avatars.insert(jid, (file, chrono_now()));
+                            refresh_names = true;
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
                         BotEv::ChatState { chat, pinned, mute_until, archived, read } => {
                             let chat = store.canonical(&chat);
                             let c = store.chats.entry(chat.clone()).or_insert_with(|| Chat { id: chat.clone(), group: chat.ends_with("@g.us"), ..Default::default() });
@@ -1607,7 +2042,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 if r { c.unread = 0; }
                             }
                             refresh_names = true;
-                            sink(Update::Unread(store.unread_total()));
+                            send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         BotEv::Message { chat, group, push, msg } => {
@@ -1622,8 +2057,11 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             if store.add(&chat, group, msg.clone(), !viewing) {
                                 js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
                                 js(&sink, "chats", store.list_json());
-                                sink(Update::Unread(store.unread_total()));
-                                let muted = store.chats.get(&chat).map(|c| c.muted()).unwrap_or(false);
+                                send_unread(&sink, &store);
+                                if msg.expires > 0 {
+                                    if let Some(c) = store.chats.get_mut(&chat) { c.ephemeral = msg.expires; }
+                                }
+                                let muted = chat == STATUS || store.chats.get(&chat).map(|c| c.muted()).unwrap_or(false);
                                 if !msg.from_me && !muted {
                                     let title = store.display_name(&chat);
                                     let mut shown = msg.clone();
@@ -1640,6 +2078,27 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     }
                 }
                 _ = tick.tick() => {
+                    let now = chrono_now();
+                    if store.scheduled.iter().any(|s| s.at <= now) && status["state"] == "ready" {
+                        let due: Vec<Scheduled> = store.scheduled.iter().filter(|s| s.at <= now).cloned().collect();
+                        store.scheduled.retain(|s| s.at > now);
+                        js(&sink, "scheduled", scheduled_json(&store));
+                        dirty_since.get_or_insert_with(Instant::now);
+                        for s in due {
+                            let timer = store.chats.get(&s.chat).map(|c| c.ephemeral).unwrap_or(0);
+                            let (c, tx) = (client.clone(), side.clone());
+                            tokio::spawn(async move {
+                                let Ok(jid) = s.chat.parse::<Jid>() else { return };
+                                match send_with_timer(&c, &jid, wa::Message::text(s.text.clone()), timer).await {
+                                    Ok(sent) => {
+                                        let msg = Msg { id: sent.message_id.to_string(), from_me: true, text: s.text, ts: chrono_now(), status: 1, expires: timer, ..Default::default() };
+                                        let _ = tx.send(BotEv::Sent { chat: s.chat, msg });
+                                    }
+                                    Err(e) => { let _ = tx.send(BotEv::Toast(format!("A scheduled message wasn't sent: {e}"))); }
+                                }
+                            });
+                        }
+                    }
                     if refresh_names {
                         refresh_names = false;
                         js(&sink, "chats", store.list_json());
@@ -1674,6 +2133,95 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         js(&sink, "status", status.clone());
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+/// The badge count and the list of unread chats (for "All unread").
+fn send_unread(sink: &Sink, store: &Store) {
+    sink(Update::Unread(store.unread_total()));
+    let mut list: Vec<&Chat> = store.chats.values().filter(|c| c.id != STATUS && (c.unread > 0 || c.marked_unread) && !c.archived).collect();
+    list.sort_by(|a, b| b.ts.cmp(&a.ts));
+    sink(Update::UnreadChats(serde_json::Value::Array(
+        list.iter().take(50).map(|c| {
+            let last = c.messages.last().map(|m| { let mut l = m.clone(); l.text = store.render_text(m); label(&l) }).unwrap_or_default();
+            serde_json::json!({ "chat": c.id, "name": store.display_name(&c.id), "unread": c.unread, "last": last, "ts": c.ts, "muted": c.muted() })
+        }).collect(),
+    )));
+}
+
+/// Status posts arrive as messages to this address.
+const STATUS: &str = "status@broadcast";
+
+/// Sends with the chat's disappearing-messages timer, so the message disappears like the others.
+async fn send_with_timer(client: &Client, jid: &Jid, message: wa::Message, timer: u32) -> Result<whatsapp_rust::SendResult, whatsapp_rust::SendError> {
+    if timer == 0 {
+        return client.send_message(jid.clone(), message).await;
+    }
+    let mut options = whatsapp_rust::SendOptions::default();
+    options.ephemeral_expiration = Some(timer);
+    client.send(whatsapp_rust::SendRequest::new(jid, message).with_options(options)).await
+}
+
+/// A text message that can carry @mentions.
+fn reply_message_plain(text: &str) -> wa::Message {
+    let mut et = wa::message::ExtendedTextMessage::default();
+    et.text = Some(text.to_string());
+    let mut m = wa::Message::default();
+    m.extended_text_message = MessageField::some(et);
+    m
+}
+
+fn timer_label(secs: u32) -> String {
+    match secs {
+        86400 => "24 hours".into(),
+        604800 => "7 days".into(),
+        7776000 => "90 days".into(),
+        s if s % 86400 == 0 => format!("{} days", s / 86400),
+        s => format!("{} hours", s / 3600),
+    }
+}
+
+fn scheduled_json(store: &Store) -> serde_json::Value {
+    let mut list = store.scheduled.clone();
+    list.sort_by_key(|s| s.at);
+    serde_json::Value::Array(list.iter().map(|s| serde_json::json!({ "id": s.id, "chat": s.chat, "name": store.display_name(&s.chat), "text": s.text, "at": s.at })).collect())
+}
+
+/// A group's details for the page: name, description, members (admins first) and timer.
+fn send_group_info(sink: &Sink, store: &Store, chat: &str) {
+    let members: Vec<serde_json::Value> = store.members.get(chat).map(|m| {
+        let mut v: Vec<&(String, bool)> = m.iter().collect();
+        v.sort_by_key(|(id, admin)| (!*admin, store.display_name(id).to_lowercase()));
+        v.iter().map(|(id, admin)| serde_json::json!({
+            "id": id, "admin": admin, "me": store.is_me(id),
+            "name": if store.is_me(id) { "You".to_string() } else { store.display_name(id).trim_start_matches("~ ").to_string() },
+            "number": store.links.get(id).map(|p| p.as_str()).unwrap_or(id.as_str()).split('@').next().filter(|n| n.chars().all(|c| c.is_ascii_digit())).map(|n| format!("+{n}")),
+            "avatar": store.avatar_url(id),
+        })).collect()
+    }).unwrap_or_default();
+    js(sink, "groupInfo", serde_json::json!({
+        "chat": chat, "group": true, "name": store.display_name(chat), "desc": store.prefs.get(&format!("desc:{chat}")),
+        "members": members, "ephemeral": store.chats.get(chat).map(|c| c.ephemeral).unwrap_or(0), "avatar": store.avatar_url(chat),
+    }));
+}
+
+/// Looks up a profile picture (the small one) and saves it in the media folder. "" when there's none.
+async fn fetch_avatar(client: &Client, dir: &Path, jid: &str) -> Option<String> {
+    use whatsapp_rust::{ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
+    let j: Jid = jid.parse().ok()?;
+    let target = if jid.ends_with("@g.us") { ProfilePictureTarget::Group(&j) } else { ProfilePictureTarget::Contact(&j) };
+    let found = client.pictures().lookup(ProfilePictureRequest::new(target, ProfilePictureType::Preview)).await.ok()?;
+    let url = found.found()?.url.clone();
+    let data = tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
+        let mut resp = ureq::get(&url).call().ok()?;
+        resp.body_mut().with_config().limit(5 << 20).read_to_vec().ok()
+    })
+    .await
+    .ok()??;
+    let name = format!("avatar-{}.jpg", safe_name(&jid.replace('@', "_")));
+    let folder = dir.join("media");
+    let _ = std::fs::create_dir_all(&folder);
+    write_private(&folder.join(&name), &data).ok()?;
+    Some(name)
 }
 
 /// Tells WhatsApp (and so the phone) about a chat's new state, on the side.
