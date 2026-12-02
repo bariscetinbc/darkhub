@@ -2,6 +2,8 @@
 
 ## Next
 
+- Fixed: in Teams, Ctrl+V (and Shift+Insert, right-click → Paste) didn't paste — e.g. on the sign-in page.
+  Copy, cut, paste, select all and undo now go through the desktop clipboard, both ways.
 - Native WhatsApp: **profile pictures**; **group details** (members, admins, description) from the chat
   header; **@mentions** in groups; **link previews**, **locations** (with a map link) and **contact cards**;
   **polls** with results and voting; **starred messages** (synced); **message info** (who got and read it);

@@ -374,6 +374,18 @@ impl View {
     }
 }
 
+impl View {
+    /// Development check: run an editing command as the shortcut would.
+    pub fn debug_edit(&self, what: &str) {
+        if cfg!(debug_assertions) {
+            if let Some(h) = self.browser().and_then(|b| b.host()) {
+                h.set_focus(1);
+            }
+            edit(&self.shared, what);
+        }
+    }
+}
+
 impl Drop for View {
     fn drop(&mut self) {
         if let Some(h) = self.browser().and_then(|b| b.host()) {
@@ -545,6 +557,28 @@ fn connect_widget(s: &StdRc<Shared>) {
                     }
                     return glib::Propagation::Stop;
                 }
+        // Copy, cut, paste, select all, undo: through the desktop clipboard.
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK) && !state.contains(gdk::ModifierType::MOD1_MASK);
+        let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+        let letter = keyval.to_lower().to_unicode().filter(|c| c.is_ascii_alphabetic())
+            // Other keyboard layouts: the key's letter on the first level (Ctrl+V on a Cyrillic layout).
+            .or_else(|| char::from_u32(windows_key_code(keyval, e.hardware_keycode()) as u32).filter(|c| c.is_ascii_uppercase()).map(|c| c.to_ascii_lowercase()));
+        let command = match (ctrl, shift, letter, keyval) {
+            (true, _, Some('v'), _) => Some("paste"),
+            (true, false, Some('c'), _) => Some("copy"),
+            (true, false, Some('x'), _) => Some("cut"),
+            (true, false, Some('a'), _) => Some("selectall"),
+            (true, false, Some('z'), _) => Some("undo"),
+            (true, true, Some('z'), _) | (true, false, Some('y'), _) => Some("redo"),
+            (false, true, _, gdk::keys::constants::Insert) => Some("paste"),
+            (true, false, _, gdk::keys::constants::Insert) => Some("copy"),
+            (false, true, _, gdk::keys::constants::Delete) => Some("cut"),
+            _ => None,
+        };
+        if let (Some(cmd), Some(s)) = (command, w.upgrade()) {
+            edit(&s, cmd);
+            return glib::Propagation::Stop;
+        }
         let Some(h) = h() else { return glib::Propagation::Stop };
         let mods = flags(state);
         let vk = windows_key_code(keyval, e.hardware_keycode());
@@ -588,6 +622,43 @@ fn connect_widget(s: &StdRc<Shared>) {
         }
         glib::Propagation::Stop
     });
+}
+
+/// Clipboard and editing commands, through the desktop's clipboard: Chromium drawn off-screen
+/// doesn't reach it on its own, so paste would do nothing and copies wouldn't leave the page.
+fn edit(s: &Shared, what: &str) {
+    let Some(browser) = s.browser.borrow().clone() else { return };
+    let Some(frame) = browser.focused_frame().or_else(|| browser.main_frame()) else { return };
+    match what {
+        "paste" => {
+            // Typed in as if the person typed it, so sign-in forms and chat boxes notice it.
+            gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
+                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
+                    eprintln!("paste: clipboard has {} characters", text.as_ref().map(|t| t.len()).unwrap_or(0));
+                }
+                let Some(t) = text.filter(|t| !t.is_empty()) else { return };
+                let js = format!(
+                    "(() => {{ const t = {}; if (!document.execCommand('insertText', false, t)) {{ const a = document.activeElement; \
+                     if (a && typeof a.setRangeText === 'function') {{ a.setRangeText(t, a.selectionStart, a.selectionEnd, 'end'); a.dispatchEvent(new Event('input', {{ bubbles: true }})); }} }} }})()",
+                    serde_json::json!(&*t)
+                );
+                frame.execute_java_script(Some(&CefString::from(js.as_str())), Some(&CefString::from("zapdark://paste")), 0);
+            });
+            return;
+        }
+        "copy" | "cut" => {
+            // The selection goes to the desktop clipboard first, then the page copies or cuts as usual.
+            let js = r#"(() => { const a = document.activeElement; let t = String(getSelection() || "");
+              if (!t && a && typeof a.selectionStart === "number" && a.value !== undefined && a.type !== "password") t = a.value.substring(a.selectionStart, a.selectionEnd);
+              if (t) console.log("__zd:" + JSON.stringify({ t: "copy", text: t })); })()"#;
+            frame.execute_java_script(Some(&CefString::from(js)), Some(&CefString::from("zapdark://edit")), 0);
+            if what == "copy" { frame.copy() } else { frame.cut() }
+        }
+        "selectall" => frame.select_all(),
+        "undo" => frame.undo(),
+        "redo" => frame.redo(),
+        _ => {}
+    }
 }
 
 fn send_char(h: &BrowserHost, ch: char, modifiers: u32) {
@@ -900,6 +971,13 @@ wrap_display_handler! {
             let Some(msg) = message.map(|m| m.to_string()) else { return 0 };
             let Some(json) = msg.strip_prefix("__zd:") else { return 0 };
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
+                && v["t"] == "copy" {
+                    if let Some(t) = v["text"].as_str() {
+                        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(t);
+                    }
+                    return 1;
+                }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
                 && v["t"] == "notify" {
                     let s = &self.h.0;
                     s.next_nid.set(s.next_nid.get() + 1);
@@ -1183,22 +1261,26 @@ wrap_context_menu_handler! {
                 let l = link.clone();
                 add("Copy link", Box::new(move || gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&l)));
             }
+            let _ = &frame;
+            let cmd = |what: &'static str| {
+                let w = StdRc::downgrade(&self.h.0);
+                Box::new(move || {
+                    if let Some(s) = w.upgrade() {
+                        edit(&s, what);
+                    }
+                }) as Box<dyn Fn()>
+            };
             if editable {
-                let f = frame.clone();
-                add("Cut", Box::new(move || f.cut()));
+                add("Cut", cmd("cut"));
             }
             if editable || !selection.is_empty() {
-                let f = frame.clone();
-                add("Copy", Box::new(move || f.copy()));
+                add("Copy", cmd("copy"));
             }
             if editable {
-                let f = frame.clone();
-                add("Paste", Box::new(move || f.paste()));
-                let f = frame.clone();
-                add("Undo", Box::new(move || f.undo()));
+                add("Paste", cmd("paste"));
+                add("Undo", cmd("undo"));
             }
-            let f = frame.clone();
-            add("Select all", Box::new(move || f.select_all()));
+            add("Select all", cmd("selectall"));
             if menu.children().is_empty() {
                 return 1;
             }

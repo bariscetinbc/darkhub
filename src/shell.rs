@@ -1281,6 +1281,29 @@ impl Shell {
 
     fn menu_action(&mut self, id: u32, act: &str) {
         let name = self.settings.account(id).map(|a| a.name.clone()).unwrap_or_default();
+        if act == "debugpaste" {
+            if let Some(Page::Chromium(c)) = self.views.get(&id).map(|v| &v.webview) {
+                c.debug_edit("paste");
+                let p = self.proxy.clone();
+                gtk::glib::timeout_add_local_once(Duration::from_millis(800), move || { let _ = p.send_event(Ev::Menu(id, "debugpaste2".into())); });
+            }
+            return;
+        }
+        if act == "debugpaste2" {
+            if let Some(Page::Chromium(c)) = self.views.get(&id).map(|v| &v.webview) {
+                gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text("");
+                c.run_script("const f = document.getElementById('f'); f.select(); document.title = 'FIELD ' + f.value;");
+                c.debug_edit("copy");
+                let p = self.proxy.clone();
+                gtk::glib::timeout_add_local_once(Duration::from_millis(800), move || { let _ = p.send_event(Ev::Menu(id, "debugpaste3".into())); });
+            }
+            return;
+        }
+        if act == "debugpaste3" {
+            let t = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).wait_for_text().map(|t| t.to_string()).unwrap_or_default();
+            eprintln!("CLIPBOARD-AFTER-COPY {t}");
+            return;
+        }
         if let Some(rest) = act.strip_prefix("backup:") {
             let (how, file) = rest.split_once(':').unwrap_or(("", ""));
             self.do_backup(id, how == "save", file);
@@ -2497,6 +2520,16 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     }
             }
             Event::UserEvent(Ev::Title { id, title }) => {
+                if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_CEF_PASTE_TEST").is_some() && title == "paste" {
+                    // Development check: paste from the desktop clipboard into a field, then copy it back.
+                    gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text("hello-paste-123");
+                    if let Some(Page::Chromium(c)) = shell.views.get(&id).map(|v| &v.webview) {
+                        c.run_script("document.getElementById('f').focus()");
+                    }
+                    let p = shell.proxy.clone();
+                    gtk::glib::timeout_add_local_once(Duration::from_millis(800), move || { let _ = p.send_event(Ev::Menu(id, "debugpaste".into())); });
+                }
+
                 if cfg!(debug_assertions) && std::env::var_os("ZAPDARK_TRACE").is_some() {
                     eprintln!("title {id}: {title}");
                 }
