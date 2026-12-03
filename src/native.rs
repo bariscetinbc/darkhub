@@ -150,6 +150,8 @@ pub fn command(v: &serde_json::Value) -> Option<Cmd> {
 
 /// Messages kept per chat on this computer.
 const KEEP_PER_CHAT: usize = 2000;
+/// Messages shown when a chat opens; "Show older messages" adds this many more from the phone's copy.
+const PAGE: usize = 150;
 
 /// The message a reply quotes.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -489,9 +491,16 @@ impl Store {
         )
     }
 
-    fn messages_json(&self, id: &str) -> serde_json::Value {
+    /// The newest `limit` messages of a chat (a long chat isn't drawn all at once).
+    fn messages_json(&self, id: &str, limit: usize) -> serde_json::Value {
         let Some(c) = self.chats.get(id) else { return serde_json::json!([]) };
-        serde_json::Value::Array(c.messages.iter().map(|m| self.msg_json(c.group, m)).collect())
+        let skip = c.messages.len().saturating_sub(limit);
+        serde_json::Value::Array(c.messages[skip..].iter().map(|m| self.msg_json(c.group, m)).collect())
+    }
+
+    /// Whether a chat has more stored messages than `limit`.
+    fn has_more(&self, id: &str, limit: usize) -> bool {
+        self.chats.get(id).map(|c| c.messages.len() > limit).unwrap_or(false)
     }
 
     fn msg_json(&self, group: bool, m: &Msg) -> serde_json::Value {
@@ -1258,6 +1267,14 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         let mut restart = false;
         let mut wipe = false;
         let mut tick = tokio::time::interval(Duration::from_secs(2));
+        // The chat list is rebuilt at most four times a second, not after every single change.
+        let mut fast = tokio::time::interval(Duration::from_millis(250));
+        let mut list_dirty = false;
+        // How many of the open chat's newest messages are shown.
+        let mut shown = PAGE;
+        // The store is written at most every 20 seconds (it holds every chat; writing it is the
+        // costliest thing the engine does) and always when the engine stops.
+        let mut last_save = Instant::now();
         // Names changed: redraw the list on the next tick (contacts arrive by the hundred).
         let mut refresh_names = false;
 
@@ -1277,9 +1294,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             js(&sink, "prefs", serde_json::json!(store.prefs));
                             js(&sink, "scheduled", scheduled_json(&store));
                             js(&sink, "status", status.clone());
-                            js(&sink, "chats", store.list_json());
+                            list_dirty = true;
                             if let Some(o) = &open {
-                                js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o) }));
+                                js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o, shown), "more": store.has_more(o, shown) }));
                             }
                         }
                         Cmd::Open(chat) => {
@@ -1292,9 +1309,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                     chat_action(&client, &sink, &chat, "read", 0);
                                 }
                             }
-                            js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat) }));
+                            shown = PAGE;
+                            js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat, shown), "more": store.has_more(&chat, shown) }));
                             open = Some(chat);
-                            js(&sink, "chats", store.list_json());
+                            list_dirty = true;
                             send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
@@ -1319,7 +1337,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 }
                             }
                             chat_action(&client, &sink, &chat, &action, hours);
-                            js(&sink, "chats", store.list_json());
+                            list_dirty = true;
                             send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
@@ -1334,7 +1352,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 }
                                 chat_action(&client, &sink, id, "read", 0);
                             }
-                            js(&sink, "chats", store.list_json());
+                            list_dirty = true;
                             send_unread(&sink, &store);
                             js(&sink, "toast", serde_json::json!(if ids.is_empty() { "Nothing unread.".to_string() } else { format!("Marked {} chat{} as read.", ids.len(), if ids.len() == 1 { "" } else { "s" }) }));
                             dirty_since.get_or_insert_with(Instant::now);
@@ -1712,7 +1730,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 Ok(_) => {
                                     if let Some(t) = store.find_mut(&chat, &id) { t.text = text; t.edited = true; }
                                     update_msg(&sink, &store, &chat, &id);
-                                    js(&sink, "chats", store.list_json());
+                                    list_dirty = true;
                                     dirty_since.get_or_insert_with(Instant::now);
                                 }
                                 Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't edit it: {e}"))),
@@ -1726,7 +1744,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 Ok(_) => {
                                     mark_deleted(&mut store, &chat, &id);
                                     update_msg(&sink, &store, &chat, &id);
-                                    js(&sink, "chats", store.list_json());
+                                    list_dirty = true;
                                     dirty_since.get_or_insert_with(Instant::now);
                                 }
                                 Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't delete it: {e}"))),
@@ -1742,6 +1760,12 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         Cmd::Older(chat) => {
                             let chat = store.canonical(&chat);
+                            // Older messages already here are shown first; only then is the phone asked.
+                            if open.as_deref() == Some(chat.as_str()) && store.has_more(&chat, shown) {
+                                shown += PAGE;
+                                js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat, shown), "more": store.has_more(&chat, shown), "keep": true }));
+                                continue;
+                            }
                             let Ok(jid) = chat.parse::<Jid>() else { continue };
                             let Some(first) = store.chats.get(&chat).and_then(|c| c.messages.first()).cloned() else {
                                 js(&sink, "toast", serde_json::json!("No messages to start from yet."));
@@ -1805,7 +1829,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                     let group = chat.ends_with("@g.us");
                                     store.add(&chat, group, msg.clone(), false);
                                     js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
-                                    js(&sink, "chats", store.list_json());
+                                    list_dirty = true;
                                     dirty_since.get_or_insert_with(Instant::now);
                                 }
                                 Err(e) => js(&sink, "sendFailed", serde_json::json!({ "chat": chat, "text": format!("Not sent: {e}") })),
@@ -1870,7 +1894,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             status = serde_json::json!({ "state": "ready" });
                             phone = None;
                             js(&sink, "status", status.clone());
-                            js(&sink, "chats", store.list_json());
+                            list_dirty = true;
                             sink(Update::NeedsLogin(false));
                             send_unread(&sink, &store);
                             let (c, tx) = (client.clone(), side.clone());
@@ -1926,7 +1950,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                             store.merge_links();
                             if let Some(o) = &open {
-                                js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o), "keep": true }));
+                                js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o, shown), "more": store.has_more(o, shown), "keep": true }));
                             }
                             let (c, tx, lids) = (client.clone(), side.clone(), store.unlinked_lids());
                             if !lids.is_empty() {
@@ -1934,7 +1958,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                     let _ = tx.send(BotEv::Links(lookup_links(&c, lids).await));
                                 });
                             }
-                            js(&sink, "chats", store.list_json());
+                            list_dirty = true;
                             send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
@@ -2026,7 +2050,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 t.text = text;
                                 t.edited = true;
                                 update_msg(&sink, &store, &chat, &target);
-                                js(&sink, "chats", store.list_json());
+                                list_dirty = true;
                                 dirty_since.get_or_insert_with(Instant::now);
                             }
                         }
@@ -2034,7 +2058,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let chat = store.canonical(&chat);
                             if mark_deleted(&mut store, &chat, &target) {
                                 update_msg(&sink, &store, &chat, &target);
-                                js(&sink, "chats", store.list_json());
+                                list_dirty = true;
                                 dirty_since.get_or_insert_with(Instant::now);
                             }
                         }
@@ -2066,7 +2090,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             unseen.remove(&chat);
                             if let Some(c) = store.chats.get_mut(&chat).filter(|c| c.unread > 0) {
                                 c.unread = 0;
-                                js(&sink, "chats", store.list_json());
+                                list_dirty = true;
                                 send_unread(&sink, &store);
                                 dirty_since.get_or_insert_with(Instant::now);
                             }
@@ -2082,7 +2106,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let group = chat.ends_with("@g.us");
                             store.add(&chat, group, msg.clone(), false);
                             js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
-                            js(&sink, "chats", store.list_json());
+                            list_dirty = true;
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         BotEv::Toast(t) => js(&sink, "toast", serde_json::json!(t)),
@@ -2172,7 +2196,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                             if store.add(&chat, group, msg.clone(), !viewing) {
                                 js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
-                                js(&sink, "chats", store.list_json());
+                                list_dirty = true;
                                 send_unread(&sink, &store);
                                 if msg.expires > 0
                                     && let Some(c) = store.chats.get_mut(&chat) { c.ephemeral = msg.expires; }
@@ -2191,6 +2215,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                         }
                     }
+                }
+                _ = fast.tick(), if list_dirty => {
+                    list_dirty = false;
+                    js(&sink, "chats", store.list_json());
                 }
                 _ = tick.tick() => {
                     let now = chrono_now();
@@ -2238,16 +2266,17 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     }
                     if refresh_names {
                         refresh_names = false;
-                        js(&sink, "chats", store.list_json());
+                        list_dirty = true;
                         if let Some(o) = &open {
                             let o = store.canonical(o);
-                            js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(&o), "messages": store.messages_json(&o), "keep": true }));
+                            js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(&o), "messages": store.messages_json(&o, shown), "more": store.has_more(&o, shown), "keep": true }));
                             open = Some(o);
                         }
                     }
-                    if dirty_since.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) {
+                    if dirty_since.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) && last_save.elapsed() > Duration::from_secs(20) {
                         store.save(&store_path);
                         dirty_since = None;
+                        last_save = Instant::now();
                     }
                 }
             }
@@ -2671,6 +2700,38 @@ pub fn qr_svg(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// How long the busy parts take on a big store: `cargo test --release busy_store -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn busy_store_timings() {
+        use super::*;
+        let mut store = Store::default();
+        for c in 0..300 {
+            let id = format!("{c}@s.whatsapp.net");
+            let messages = (0..KEEP_PER_CHAT)
+                .map(|i| Msg { id: format!("m{c}-{i}"), text: format!("message number {i} in chat {c}, with some ordinary text"), ts: i as i64, ..Default::default() })
+                .collect();
+            store.chats.insert(id.clone(), Chat { id, name: format!("Chat {c}"), messages, ..Default::default() });
+        }
+        let dir = std::env::temp_dir().join(format!("darkhub-busy-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let t = Instant::now();
+        store.save(&dir.join("chats.json"));
+        let save = t.elapsed();
+        let t = Instant::now();
+        let all = store.messages_json("5@s.whatsapp.net", usize::MAX).to_string().len();
+        let full = t.elapsed();
+        let t = Instant::now();
+        let page = store.messages_json("5@s.whatsapp.net", PAGE).to_string().len();
+        let paged = t.elapsed();
+        let t = Instant::now();
+        let _ = store.list_json().to_string();
+        let list = t.elapsed();
+        let size = std::fs::metadata(dir.join("chats.json")).map(|m| m.len()).unwrap_or(0);
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("store {} MB: save {save:?}; open chat all 2000 msgs {full:?} ({all} B) vs {PAGE} {paged:?} ({page} B); chat list {list:?}", size >> 20);
+    }
+
     use super::*;
 
     fn msg(id: &str, ts: i64) -> Msg {

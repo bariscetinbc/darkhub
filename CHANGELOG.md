@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **No more slowing down over time** (computer and phone, Android 2.1.1). Opening a chat used to draw
+  every stored message (up to 2,000, so it got slower as chats filled up): now the newest 150 are shown and
+  *Show older messages* brings more, from what's already here first. A chat left open for hours keeps at
+  most about 400 messages on screen. The chat list is rebuilt at most four times a second instead of after
+  every message, and the chat store is written at most every 20 seconds instead of every few seconds.
+- Fixed: during a burst of new messages the chat could stop following the newest one.
 - **Unified chat** (a setting, like Beeper): on the computer, Settings → Appearance → *Unified chat* puts every
   account's chats in one list on the left, newest first, with search and filters, and the chat you pick on
   the right (WhatsApp pages then show only the conversation). On the phone it's on by default: Back from a

@@ -725,8 +725,29 @@ function downBtn() {
   $("downN").textContent = newBelow || ""; $("downN").classList.toggle("hidden", !newBelow);
   $("down").style.bottom = ($("convo").clientHeight - m.offsetTop - m.clientHeight + 14) + "px";
 }
-$("msgs").addEventListener("scroll", () => { atBottom = nearBottom(); downBtn(); }, { passive: true });
-$("down").onclick = () => { newBelow = 0; $("msgs").scrollTo({ top: $("msgs").scrollHeight, behavior: "smooth" }); };
+// Following the newest message stops only when you scroll up yourself (a burst of new messages,
+// still scrolling smoothly into view, doesn't count), and starts again at the bottom.
+let following = true, userAt = 0;
+for (const ev of ["wheel", "touchmove", "mousedown", "keydown"]) $("msgs").addEventListener(ev, () => { userAt = Date.now(); }, { passive: true });
+$("msgs").addEventListener("scroll", () => {
+  atBottom = nearBottom();
+  if (atBottom) { following = true; trimOld(); } else if (Date.now() - userAt < 700) following = false;
+  downBtn();
+}, { passive: true });
+// A chat left open for hours keeps getting messages: past 400, the oldest leave the screen
+// (they're still kept; "Show older messages" brings them back).
+function trimOld() {
+  const el = $("msgs"), all = el.querySelectorAll(".msg");
+  if (all.length <= 400) return;
+  for (let i = 0; i < all.length - 300; i++) {
+    let prev = all[i].previousElementSibling;
+    while (prev && !prev.classList.contains("msg") && prev.id !== "older") { const p = prev.previousElementSibling; prev.remove(); prev = p; }
+    delete msgs[all[i].dataset.id]; all[i].remove();
+  }
+  const o = $("older"); if (o) o.textContent = "Show older messages";
+  el.scrollTop = el.scrollHeight;
+}
+$("down").onclick = () => { newBelow = 0; following = true; $("msgs").scrollTo({ top: $("msgs").scrollHeight, behavior: "smooth" }); };
 function nearBottom() { const el = $("msgs"); return el.scrollHeight - el.scrollTop - el.clientHeight < 160; }
 
 // Pictures load when they scroll into view.
@@ -3468,7 +3489,8 @@ window.zdNative = {
     const el = $("msgs"), fromBottom = el.scrollHeight - el.scrollTop;
     el.innerHTML = "";
     const frag = document.createDocumentFragment();
-    const more = document.createElement("button"); more.id = "older"; more.textContent = "Load older messages from your phone";
+    // Long chats show their newest messages first; older ones come in pages.
+    const more = document.createElement("button"); more.id = "older"; more.textContent = d.more ? "Show older messages" : "Load older messages from your phone";
     frag.appendChild(more);
     for (const m of d.messages) frag.appendChild(bubble(m));
     el.appendChild(frag);
@@ -3486,14 +3508,16 @@ window.zdNative = {
     }
     unreadAt = 0;
     stickBottom = !d.keep || nearBottom();
+    if (!d.keep) following = nearBottom();
     downBtn();
     if ($("find").classList.contains("show")) runFind();
   },
   append(d) {
     if (d.chat !== open) return;
-    const el = $("msgs"), stick = nearBottom() || d.message.me;
+    const el = $("msgs"), stick = following || nearBottom() || d.message.me;
     const e = el.querySelector(".empty"); if (e) e.remove();
     el.appendChild(bubble(d.message));
+    if (stick) { following = true; trimOld(); }
     if (stick) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     else if (!d.message.me) newBelow++;
     downBtn();
