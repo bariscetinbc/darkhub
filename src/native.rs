@@ -43,7 +43,8 @@ pub enum Cmd {
     Ready,
     Open(String),
     /// Send text, optionally as a reply to message `reply`.
-    Send { chat: String, text: String, reply: Option<String>, mentions: Vec<(String, String)> },
+    /// `tmp`: the page's id for the message it shows while sending (empty: none).
+    Send { chat: String, text: String, reply: Option<String>, mentions: Vec<(String, String)>, tmp: String },
     Vote { chat: String, id: String, options: Vec<String> },
     CreatePoll { chat: String, question: String, options: Vec<String>, multi: bool },
     Star { chat: String, id: String, on: bool },
@@ -98,6 +99,7 @@ pub fn command(v: &serde_json::Value) -> Option<Cmd> {
             (Some("ready"), _) => Cmd::Ready,
             (_, Some("open")) => Cmd::Open(s("chat")),
             (_, Some("send")) => Cmd::Send {
+                tmp: s("tmp"),
                 chat: s("chat"),
                 text: s("text"),
                 reply: v["reply"].as_str().map(String::from),
@@ -946,6 +948,9 @@ enum BotEv {
     Typing { chat: String, sender: String, on: bool },
     /// Something this computer sent (a file), to add to the chat.
     Sent { chat: String, msg: Msg },
+    /// A typed message went out: `tmp` is the page's id for it while it was sending.
+    SentText { chat: String, msg: Msg, tmp: String },
+    SendFailed { chat: String, tmp: String, text: String },
     /// Pinned / muted / archived / read state changed on the phone (None leaves it).
     ChatState { chat: String, pinned: Option<i64>, mute_until: Option<i64>, archived: Option<bool>, read: Option<bool> },
     Toast(String),
@@ -1280,6 +1285,23 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     }
                     let _ = tx.send(BotEv::Avatar { jid: j, file: r.ok().map(|f| f.unwrap_or_default()) });
                     tokio::time::sleep(Duration::from_millis(350)).await;
+                }
+            });
+        }
+        // Typed messages go out one at a time, in order, without holding up everything else.
+        let (send_q, mut send_rx) = unbounded_channel::<(String, Jid, wa::Message, u32, Msg, String)>();
+        {
+            let (c, tx) = (client.clone(), side.clone());
+            tokio::spawn(async move {
+                while let Some((chat, jid, message, timer, mut msg, tmp)) = send_rx.recv().await {
+                    match send_with_timer(&c, &jid, message, timer).await {
+                        Ok(sent) => {
+                            msg.id = sent.message_id.to_string();
+                            msg.ts = chrono_now();
+                            let _ = tx.send(BotEv::SentText { chat, msg, tmp });
+                        }
+                        Err(e) => { let _ = tx.send(BotEv::SendFailed { chat, tmp, text: format!("Not sent: {e}") }); }
+                    }
                 }
             });
         }
@@ -1813,7 +1835,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't save the chat: {e}"))),
                             }
                         }
-                        Cmd::Send { chat, text, reply, mentions } => {
+                        Cmd::Send { chat, text, reply, mentions, tmp } => {
                             let chat = store.canonical(&chat);
                             let mut text = text.trim().to_string();
                             if text.is_empty() { continue; }
@@ -1843,18 +1865,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                     et.context_info = MessageField::some(ci);
                                 }
                             let timer = store.chats.get(&chat).map(|c| c.ephemeral).unwrap_or(0);
-                            match send_with_timer(&client, &jid, message, timer).await {
-                                Ok(sent) => {
-                                    let quote = quoted.map(|q| Quote { id: q.id.clone(), sender: if q.from_me { String::new() } else { q.sender.clone() }, text: label(&q) });
-                                    let msg = Msg { id: sent.message_id.to_string(), from_me: true, text, ts: chrono_now(), status: 1, quote, mentions: mentioned, expires: timer, ..Default::default() };
-                                    let group = chat.ends_with("@g.us");
-                                    store.add(&chat, group, msg.clone(), false);
-                                    js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
-                                    list_dirty = true;
-                                    dirty_since.get_or_insert_with(Instant::now);
-                                }
-                                Err(e) => js(&sink, "sendFailed", serde_json::json!({ "chat": chat, "text": format!("Not sent: {e}") })),
-                            }
+                            let quote = quoted.map(|q| Quote { id: q.id.clone(), sender: if q.from_me { String::new() } else { q.sender.clone() }, text: label(&q) });
+                            let msg = Msg { from_me: true, text, status: 1, quote, mentions: mentioned, expires: timer, ..Default::default() };
+                            let _ = send_q.send((chat, jid, message, timer, msg, tmp));
                         }
                         Cmd::PairPhone(p) => {
                             let digits: String = p.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -2139,6 +2152,14 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             list_dirty = true;
                             dirty_since.get_or_insert_with(Instant::now);
                         }
+                        BotEv::SentText { chat, msg, tmp } => {
+                            let group = chat.ends_with("@g.us");
+                            store.add(&chat, group, msg.clone(), false);
+                            js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg), "tmp": tmp }));
+                            list_dirty = true;
+                            dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        BotEv::SendFailed { chat, tmp, text } => js(&sink, "sendFailed", serde_json::json!({ "chat": chat, "tmp": tmp, "text": text })),
                         BotEv::Toast(t) => js(&sink, "toast", serde_json::json!(t)),
                         BotEv::PollVote { chat, poll, voter, voter_jid, payload, iv } => {
                             let chat = store.canonical(&chat);

@@ -89,7 +89,9 @@ input, textarea { font: inherit; color: var(--text); }
 @keyframes in { from { opacity: 0; transform: translateY(6px); } }
 .msg .who { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .msg .t { float: right; font-size: 11px; color: var(--dim); margin: 6px 0 -4px 12px; }
-.msg.failed { outline: 1px solid var(--danger); }
+.msg.failed { outline: 1px solid var(--danger); cursor: pointer; }
+.tick.fail { color: var(--danger); font-weight: 600; }
+.failnote { color: var(--danger); font-size: 12px; font-weight: 600; margin-top: 4px; clear: both; }
 #composer { display: flex; align-items: flex-end; gap: 10px; padding: 10px 16px; background: var(--panel); }
 #text { flex: 1; resize: none; max-height: 140px; background: var(--surface); border: none; border-radius: 22px; padding: 11px 16px; outline: none; line-height: 1.35; }
 #send { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--on); display: flex; align-items: center; justify-content: center;
@@ -333,6 +335,11 @@ body.compact .msg.first { margin-top: 4px; }
 #backBtn { display: none; margin: 0 -4px 0 -8px; }
 @media (max-width: 720px) {
   #backBtn { display: flex; }
+  /* The picture viewer's bar on a phone: name and time on their own line, buttons below. */
+  #viewer .top { flex-wrap: wrap; row-gap: 4px; }
+  #viewer .top .who { flex: 1 0 100%; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #viewer .top button { padding: 8px 10px; }
+  #viewer img { max-width: 100vw; max-height: 72vh; border-radius: 0; }
   #side { width: 100%; min-width: 0; border-right: none; }
   #main { display: none; }
   body.chat-open #side { display: none; }
@@ -649,6 +656,9 @@ function fmt(t) {
   return h;
 }
 function tick(st) {
+  // Still sending (a clock), and not sent (try again).
+  if (st === -1) return '<span class="tick" title="Sending…"><svg width="12" height="12" viewBox="0 0 24 24" style="vertical-align:-1px"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>';
+  if (st === -2) return '<span class="tick fail" title="Not sent">⚠</span>';
   if (!st) return "";
   return st >= 3 ? '<span class="tick read">✓✓</span>' : st === 2 ? '<span class="tick">✓✓</span>' : '<span class="tick">✓</span>';
 }
@@ -698,6 +708,7 @@ function inner(m, showWho) {
   // Locations, polls and contact cards already show their text in the card.
   const text = m.deleted ? (m.me ? "🚫 You deleted this message" : "🚫 This message was deleted") : (["location", "poll", "contact"].includes(m.kind) ? "" : m.text);
   h += `<div class="body${!m.deleted && !m.kind && jumbo(text) ? " jumbo" : ""}">${time}${m.deleted ? esc(text) : fmt(text)}</div>`;
+  if (m.status === -2) h += '<div class="failnote">Not sent · tap to try again</div>';
   if (m.reactions && m.reactions.length)
     h += `<div class="reacts">${m.reactions.map((r) => `<span class="${r.mine ? "mine" : ""}" data-e="${esc(r.e)}" title="${esc((r.who || []).join(", "))}${r.mine ? " · click to take back" : ""}">${esc(r.e)}${r.n > 1 ? " " + r.n : ""}</span>`).join("")}</div>`;
   if (!m.deleted)
@@ -715,7 +726,7 @@ function bubble(m) {
   const b = document.createElement("div");
   b.dataset.id = m.id;
   b.dataset.who = who !== lastWho ? "1" : "";
-  b.className = "msg" + (m.me ? " me" : "") + (who !== lastWho ? " first" : "") + (m.kind === "sticker" ? " sticker" : "") + (m.deleted ? " deleted" : "");
+  b.className = "msg" + (m.me ? " me" : "") + (who !== lastWho ? " first" : "") + (m.kind === "sticker" ? " sticker" : "") + (m.deleted ? " deleted" : "") + (m.status === -2 ? " failed" : "");
   b.innerHTML = inner(m, who !== lastWho);
   lastWho = who;
   frag.appendChild(b);
@@ -908,12 +919,28 @@ function showBar(title, text) { $("barQ").innerHTML = `<b>${esc(title)}</b>${esc
 $("barX").onclick = () => { if (editing) { $("text").value = ""; grow(); } cancelBar(); };
 function preview(m) { return m.deleted ? "" : (m.text || (m.kind === "image" ? "📷 Photo" : m.kind === "sticker" ? "Sticker" : (FILE_ICON[m.kind] || "") + " " + (m.file || FILE_NAME[m.kind] || ""))); }
 
+// Messages on their way: what to send again if one fails.
+let tmpCount = 0;
+const outbox = {};
+function retrySend(id) {
+  const o = outbox[id], m = msgs[id]; if (!o || !m) return;
+  m.status = -1; zdNative.update({ chat: o.chat, message: m });
+  post({ t: "native", a: "send", chat: o.chat, text: o.text, reply: o.reply, mentions: o.mentions, tmp: id });
+}
 function send() {
   if ($("composer").classList.contains("rec")) { post({ t: "native", a: "recordstop", send: true }); return; }
   const t = $("text").value;
   if (!t.trim() || !open) return;
   if (editing) post({ t: "native", a: "edit", chat: open, id: editing, text: t });
-  else post({ t: "native", a: "send", chat: open, text: t, reply: replyTo, mentions: mentionsPicked.filter((x) => t.includes("@" + x.name)) });
+  else {
+    // Shown at once with a clock, like WhatsApp; it becomes ✓ when WhatsApp has it.
+    const tmp = "tmp-" + Date.now() + "-" + (++tmpCount), q = replyTo && msgs[replyTo];
+    const pending = { id: tmp, me: true, text: t, ts: Math.floor(Date.now() / 1000), status: -1, reactions: [], sender: "", kind: "",
+      quote: q ? { id: q.id, name: q.me ? "You" : (q.sender || $("title").textContent), text: preview(q) } : null };
+    outbox[tmp] = { chat: open, text: t, reply: replyTo, mentions: mentionsPicked.filter((x) => t.includes("@" + x.name)) };
+    zdNative.append({ chat: open, message: pending });
+    post({ t: "native", a: "send", chat: open, text: t, reply: replyTo, mentions: outbox[tmp].mentions, tmp });
+  }
   mentionsPicked = [];
   $("text").value = ""; grow(); cancelBar(); stopTyping();
   if (!editing) setPref("draft:" + open, "");
@@ -3065,6 +3092,9 @@ function quickReactions(m) {
   return `<div class="quick">${QUICK.map((c) => `<button data-emo="${c}" ${mine && mine.e === c ? 'style="background:var(--surface-active)"' : ""}>${c}</button>`).join("")}<button data-more="grid" title="More emoji">＋</button></div>`;
 }
 function messageMenu(m) {
+  // Still sending, or not sent: only what makes sense before WhatsApp has it.
+  if (m.status < 0) return '<div class="menu">' + (m.status === -2 ? '<button data-menu="retry">Try again</button>' : "") + '<button data-menu="copy">Copy text</button>'
+    + (m.status === -2 ? '<button data-menu="discard" class="danger">Remove</button>' : "") + "</div>";
   let h = '<div class="menu"><button data-menu="reply">Reply</button><button data-menu="forward">Forward…</button>';
   if (m.text) h += '<button data-menu="copy">Copy text</button>';
   if (m.kind) h += '<button data-menu="save">Save to Downloads</button><button data-menu="openext">Open with another app</button>';
@@ -3176,6 +3206,8 @@ pop.addEventListener("click", (e) => {
   if (b.dataset.more === "grid") { pop.innerHTML = emojiGrid(recentEmoji().length ? 0 : 1); fitPop(); return; }
   const m = msgs[popFor.id], act = b.dataset.menu; closePop();
   if (!act) return;
+  if (act === "retry" && m) retrySend(m.id);
+  if (act === "discard" && m) { const b = bubbleEl(m.id); if (b) b.remove(); delete msgs[m.id]; delete outbox[m.id]; }
   if (act === "reply" && m) replyToMsg(m);
   if (act === "copy" && m) copyText(m.text || "");
   if (act === "edit" && m) { editing = m.id; replyTo = null; $("text").value = m.text; grow(); showBar("Edit message", m.text); }
@@ -3205,6 +3237,7 @@ $("moreBtn").onclick = (e) => {
 $("msgs").addEventListener("click", (e) => {
   const b = e.target.closest(".msg"); if (!b) { if (e.target.id === "older") post({ t: "native", a: "older", chat: open }); return; }
   const id = b.dataset.id, m = msgs[id];
+  if (m && m.status === -2) { retrySend(id); return; }
   const q = e.target.closest(".quote");
   if (q) { const t = bubbleEl(q.dataset.q); if (t) { t.scrollIntoView({ behavior: "smooth", block: "center" }); t.classList.remove("hl"); void t.offsetWidth; t.classList.add("hl"); } else toast("That message isn't on this computer."); return; }
   if (e.target.closest(".pic")) { if (m && m.kind === "image") view(id); return; }
@@ -3257,7 +3290,7 @@ function messageMenuAt(target, x, y) {
   const b = target.closest(".msg"), m = b && msgs[b.dataset.id];
   if (!m || m.deleted) return false;
   popFor = { id: m.id };
-  showPopAt(x, y, quickReactions(m) + messageMenu(m));
+  showPopAt(x, y, (m.status < 0 ? "" : quickReactions(m)) + messageMenu(m));
   return true;
 }
 if (touchUi) {
@@ -3280,7 +3313,7 @@ if (touchUi) {
   const swipeEnd = () => {
     if (!sw) return; const { b, dx, on } = sw; sw = null; if (!on) return;
     b.style.transition = "transform .18s ease-out"; b.style.transform = ""; b.classList.remove("swiped");
-    const m = msgs[b.dataset.id]; if (dx > 60 && m && !m.deleted) replyToMsg(m);
+    const m = msgs[b.dataset.id]; if (dx > 60 && m && !m.deleted && !(m.status < 0)) replyToMsg(m);
   };
   $("msgs").addEventListener("touchend", swipeEnd);
   $("msgs").addEventListener("touchcancel", swipeEnd);
@@ -3292,7 +3325,7 @@ $("msgs").addEventListener("contextmenu", (e) => {
   if (!m || m.deleted || e.target.closest("a, video, audio") || String(getSelection()).trim()) return;
   e.preventDefault(); e.stopPropagation();
   popFor = { id: m.id };
-  showPopAt(e.clientX, e.clientY, quickReactions(m) + messageMenu(m));
+  showPopAt(e.clientX, e.clientY, (m.status < 0 ? "" : quickReactions(m)) + messageMenu(m));
 });
 // Search in this chat: matching messages light up; Enter / Shift+Enter move between them.
 let found = [], foundAt = -1;
@@ -3526,6 +3559,13 @@ window.zdNative = {
   },
   append(d) {
     if (d.chat !== open) return;
+    // The message that was showing while it was sent becomes the real one, in place.
+    if (d.tmp && bubbleEl(d.tmp)) {
+      const b = bubbleEl(d.tmp); delete msgs[d.tmp]; delete outbox[d.tmp];
+      b.dataset.id = d.message.id; msgs[d.message.id] = d.message;
+      zdNative.update({ chat: d.chat, message: d.message });
+      return;
+    }
     const el = $("msgs"), stick = following || nearBottom() || d.message.me;
     const e = el.querySelector(".empty"); if (e) e.remove();
     el.appendChild(bubble(d.message));
@@ -3539,7 +3579,7 @@ window.zdNative = {
     if (d.chat !== open) return;
     const b = bubbleEl(d.message.id); if (!b) return;
     msgs[d.message.id] = d.message;
-    b.className = "msg" + (d.message.me ? " me" : "") + (b.dataset.who ? " first" : "") + (d.message.kind === "sticker" ? " sticker" : "") + (d.message.deleted ? " deleted" : "");
+    b.className = "msg" + (d.message.me ? " me" : "") + (b.dataset.who ? " first" : "") + (d.message.kind === "sticker" ? " sticker" : "") + (d.message.deleted ? " deleted" : "") + (d.message.status === -2 ? " failed" : "");
     b.style.animation = "none";
     // A video or voice message that is playing keeps playing while reactions or ticks change.
     const player = !d.message.deleted && b.querySelector(".vid video, .aud audio") ? b.querySelector(".vid, .aud") : null;
@@ -3630,7 +3670,11 @@ window.zdNative = {
     el.textContent = d.on ? (d.name ? `${d.name} is typing…` : "typing…") : "";
     clearTimeout(el._t); if (d.on) el._t = setTimeout(() => (el.textContent = ""), 12000);
   },
-  sendFailed(d) { toast(d.text); },
+  sendFailed(d) {
+    const m = d.tmp && msgs[d.tmp];
+    if (m && d.chat === open) { m.status = -2; zdNative.update({ chat: d.chat, message: m }); }
+    toast(d.text + (m ? " Tap the message to try again." : ""));
+  },
   offline(on) { $("offline").classList.toggle("hidden", !on); },
   toast,
   note(a) { notes[a[0]] = a[1]; },

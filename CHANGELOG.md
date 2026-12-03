@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 2.5.1 (2026-12-03)
 
+Computer and Android now share one version number. A full check of every corner of the chat screen (every
+kind of message, delivery ticks, sending, replies, edits, deletions, reactions, keyboard shortcuts, the
+picture viewer, voice messages, phone gestures) found and fixed these:
+
+- **Sending, like WhatsApp**: your message shows at once with a clock, turns into ✓ when WhatsApp has it,
+  and messages go out in order in the background, so a slow connection no longer holds up incoming
+  messages. A message that can't be sent **stays**, marked *Not sent · tap to try again* (before, it
+  disappeared with only a short note); its menu offers Try again, Copy and Remove.
+- The picture viewer's top bar fits a phone screen.
 - Fixed (Android 2.3.1 and the computer): **missing profile pictures** in the unified inbox. Pictures were
   only fetched for chats showing in each WhatsApp account's own list, which unified chat hides; the inbox now
   asks for the pictures of the chats on screen, and a picture that can't load shows the initial instead.
