@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.1.1 (2026-12-03)
 
-- **No more slowing down over time** (computer and phone, Android 2.1.1). Opening a chat used to draw
+- **No more slowing down over time** (computer and phone). Opening a chat used to draw
   every stored message (up to 2,000, so it got slower as chats filled up): now the newest 150 are shown and
   *Show older messages* brings more, from what's already here first. A chat left open for hours keeps at
   most about 400 messages on screen. The chat list is rebuilt at most four times a second instead of after
@@ -12,7 +12,7 @@
   account's chats in one list on the left, newest first, with search and filters, and the chat you pick on
   the right (WhatsApp pages then show only the conversation). On the phone it's on by default: Back from a
   chat returns to the one list; turn it off in Accounts to go back to each account's own list.
-- **Faster phone app** (Android 2.1.0): web accounts (Telegram, Teams, Slack…) load the first time you open
+- **Faster phone app** : web accounts (Telegram, Teams, Slack…) load the first time you open
   them instead of all at start-up, so they no longer slow down the inbox and chats; chat-list updates,
   which come in bursts while chats sync, are gathered off the screen's thread and drawn once per frame
   (300 updates: about 3 seconds of stutter before, one redraw now); the inbox is only redrawn while it's
