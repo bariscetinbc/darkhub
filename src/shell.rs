@@ -788,9 +788,10 @@ impl Shell {
         for acc in s.accounts.iter().filter(|a| a.is_native()) {
             if let Some(v) = self.views.get(&acc.id) {
                 let _ = v.webview.evaluate_script(&format!(
-                    "window.zdNative && (zdNative.colors({vars}), zdNative.name({}), zdNative.density({}))",
+                    "window.zdNative && (zdNative.colors({vars}), zdNative.name({}), zdNative.density({}), zdNative.sounds && zdNative.sounds({}))",
                     serde_json::json!(acc.name),
-                    serde_json::json!(s.density)
+                    serde_json::json!(s.density),
+                    s.chat_sounds
                 ));
             }
         }
@@ -1571,9 +1572,10 @@ impl Shell {
             && let Some(view) = self.views.get(&id)
         {
             let _ = view.webview.evaluate_script(&format!(
-                "window.zdNative && (zdNative.density({}), zdNative.chatOnly && zdNative.chatOnly({}))",
+                "window.zdNative && (zdNative.density({}), zdNative.chatOnly && zdNative.chatOnly({}), zdNative.sounds && zdNative.sounds({}))",
                 serde_json::json!(self.settings.density),
-                self.settings.unified
+                self.settings.unified,
+                self.settings.chat_sounds
             ));
         }
         let Some(cmd) = native::command(&v) else { return };

@@ -313,6 +313,8 @@ pub struct Settings {
     pub notify_name: bool,
     pub notify_preview: bool,
     pub notify_sound: bool,
+    /// Sounds in an open chat: a short one when your message goes out, a soft one when one arrives.
+    pub chat_sounds: bool,
     /// Do not disturb: no notifications between `dnd_from` and `dnd_to` (local time, "HH:MM").
     /// App lock: a PIN (stored only as a salted SHA-256), when to ask for it.
     pub lock_hash: String,
@@ -383,6 +385,7 @@ impl Default for Settings {
             notify_name: true,
             notify_preview: true,
             notify_sound: true,
+            chat_sounds: true,
             lock_hash: String::new(),
             lock_salt: String::new(),
             lock_on_start: false,

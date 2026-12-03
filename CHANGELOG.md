@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (2.5.2)
+
+- **Sounds in chats**: a short sound when your message is sent (when WhatsApp has it; pictures, files, voice
+  messages and stickers when you send them) and a soft tone when a message arrives in the chat you have
+  open. They're DarkHub's own tones, and a setting: Settings → Notifications → *Sounds in chats* (computer)
+  or Settings → *Sounds in chats* (phone). On by default.
+
 ## 2.5.1 (2026-12-03)
 
 Computer and Android now share one version number. A full check of every corner of the chat screen (every

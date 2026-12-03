@@ -429,6 +429,7 @@ function pNotifications(c) {
     toggle(b, "notify_name", "Contact name", "Show the sender or group name."),
     toggle(b, "notify_preview", "Message preview", "Show the content of the received message."),
     toggle(b, "notify_sound", "Notification sound", "Let the desktop play its alert sound."),
+    toggle(b, "chat_sounds", "Sounds in chats", "A short sound when your message is sent, and a soft one when a message arrives in the chat you have open (native WhatsApp)."),
   ];
   enable(rows, S.settings.notifications);
   b = card(c, "Do not disturb", "No notifications during these hours, every day. Messages still arrive and the unread counts still show.");

@@ -290,6 +290,7 @@ function settingsPage() {
     + seg("textSize", "Text size", [["85", "Small"], ["100", "Default"], ["115", "Large"], ["130", "Larger"]])
     + `<div class="sec">Notifications</div>`
     + sw("preview", "Show message text", "Off: notifications only say “New message”, for privacy.")
+    + sw("sounds", "Sounds in chats", "A short sound when your message is sent, and a soft one when a message arrives in the chat you have open.")
     + row('data-sys="notify"', "Sounds, vibration and pop-ups", "Android's notification settings for DarkHub.")
     + `<div class="sec">Background</div>`
     + row('data-battery="1"', "Keep running in the background", info.battery ? "On: Android lets DarkHub keep its connections, so messages arrive on time." : "Limited: Android may pause DarkHub, which delays messages. Tap to allow.")

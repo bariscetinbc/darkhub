@@ -114,7 +114,7 @@ class MainActivity : Activity() {
     /** The settings page's choices, with their defaults. */
     private val defaults = mapOf(
         "unified" to "true", "showAccount" to "true", "preview" to "true", "density" to "comfortable",
-        "enterSends" to "false", "colors" to "wallpaper", "textSize" to "100",
+        "enterSends" to "false", "colors" to "wallpaper", "textSize" to "100", "sounds" to "true",
     )
     private fun setting(key: String): String = prefs.getString("s:$key", null) ?: if (key == "unified") unified.toString() else defaults[key] ?: ""
     private fun settingsJson(): JSONObject = JSONObject().also { o -> defaults.keys.forEach { o.put(it, setting(it)) } }
@@ -123,7 +123,7 @@ class MainActivity : Activity() {
     private fun applySetting(key: String) {
         when (key) {
             "unified" -> unified = setting(key) == "true"
-            "density", "enterSends" -> for (l in loaded.values) if (l.handle != 0L) chatPrefs(l.view)
+            "density", "enterSends", "sounds" -> for (l in loaded.values) if (l.handle != 0L) chatPrefs(l.view)
             "textSize" -> { val z = setting(key).toIntOrNull() ?: 100; shell.settings.textZoom = z; for (l in loaded.values) l.view.settings.textZoom = z }
             // New colours: the pages are drawn again (chats come back from the engine at once).
             "colors" -> {
@@ -138,7 +138,7 @@ class MainActivity : Activity() {
 
     /** A chat page's own settings: spacing, and whether Enter sends. */
     private fun chatPrefs(view: WebView) {
-        view.evaluateJavascript("window.zdNative && (zdNative.density(${JSONObject.quote(setting("density"))}), zdNative.enterSends && zdNative.enterSends(${setting("enterSends") == "true"}))", null)
+        view.evaluateJavascript("window.zdNative && (zdNative.density(${JSONObject.quote(setting("density"))}), zdNative.enterSends && zdNative.enterSends(${setting("enterSends") == "true"}), zdNative.sounds && zdNative.sounds(${setting("sounds") == "true"}))", null)
     }
     private var showing: Int? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null

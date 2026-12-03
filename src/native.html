@@ -919,6 +919,35 @@ function showBar(title, text) { $("barQ").innerHTML = `<b>${esc(title)}</b>${esc
 $("barX").onclick = () => { if (editing) { $("text").value = ""; grow(); } cancelBar(); };
 function preview(m) { return m.deleted ? "" : (m.text || (m.kind === "image" ? "📷 Photo" : m.kind === "sticker" ? "Sticker" : (FILE_ICON[m.kind] || "") + " " + (m.file || FILE_NAME[m.kind] || ""))); }
 
+// Sounds in an open chat (a setting): a short rising "pop" when your message goes out, a soft
+// two-note tone when one arrives in the chat you're looking at. Made here, no sound files.
+let soundsOn = true, actx = null;
+function audio() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (_) { actx = null; }
+  return actx;
+}
+function tone(notes, dur, vol) {
+  if (!soundsOn) return;
+  const a = audio(); if (!a) return;
+  let t = a.currentTime + 0.01;
+  for (const [from, to] of notes) {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.09);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.12);
+    t += dur * 0.85;
+  }
+}
+const sentSound = () => tone([[480, 920]], 0.075, 0.16);
+const arriveSound = () => tone([[988, 988], [740, 740]], 0.07, 0.09);
 // Messages on their way: what to send again if one fails.
 let tmpCount = 0;
 const outbox = {};
@@ -928,9 +957,10 @@ function retrySend(id) {
   post({ t: "native", a: "send", chat: o.chat, text: o.text, reply: o.reply, mentions: o.mentions, tmp: id });
 }
 function send() {
-  if ($("composer").classList.contains("rec")) { post({ t: "native", a: "recordstop", send: true }); return; }
+  if ($("composer").classList.contains("rec")) { post({ t: "native", a: "recordstop", send: true }); sentSound(); return; }
   const t = $("text").value;
   if (!t.trim() || !open) return;
+  audio();
   if (editing) post({ t: "native", a: "edit", chat: open, id: editing, text: t });
   else {
     // Shown at once with a clock, like WhatsApp; it becomes ✓ when WhatsApp has it.
@@ -1002,6 +1032,7 @@ function stopTyping() { if (lastTyping && open) post({ t: "native", a: "typing",
 // Pictures and files: the button, drag and drop, and pasting.
 function sendFiles(files) {
   if (!open) return;
+  if (files.length) sentSound();
   for (const f of files) {
     if (f.size > 100 * 1024 * 1024) { toast(`${f.name} is too big (up to 100 MB).`); continue; }
     const r = new FileReader(), chat = open;
@@ -3192,7 +3223,7 @@ pop.addEventListener("click", (e) => {
     post({ t: "native", a: "schedule", chat: open, text: $("text").value, at: Math.floor(at / 1000) });
     $("text").value = ""; grow(); saveDraft(); closePop(); return;
   }
-  if (b.dataset.sticker) { post({ t: "native", a: "sendsticker", chat: open, from: b.dataset.from, id: b.dataset.sticker }); closePop(); return; }
+  if (b.dataset.sticker) { post({ t: "native", a: "sendsticker", chat: open, from: b.dataset.from, id: b.dataset.sticker }); sentSound(); closePop(); return; }
   if (b.dataset.remind && popFor.chat) { setReminder(popFor.chat, b.dataset.remind); closePop(); return; }
   if (b.dataset.chat) {
     post({ t: "native", a: "chat", chat: popFor.chat, action: b.dataset.chat, hours: +(b.dataset.hours || 0) });
@@ -3509,6 +3540,7 @@ window.zdNative = {
   compose(text) { if (!open) return; const t = $("text"); t.value = (t.value ? t.value + " " : "") + text; grow(); saveDraft(); t.focus(); },
   density(mode) { document.body.classList.toggle("compact", mode === "compact"); },
   chatOnly(on) { document.body.classList.toggle("chatonly", !!on); },
+  sounds(on) { soundsOn = !!on; },
   // Phones: Enter sends (a setting; off by default, Enter makes a new line).
   enterSends(on) { enterSends = !!on; $("text").enterKeyHint = touchUi && !enterSends ? "enter" : "send"; },
   prefs(p) { prefs = p || {}; renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
@@ -3564,6 +3596,7 @@ window.zdNative = {
       const b = bubbleEl(d.tmp); delete msgs[d.tmp]; delete outbox[d.tmp];
       b.dataset.id = d.message.id; msgs[d.message.id] = d.message;
       zdNative.update({ chat: d.chat, message: d.message });
+      sentSound();
       return;
     }
     const el = $("msgs"), stick = following || nearBottom() || d.message.me;
@@ -3574,6 +3607,7 @@ window.zdNative = {
     else if (!d.message.me) newBelow++;
     downBtn();
     if (!d.message.me && document.hasFocus()) post({ t: "native", a: "seen", chat: open });
+    if (!d.message.me && document.hasFocus() && document.visibilityState === "visible") arriveSound();
   },
   update(d) {
     if (d.chat !== open) return;
