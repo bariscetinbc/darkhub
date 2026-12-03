@@ -2801,7 +2801,7 @@ fn hub_page(p: &Palette, pane: bool) -> String {
 #sheet .panel{max-width:520px;margin:0 auto}main{padding-bottom:28px}.row.sel{background:var(--active)}"#;
     let pane_css = if pane {
         r#"html,body{background:var(--panel)}#app{max-width:none}header{padding:16px 14px 4px}header h1{font-size:20px}
-#search{margin:4px 12px 8px;padding:9px 14px;font-size:14px}#chips{padding:0 12px 8px}main{padding:0 6px 12px}
+#search{margin:4px 12px 8px;height:40px;padding:0 14px 0 40px;font-size:14px;background-position:12px center;background-size:18px}#chips{padding:0 12px 8px}main{padding:0 6px 12px}
 .row{padding:8px;gap:10px}.av{flex-basis:44px;height:44px;font-size:17px}body{border-right:1px solid var(--line)}"#
     } else {
         ""

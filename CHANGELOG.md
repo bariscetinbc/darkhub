@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Material 3 on Android** (2.2.0): the inbox and chats follow Google's Material 3 design: a top app bar,
+  a search bar, filter chips with a check mark, Material list items and badges, the navigation bar's pill
+  indicator, a bottom sheet with a drag handle, snackbars, rounded message bubbles and message box.
+  **Material You** colours come from your wallpaper (Android 12 and newer); the background stays pure black.
+  The computer's chat list picks up the same shapes in its own theme colours.
 - Android 2.1.2: a **back arrow** beside the chat's picture (it does what Android's Back does: with unified
   chat on, straight back to the all-in-one list). The same arrow shows in narrow windows on the computer.
 - Android: **Microsoft Teams no longer sends you to "download the app"**: Teams, Slack, Discord, Messenger and

@@ -115,6 +115,8 @@ class MainActivity : Activity() {
     private var nextNotification = 1
 
     private val base = "https://darkhub.local/"
+    /** Material 3 colours: from the wallpaper on Android 12 and newer (Material You). */
+    private val m3 by lazy { Material(this) }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,7 +147,7 @@ class MainActivity : Activity() {
         setContentView(root)
 
         loadAccounts()
-        shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText(), "text/html", "utf-8", null)
+        shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText().replaceFirst("/*M3*/", m3.inboxCss()), "text/html", "utf-8", null)
         // WhatsApp connects at once; web accounts (heavy sites) load the first time they're opened,
         // so they don't slow down the inbox and chats they share the browser engine with.
         for (a in accounts) if (service(a.service).id == "whatsapp-native") load(a)
@@ -290,14 +292,13 @@ class MainActivity : Activity() {
 
     /** The desktop app's chat page, in DarkHub's AMOLED colours, talking to the engine. */
     private fun nativePage(a: Account): String {
-        val vars = "--window:#000000;--panel:#0a0d0f;--surface:#151b20;--surface-hover:#1b242b;--surface-active:#22303a;" +
-            "--outline:#141c22;--text:#e8edf0;--secondary:#9aa6ad;--dim:#66737b;--accent:#00a884;--on:#00140d;" +
-            "--danger:#f15c6d;--warning:#f5c542;--chat:#000000;--bubble-out:#004a3a;"
+        val vars = m3.chatVars()
         val bridge = "<script>window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true; window.zdTouch = true;</script>"
         return assets.open("native.html").bufferedReader().readText()
             .replaceFirst("/*VARS*/", vars)
             .replaceFirst("<span id=\"acctName\">WhatsApp</span>", "<span id=\"acctName\">${escape(a.name)}</span>")
             .replaceFirst("<head>", "<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">$bridge")
+            .replaceFirst("</style>", m3.chatCss() + "</style>")
             // The page was written for the desktop; here the device is a phone.
             .replace("Your chats stay on your phone and on this computer.", "Your chats stay on your devices: no server of ours in between.")
             .replace("this computer", "this phone")
@@ -369,6 +370,14 @@ class MainActivity : Activity() {
         if (id == null) flush()
         for ((k, l) in loaded) l.view.visibility = if (k == id) View.VISIBLE else View.GONE
         shell.visibility = if (id == null) View.VISIBLE else View.GONE
+        // The system's navigation bar matches what's at the bottom: the inbox's navigation bar, a
+        // chat's message box, or a website.
+        val native = id != null && accounts.firstOrNull { it.id == id }?.let { service(it.service).id == "whatsapp-native" } == true
+        window.navigationBarColor = when {
+            id == null -> m3.color("surface-container")
+            native -> m3.color("surface-container")
+            else -> 0xFF000000.toInt()
+        }
         if (id != null) loaded[id]?.view?.requestFocus()
     }
 
@@ -436,6 +445,7 @@ class MainActivity : Activity() {
         for ((line, at, mine) in t.lines) style.addMessage(line, at, if (mine) null else t.title)
         val notification = Notification.Builder(this, "messages")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setColor(m3.color("primary"))
             .setContentTitle(t.title)
             .setContentText(t.lines.lastOrNull()?.first ?: "")
             .setStyle(style)
