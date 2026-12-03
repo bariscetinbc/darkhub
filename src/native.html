@@ -329,7 +329,10 @@ body.compact .msg { padding: 5px 9px 4px; }
 body.compact #msgs { gap: 1px; }
 body.compact .msg.first { margin-top: 4px; }
 /* Phones and narrow windows: the chat list and the open chat take turns filling the screen. */
+/* The back arrow beside the chat's picture: on phones (and narrow windows), where a chat fills the screen. */
+#backBtn { display: none; margin: 0 -4px 0 -8px; }
 @media (max-width: 720px) {
+  #backBtn { display: flex; }
   #side { width: 100%; min-width: 0; border-right: none; }
   #main { display: none; }
   body.chat-open #side { display: none; }
@@ -392,7 +395,7 @@ body.compact .msg.first { margin-top: 4px; }
       <p>Pick a chat on the left. Messages you send here go straight from this computer.</p>
     </div>
     <div id="convo" class="hidden">
-      <header><div class="av" id="cav" style="cursor:pointer" title="Chat details"></div><div class="grow" id="headInfo" style="cursor:pointer" title="Chat details"><div id="title"></div><div id="typing"></div><div id="timerTag"></div></div>
+      <header><button class="iconbtn" id="backBtn" title="Back"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="av" id="cav" style="cursor:pointer" title="Chat details"></div><div class="grow" id="headInfo" style="cursor:pointer" title="Chat details"><div id="title"></div><div id="typing"></div><div id="timerTag"></div></div>
         <button class="iconbtn" id="findBtn" title="Search in this chat (Ctrl+F)"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         <button class="iconbtn" id="moreBtn" title="More"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg></button></header>
       <div id="find"><input id="findText" placeholder="Search in this chat"><span id="findCount"></span>
@@ -583,6 +586,12 @@ $("list").onclick = (e) => {
   const a = e.target.closest(".archrow");
   if (a) { inArchive = a.dataset.arch === "1"; renderList(); return; }
   const el = e.target.closest(".chat"); if (el) openChat(el.dataset.id);
+};
+// The back arrow: on the phone it does what Android's Back does (with unified chat, back to the one
+// list); in a narrow window it closes the chat.
+$("backBtn").onclick = () => {
+  if (window.zdTouch) { post({ t: "back" }); return; }
+  stopTyping(); cancelBar(); closeChat();
 };
 // Right-click a chat: pin, mute, archive, mark as read or unread (synced with the phone).
 $("list").addEventListener("contextmenu", (e) => {

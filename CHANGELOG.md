@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Android 2.1.2: a **back arrow** beside the chat's picture (it does what Android's Back does: with unified
+  chat on, straight back to the all-in-one list). The same arrow shows in narrow windows on the computer.
+- Android: **Microsoft Teams no longer sends you to "download the app"**: Teams, Slack, Discord, Messenger and
+  Google Chat now open as their computer web apps (zoomed to fit, pinch to zoom), and Teams' sign-in pages
+  (including teams.live.com for personal accounts) stay inside DarkHub.
+
 ## 2.1.1 (2026-12-03)
 
 - **No more slowing down over time** (computer and phone). Opening a chat used to draw

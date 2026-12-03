@@ -46,18 +46,20 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** A messaging network DarkHub can show. Native accounts run the engine; the others are web pages. */
-data class Service(val id: String, val label: String, val url: String, val mark: String, val color: String)
+data class Service(val id: String, val label: String, val url: String, val mark: String, val color: String, val desktop: Boolean = false)
 
 val SERVICES = listOf(
     Service("whatsapp-native", "WhatsApp", "", "W", "#00a884"),
     Service("telegram", "Telegram", "https://web.telegram.org/k/", "Tg", "#2aabee"),
     Service("messages", "Google Messages", "https://messages.google.com/web/", "M", "#1a73e8"),
-    Service("teams", "Microsoft Teams", "https://teams.microsoft.com/v2/", "T", "#5b5fc7"),
-    Service("slack", "Slack", "https://app.slack.com/client", "Sl", "#611f69"),
-    Service("discord", "Discord", "https://discord.com/app", "D", "#5865f2"),
-    Service("messenger", "Facebook Messenger", "https://www.messenger.com/", "Me", "#0866ff"),
+    // These sites send phones to their app store instead of their web app, so they get a computer's
+    // browser identity (desktop = true) and their page is zoomed to fit.
+    Service("teams", "Microsoft Teams", "https://teams.microsoft.com/v2/", "T", "#5b5fc7", desktop = true),
+    Service("slack", "Slack", "https://app.slack.com/client", "Sl", "#611f69", desktop = true),
+    Service("discord", "Discord", "https://discord.com/app", "D", "#5865f2", desktop = true),
+    Service("messenger", "Facebook Messenger", "https://www.messenger.com/", "Me", "#0866ff", desktop = true),
     Service("instagram", "Instagram", "https://www.instagram.com/direct/inbox/", "Ig", "#d6249f"),
-    Service("googlechat", "Google Chat", "https://chat.google.com/", "GC", "#00ac47"),
+    Service("googlechat", "Google Chat", "https://chat.google.com/", "GC", "#00ac47", desktop = true),
     Service("element", "Element (Matrix)", "https://app.element.io/", "E", "#0dbd8b"),
 )
 
@@ -266,9 +268,24 @@ class MainActivity : Activity() {
             view.loadDataWithBaseURL(base, nativePage(a), "text/html", "utf-8", null)
         } else {
             view.webViewClient = WebClient(svc)
+            if (svc.desktop) desktopMode(view)
             // The sites' desktop versions work best for messaging; the phone layout is theirs to choose.
             view.loadUrl(svc.url)
         }
+    }
+
+    /**
+     * A computer's browser identity (the same Chrome version this phone's WebView is) and a page laid
+     * out at desktop width, zoomed to fit, with pinch-to-zoom.
+     */
+    private fun desktopMode(view: WebView) {
+        val chrome = Regex("""Chrome/[\d.]+""").find(view.settings.userAgentString)?.value ?: "Chrome/131.0.0.0"
+        view.settings.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
+        view.settings.useWideViewPort = true
+        view.settings.loadWithOverviewMode = true
+        view.settings.setSupportZoom(true)
+        view.settings.builtInZoomControls = true
+        view.settings.displayZoomControls = false
     }
 
     /** The desktop app's chat page, in DarkHub's AMOLED colours, talking to the engine. */
@@ -683,7 +700,9 @@ class MainActivity : Activity() {
             val host = request.url.host ?: return false
             val same = host == home || host.endsWith("." + home.substringAfter('.')) ||
                 // Sign-in pages of the big providers.
-                listOf("login.microsoftonline.com", "login.live.com", "accounts.google.com", "oauth.telegram.org", "www.facebook.com").any { host.endsWith(it) }
+                // Teams moves between several Microsoft addresses (teams.live.com for personal accounts).
+                listOf("login.microsoftonline.com", "login.live.com", "live.com", "microsoft.com", "cloud.microsoft", "office.com",
+                    "microsoft365.com", "skype.com", "accounts.google.com", "oauth.telegram.org", "www.facebook.com").any { host == it || host.endsWith(".$it") }
             if (same || !request.isForMainFrame) return false
             openOutside(request.url.toString())
             return true
@@ -694,6 +713,8 @@ class MainActivity : Activity() {
     inner class PageBridge(private val account: Int) {
         @JavascriptInterface
         fun postMessage(message: String) {
+            // The back arrow in a chat's header: the same as Android's Back.
+            if (message.contains("\"t\":\"back\"")) { runOnUiThread { @Suppress("DEPRECATION") onBackPressed() }; return }
             val handle = loaded[account]?.handle ?: return
             if (message.contains("\"t\":\"key\"")) return
             Native.send(handle, message)
