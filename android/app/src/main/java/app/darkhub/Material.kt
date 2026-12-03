@@ -7,13 +7,14 @@ import android.os.Build
 
 /**
  * Material 3 colour roles for DarkHub's dark, pure-black look. On Android 12 and newer they come
- * from the wallpaper (Material You); before that from DarkHub's own green.
+ * from the wallpaper (Material You) unless DarkHub's own green is chosen in Settings; before that
+ * always the green.
  */
-class Material(context: Context) {
+class Material(context: Context, wallpaper: Boolean = true) {
     val roles: Map<String, String>
 
     init {
-        roles = if (Build.VERSION.SDK_INT >= 31) {
+        roles = if (wallpaper && Build.VERSION.SDK_INT >= 31) {
             fun c(id: Int) = String.format("#%06X", 0xFFFFFF and context.getColor(id))
             mapOf(
                 "primary" to c(android.R.color.system_accent1_200),

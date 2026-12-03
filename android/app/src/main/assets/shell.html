@@ -114,6 +114,36 @@ input { -webkit-user-select: text; user-select: text; }
 #toast { position: fixed; left: 16px; right: 16px; bottom: 100px; transform: translateY(16px); opacity: 0; background: var(--m-inverse-surface); color: var(--m-inverse-on-surface);
   padding: 14px 16px; border-radius: 4px; font-size: 14px; line-height: 20px; transition: all .25s var(--m-ease); box-shadow: 0 3px 8px rgba(0,0,0,.4); pointer-events: none; z-index: 20; }
 #toast.show { opacity: 1; transform: none; }
+/* The account a chat belongs to, in its colour (Work, Personal…) */
+.tag { flex: 0 0 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; letter-spacing: .4px;
+  line-height: 18px; padding: 0 8px; border-radius: 6px; background: color-mix(in srgb, var(--c) 24%, transparent); color: color-mix(in srgb, var(--c) 55%, #fff); }
+/* Settings: list items with switches and segmented buttons */
+.set { display: flex; align-items: center; gap: 16px; padding: 14px 16px; min-height: 64px; position: relative; overflow: hidden; }
+.set:active::after { opacity: .12; }
+.set::after { content: ""; position: absolute; inset: 0; background: currentColor; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.set.col { flex-direction: column; align-items: stretch; gap: 10px; }
+.set .name { font-size: 16px; letter-spacing: .5px; }
+.set .wrap { white-space: normal; margin-top: 2px; }
+.switch { flex: 0 0 52px; height: 32px; border-radius: 16px; border: 2px solid var(--m-outline); position: relative; transition: background-color .2s, border-color .2s; }
+.switch::before { content: ""; position: absolute; left: 6px; top: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--m-outline); transition: all .2s var(--m-ease); }
+.switch.on { background: var(--m-primary); border-color: var(--m-primary); }
+.switch.on::before { left: 22px; top: 2px; width: 24px; height: 24px; background: var(--m-on-primary); }
+.seg { display: flex; border: 1px solid var(--m-outline); border-radius: 20px; overflow: hidden; }
+.seg button { flex: 1; height: 40px; font-size: 13px; font-weight: 500; border-left: 1px solid var(--m-outline); color: var(--m-on-surface); }
+.seg button:first-child { border-left: none; }
+.seg button.on { background: var(--m-secondary-container); color: var(--m-on-secondary-container); }
+/* The account editor (in the bottom sheet) */
+.field { padding: 8px 24px 4px; }
+.field label { display: block; font-size: 12px; color: var(--m-primary); margin-bottom: 4px; }
+.field input { width: 100%; height: 56px; border-radius: 4px 4px 0 0; border: none; border-bottom: 2px solid var(--m-primary); background: var(--m-surface-high);
+  color: var(--m-on-surface); font-size: 16px; padding: 0 16px; outline: none; }
+.swatches { display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 24px 6px; }
+#sheet .swatches .sw { width: 36px; height: 36px; padding: 0; border-radius: 50%; display: inline-block; }
+#sheet .swatches .sw.on { box-shadow: 0 0 0 3px var(--m-surface-low), 0 0 0 5px var(--m-on-surface); }
+#sheet .acts { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 24px 0; }
+#sheet .acts button { width: auto; height: 40px; padding: 0 24px; border-radius: 20px; display: inline-flex; align-items: center; margin: 0; }
+#sheet button.d { color: var(--m-error); }
+.acct .av { color: #fff; }
 @media (min-width: 640px) { #toast { left: 50%; right: auto; width: 560px; margin-left: -280px; } }
 </style></head><body>
 <div id="app">
@@ -126,6 +156,7 @@ input { -webkit-user-select: text; user-select: text; }
     <button id="tabInbox" class="on"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg>Inbox</button>
     <button id="tabAccounts"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></svg>Accounts</button>
     <button id="tabAdd"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Add</button>
+    <button id="tabSettings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
   </nav>
 </div>
 <div id="sheet"><div class="panel" id="sheetPanel"></div></div>
@@ -186,25 +217,85 @@ function inbox() {
   const tip = info.anyNative && !info.battery && !share && localStorage.getItem("tip-battery") !== "no"
     ? `<div class="tip"><b>Get messages on time.</b> Android may pause DarkHub in the background to save battery. Let it keep running so new messages and notifications arrive.<div class="act"><button data-battery="1">Allow</button><button class="no" data-tipno="1">Not now</button></div></div>` : "";
   if (!rows.length) return tip + waiting + `<div class="empty">${q ? "Nothing matches." : filter === "unread" ? "Nothing unread. 🎉" : "Your chats appear here once your accounts are linked."}</div>`;
+  // With more than one account, each chat says which one it belongs to (a setting, on by default).
+  const tagged = accounts.length > 1 && (info.settings || {}).showAccount !== "false";
+  const tag = (a) => tagged ? `<span class="tag" style="--c:${a.color}">${esc(a.name)}</span>` : "";
   return tip + waiting + rows.slice(0, 400).map(({ a, c, web }) => web
     ? `<div class="row${a.unread ? " unread" : ""}" data-open="${a.id}"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
        <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.unread ? "" : " · open"}</span>${a.unread ? `<span class="badge">${a.unread}</span>` : ""}</div></div></div>`
     : `<div class="row${c.unread || c.marked ? " unread" : ""}${selected === a.id + ":" + c.id ? " sel" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}">
        <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc(initial(c.name))}${netBadge(a)}</div>
        <div class="meta"><div class="l1"><span class="name">${c.pinned ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
-       <div class="l2"><span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`).join("");
+       <div class="l2">${tag(a)}<span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`).join("");
 }
 
 function accountsPage() {
   if (!accounts.length) return `<div class="empty">No accounts yet.<br><button class="primary" data-go="add">Add an account</button></div>`;
-  return `<div class="sec">Your accounts</div>` + accounts.map((a) => `<div class="row acct"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
-    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.native ? " · on this phone" : " · web"}</span></div></div>
-    <div class="ctl"><button data-open="${a.id}" data-acct="1">Open</button>${a.native ? `<button data-logout="${a.id}">Log out</button>` : ""}<button class="d" data-remove="${a.id}">Remove</button></div></div>`).join("")
-    + (info.anyNative ? `<div class="tip"><b>${info.battery ? "Running in the background: on." : "Running in the background: limited."}</b> ${info.battery ? "Android lets DarkHub keep its connections, so messages arrive on time." : "Android may pause DarkHub to save battery, which delays messages."}${info.battery ? "" : '<div class="act"><button data-battery="1">Allow</button></div>'}</div>` : "")
-    + `<div class="tip"><b>Unified chat: ${info.unified === false ? "off" : "on"}.</b> ${info.unified === false
-        ? "Each account keeps its own chat list: Back from a chat goes to that account's list."
-        : "Like Beeper: every chat in one list, and Back from a chat comes straight back to it."}<div class="act"><button data-unified="${info.unified === false ? 1 : 0}">${info.unified === false ? "Turn on" : "Turn off"}</button></div></div>`
-    + `<p class="note">Native WhatsApp talks to WhatsApp straight from this phone. The other networks are their own web apps inside DarkHub; for now each of them can have one account.</p>`;
+  return `<div class="sec">Your accounts</div>` + accounts.map((a) => `<div class="row acct"><div class="av" style="background:${a.color}">${esc(initial(a.name))}${netBadge(a)}</div>
+    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.native ? " · on this phone" : " · web"}${a.notify === false ? " · notifications off" : ""}</span></div></div>
+    <div class="ctl"><button data-edit="${a.id}">Edit</button><button data-open="${a.id}" data-acct="1">Open</button></div></div>`).join("")
+    + `<p class="note">Give each account a nickname and a colour (Edit): in the inbox every chat shows which account it's from. Native WhatsApp talks to WhatsApp straight from this phone; the other networks are their own web apps inside DarkHub.</p>`;
+}
+
+// One account's nickname, colour and notifications, in the bottom sheet.
+const SWATCHES = ["#00a884", "#53bdeb", "#5b5fc7", "#a78bfa", "#f472b6", "#ff8a65", "#fbbf24", "#34d399", "#f87171", "#94a3b8"];
+function openAcctSheet(a) {
+  sheetFor = { edit: a, color: a.custom || "", notify: a.notify !== false };
+  const cur = a.custom || "";
+  $("sheetPanel").innerHTML = `<div class="h">Edit ${esc(a.label)} account</div>
+    <div class="field"><label for="nick">Nickname</label><input id="nick" maxlength="40" value="${esc(a.name)}" placeholder="Work, Personal…"></div>
+    <div class="swatches"><button class="sw${cur ? "" : " on"}" data-sw="" title="The network's colour" style="background:${a.color === cur || !cur ? a.color : "#555"}"></button>${SWATCHES.map((c) => `<button class="sw${c === cur ? " on" : ""}" data-sw="${c}" style="background:${c}"></button>`).join("")}</div>
+    <button data-acct="notify">🔔 Notifications: ${a.notify === false ? "off" : "on"}</button>
+    ${a.native ? '<button data-acct="logout">↩ Log out (link again later)</button>' : ""}
+    <button data-acct="remove" class="d">🗑 Remove this account</button>
+    <div class="acts"><button data-acct="cancel">Cancel</button><button data-acct="save" class="primary">Save</button></div>`;
+  $("sheet").classList.add("show");
+}
+$("sheet").addEventListener("click", (e) => {
+  if (!sheetFor || !sheetFor.edit) return;
+  e.stopPropagation();
+  if (e.target === $("sheet")) { closeSheet(); return; }
+  const b = e.target.closest("button"); if (!b) return;
+  const a = sheetFor.edit;
+  if (b.dataset.sw !== undefined) { sheetFor.color = b.dataset.sw; $("sheetPanel").querySelectorAll(".sw").forEach((x) => x.classList.toggle("on", x === b)); return; }
+  const act = b.dataset.acct;
+  if (act === "notify") { sheetFor.notify = !sheetFor.notify; b.textContent = "🔔 Notifications: " + (sheetFor.notify ? "on" : "off"); return; }
+  if (act === "logout") { post({ t: "logout", account: a.id }); toast("Logged out: open the account to link it again."); closeSheet(); return; }
+  if (act === "remove") {
+    if (b.dataset.sure) { post({ t: "remove", account: a.id }); closeSheet(); }
+    else { b.dataset.sure = "1"; b.textContent = "Tap again to remove " + a.name + " and its chats from this phone"; }
+    return;
+  }
+  if (act === "cancel") { closeSheet(); return; }
+  if (act === "save") {
+    const name = $("nick").value.trim() || a.name;
+    post({ t: "acctEdit", account: a.id, name, color: sheetFor.color, notify: sheetFor.notify });
+    toast("Saved"); closeSheet();
+  }
+}, true);
+
+// Settings: everything is saved at once.
+function settingsPage() {
+  const st = info.settings || {};
+  const sw = (key, title, sub) => `<div class="set" data-set="${key}"><div class="meta"><div class="name">${title}</div><div class="last wrap">${sub}</div></div><span class="switch${st[key] === "true" ? " on" : ""}"></span></div>`;
+  const seg = (key, title, opts) => `<div class="set col"><div class="name">${title}</div><div class="seg">${opts.map(([v, t]) => `<button data-seg="${key}" data-v="${v}" class="${st[key] === v ? "on" : ""}">${t}</button>`).join("")}</div></div>`;
+  const row = (attr, title, sub) => `<div class="set" ${attr}><div class="meta"><div class="name">${title}</div><div class="last wrap">${sub}</div></div></div>`;
+  return `<div class="sec">Chats</div>`
+    + sw("unified", "Unified chat", "Every account's chats in one list; Back from a chat comes straight back to it.")
+    + sw("showAccount", "Show the account on each chat", "A coloured tag with the account's nickname, so Work and Personal chats look different.")
+    + sw("enterSends", "Enter key sends", "Off: Enter starts a new line and the send button sends, like WhatsApp.")
+    + seg("density", "Spacing in chats", [["comfortable", "Comfortable"], ["compact", "Compact"]])
+    + `<div class="sec">Look</div>`
+    + seg("colors", "Colours", [["wallpaper", "From your wallpaper"], ["green", "DarkHub green"]])
+    + seg("textSize", "Text size", [["85", "Small"], ["100", "Default"], ["115", "Large"], ["130", "Larger"]])
+    + `<div class="sec">Notifications</div>`
+    + sw("preview", "Show message text", "Off: notifications only say “New message”, for privacy.")
+    + row('data-sys="notify"', "Sounds, vibration and pop-ups", "Android's notification settings for DarkHub.")
+    + `<div class="sec">Background</div>`
+    + row('data-battery="1"', "Keep running in the background", info.battery ? "On: Android lets DarkHub keep its connections, so messages arrive on time." : "Limited: Android may pause DarkHub, which delays messages. Tap to allow.")
+    + `<div class="sec">Accounts</div>`
+    + row('data-go="accounts"', "Nicknames, colours and notifications", "Per account, in the Accounts tab: tap Edit.")
+    + `<p class="note">DarkHub ${esc(info.version || "")}: your chats stay on your devices, with no server of ours in between.</p>`;
 }
 
 function addPage() {
@@ -230,8 +321,8 @@ function render() {
   $("chips").style.display = tab === "inbox" ? "" : "none";
   $("search").style.display = tab === "inbox" ? "" : "none";
   $("chips").innerHTML = chipsHtml();
-  $("main").innerHTML = tab === "inbox" ? inbox() : tab === "accounts" ? accountsPage() : addPage();
-  for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabAdd", "add"]]) $(id).classList.toggle("on", tab === t);
+  $("main").innerHTML = tab === "inbox" ? inbox() : tab === "accounts" ? accountsPage() : tab === "settings" ? settingsPage() : addPage();
+  for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabAdd", "add"], ["tabSettings", "settings"]]) $(id).classList.toggle("on", tab === t);
 }
 // Updates arriving close together are drawn once, on the next frame.
 let renderQueued = false;
@@ -244,11 +335,15 @@ function go(t) {
   // On the computer, accounts are added and managed in Settings.
   if (window.zdDesktop && t !== "inbox") { post({ t: "add" }); return; }
   tab = t; render(); $("main").scrollTop = 0;
+  try { sessionStorage.setItem("tab", t); } catch (_) {}
 }
+// The page is drawn again when colours change: it stays on the tab you were on.
+try { const t = sessionStorage.getItem("tab"); if (t && !window.zdDesktop) tab = t; } catch (_) {}
 if (window.zdDesktop) document.querySelector("header h1").textContent = window.zdPane ? "Chats" : "Inbox";
 $("tabInbox").onclick = () => go("inbox");
 $("tabAccounts").onclick = () => go("accounts");
 $("tabAdd").onclick = () => go("add");
+$("tabSettings").onclick = () => go("settings");
 $("search").oninput = scheduleRender;
 $("chips").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; render(); } };
 $("shareX").onclick = () => { share = null; post({ t: "shareCancel" }); render(); };
@@ -297,6 +392,19 @@ $("main").addEventListener("contextmenu", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("sheet").classList.contains("show")) closeSheet(); });
 $("main").onclick = (e) => {
   if (lpFired) { lpFired = false; return; }
+  const setEl = e.target.closest("[data-set]");
+  if (setEl) {
+    const st = info.settings || (info.settings = {}), key = setEl.dataset.set, value = st[key] === "true" ? "false" : "true";
+    st[key] = value; post({ t: "setting", key, value }); render(); return;
+  }
+  const segEl = e.target.closest("[data-seg]");
+  if (segEl) {
+    const st = info.settings || (info.settings = {});
+    st[segEl.dataset.seg] = segEl.dataset.v; post({ t: "setting", key: segEl.dataset.seg, value: segEl.dataset.v }); render(); return;
+  }
+  if (e.target.closest("[data-sys]")) { post({ t: "notifySettings" }); return; }
+  const ed = e.target.closest("[data-edit]");
+  if (ed) { const a = acct(+ed.dataset.edit); if (a) openAcctSheet(a); return; }
   if (e.target.closest("[data-battery]")) { post({ t: "battery" }); return; }
   const uni = e.target.closest("[data-unified]");
   if (uni) { post({ t: "unified", on: uni.dataset.unified === "1" }); return; }

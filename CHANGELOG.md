@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Tell accounts apart** (Android 2.3.0): Accounts → *Edit* gives each account a **nickname** (Work, Personal…)
+  and a **colour**, and turns its notifications on or off. In the unified inbox every chat shows a coloured
+  tag with its account's nickname (also on the computer's unified chat list), the network badge takes the
+  account's colour, and notifications say which account a message came through.
+- **Settings tab on Android**: unified chat, the account tag on chats, Enter key sends, spacing in chats,
+  colours (from your wallpaper or DarkHub green), text size, message text in notifications, Android's
+  notification settings, and running in the background.
 - **Material 3 on Android** (2.2.0): the inbox and chats follow Google's Material 3 design: a top app bar,
   a search bar, filter chips with a check mark, Material list items and badges, the navigation bar's pill
   indicator, a bottom sheet with a drag handle, snackbars, rounded message bubbles and message box.

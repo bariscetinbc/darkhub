@@ -66,8 +66,9 @@ val SERVICES = listOf(
 fun service(id: String) = SERVICES.firstOrNull { it.id == id } ?: SERVICES[0]
 
 /** One account as saved on the phone. */
-data class Account(val id: Int, var name: String, val service: String) {
-    fun toJson() = JSONObject().put("id", id).put("name", name).put("service", service)
+/** One account as saved on the phone: its nickname, its colour (empty: the network's) and notifications. */
+data class Account(val id: Int, var name: String, val service: String, var color: String = "", var notify: Boolean = true) {
+    fun toJson() = JSONObject().put("id", id).put("name", name).put("service", service).put("color", color).put("notify", notify)
 }
 
 /** A shown account: its page and, for native WhatsApp, its engine handle. */
@@ -109,6 +110,36 @@ class MainActivity : Activity() {
     private var unified: Boolean
         get() = prefs.getBoolean("unified", true)
         set(v) { prefs.edit().putBoolean("unified", v).apply() }
+
+    /** The settings page's choices, with their defaults. */
+    private val defaults = mapOf(
+        "unified" to "true", "showAccount" to "true", "preview" to "true", "density" to "comfortable",
+        "enterSends" to "false", "colors" to "wallpaper", "textSize" to "100",
+    )
+    private fun setting(key: String): String = prefs.getString("s:$key", null) ?: if (key == "unified") unified.toString() else defaults[key] ?: ""
+    private fun settingsJson(): JSONObject = JSONObject().also { o -> defaults.keys.forEach { o.put(it, setting(it)) } }
+
+    /** Applies one setting to what's on screen. */
+    private fun applySetting(key: String) {
+        when (key) {
+            "unified" -> unified = setting(key) == "true"
+            "density", "enterSends" -> for (l in loaded.values) if (l.handle != 0L) chatPrefs(l.view)
+            "textSize" -> { val z = setting(key).toIntOrNull() ?: 100; shell.settings.textZoom = z; for (l in loaded.values) l.view.settings.textZoom = z }
+            // New colours: the pages are drawn again (chats come back from the engine at once).
+            "colors" -> {
+                m3 = Material(this, setting("colors") == "wallpaper")
+                shellReady = false
+                shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText().replaceFirst("/*M3*/", m3.inboxCss()), "text/html", "utf-8", null)
+                for (l in loaded.values) if (l.handle != 0L) l.view.loadDataWithBaseURL(base, nativePage(l.account), "text/html", "utf-8", null)
+                show(showing)
+            }
+        }
+    }
+
+    /** A chat page's own settings: spacing, and whether Enter sends. */
+    private fun chatPrefs(view: WebView) {
+        view.evaluateJavascript("window.zdNative && (zdNative.density(${JSONObject.quote(setting("density"))}), zdNative.enterSends && zdNative.enterSends(${setting("enterSends") == "true"}))", null)
+    }
     private var showing: Int? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
@@ -116,7 +147,10 @@ class MainActivity : Activity() {
 
     private val base = "https://darkhub.local/"
     /** Material 3 colours: from the wallpaper on Android 12 and newer (Material You). */
-    private val m3 by lazy { Material(this) }
+    private var m3Made: Material? = null
+    private var m3: Material
+        get() = m3Made ?: Material(this, setting("colors") == "wallpaper").also { m3Made = it }
+        set(v) { m3Made = v }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -224,7 +258,7 @@ class MainActivity : Activity() {
         val arr = JSONArray(f.readText())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            accounts.add(Account(o.getInt("id"), o.getString("name"), o.getString("service")))
+            accounts.add(Account(o.getInt("id"), o.getString("name"), o.getString("service"), o.optString("color"), o.optBoolean("notify", true)))
         }
     }
 
@@ -247,6 +281,7 @@ class MainActivity : Activity() {
         w.settings.setSupportMultipleWindows(false)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.webChromeClient = Chrome()
+        w.settings.textZoom = setting("textSize").toIntOrNull() ?: 100
         return w
     }
 
@@ -353,12 +388,13 @@ class MainActivity : Activity() {
         val arr = JSONArray()
         for (a in accounts) {
             val svc = service(a.service)
-            arr.put(a.toJson().put("label", svc.label).put("mark", svc.mark).put("color", svc.color)
+            arr.put(a.toJson().put("label", svc.label).put("mark", svc.mark).put("color", a.color.ifBlank { svc.color }).put("custom", a.color)
                 .put("native", svc.id == "whatsapp-native").put("unread", loaded[a.id]?.unread ?: 0))
         }
         val svcs = JSONArray()
         SERVICES.forEach { svcs.put(JSONObject().put("id", it.id).put("label", it.label).put("mark", it.mark).put("color", it.color)) }
-        val info = JSONObject().put("battery", batteryOk()).put("unified", unified).put("anyNative", accounts.any { service(it.service).id == "whatsapp-native" })
+        val info = JSONObject().put("battery", batteryOk()).put("unified", unified).put("settings", settingsJson())
+            .put("version", try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }).put("anyNative", accounts.any { service(it.service).id == "whatsapp-native" })
         if (shellReady) shell.evaluateJavascript("hub.accounts($arr, $svcs, $info)", null)
     }
 
@@ -419,6 +455,11 @@ class MainActivity : Activity() {
 
     /** A new message: one notification per chat, with its last lines, Reply and Mark as read. */
     private fun notifyMessage(account: Int, n: JSONObject) {
+        if (accounts.firstOrNull { it.id == account }?.notify == false) return
+        if (setting("preview") != "true") n.put("body", "New message")
+        // With several accounts, the notification says which one it came through.
+        val acct = accounts.firstOrNull { it.id == account }
+        if (acct != null && accounts.size > 1) n.put("title", "${n.optString("title")} · ${acct.name}")
         val title = n.optString("title")
         val key = "$account|$title"
         val t = threads.getOrPut(key) { Thread(key, nextNotification++, account, -1, title) }
@@ -725,6 +766,8 @@ class MainActivity : Activity() {
         fun postMessage(message: String) {
             // The back arrow in a chat's header: the same as Android's Back.
             if (message.contains("\"t\":\"back\"")) { runOnUiThread { @Suppress("DEPRECATION") onBackPressed() }; return }
+            // The page has loaded: its spacing and Enter-key settings.
+            if (message.contains("\"t\":\"ready\"")) runOnUiThread { loaded[account]?.view?.let { chatPrefs(it) } }
             val handle = loaded[account]?.handle ?: return
             if (message.contains("\"t\":\"key\"")) return
             Native.send(handle, message)
@@ -752,10 +795,23 @@ class MainActivity : Activity() {
                 }
                 "add" -> addAccount(m.getString("service"), m.optString("name"))
                 "remove" -> removeAccount(m.getInt("account"))
-                "rename" -> {
-                    accounts.firstOrNull { it.id == m.getInt("account") }?.name = m.optString("name")
+                "rename", "acctEdit" -> {
+                    val a = accounts.firstOrNull { it.id == m.getInt("account") } ?: return@runOnUiThread
+                    m.optString("name").trim().takeIf { it.isNotEmpty() }?.let { a.name = it.take(40) }
+                    if (m.has("color")) a.color = m.optString("color")
+                    if (m.has("notify")) a.notify = m.optBoolean("notify", true)
                     saveAccounts(); pushAccounts()
+                    loaded[a.id]?.view?.evaluateJavascript("window.zdNative && zdNative.name(${JSONObject.quote(a.name)})", null)
                 }
+                "setting" -> {
+                    val key = m.optString("key")
+                    if (key in defaults) {
+                        prefs.edit().putString("s:$key", m.optString("value")).apply()
+                        applySetting(key)
+                        pushAccounts()
+                    }
+                }
+                "notifySettings" -> startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                 "logout" -> loaded[m.getInt("account")]?.handle?.takeIf { it != 0L }?.let { Native.logout(it) }
                 // Long-press in the inbox: pin, mute, archive, mark as read or unread (synced with the phone).
                 "chat" -> loaded[m.getInt("account")]?.handle?.takeIf { it != 0L }?.let {
@@ -764,7 +820,7 @@ class MainActivity : Activity() {
                 }
                 "shareTo" -> shareTo(m.getInt("account"), m.getString("chat"))
                 "shareCancel" -> pendingShare = null
-                "unified" -> { unified = m.optBoolean("on", true); pushAccounts() }
+                "unified" -> { unified = m.optBoolean("on", true); prefs.edit().putString("s:unified", unified.toString()).apply(); pushAccounts() }
                 "battery" -> try {
                     @SuppressLint("BatteryLife")
                     val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))

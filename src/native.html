@@ -439,6 +439,7 @@ let chats = [], open = null, mode = "qr", notes = {};
 // Phones and tablets: Enter makes a new line, long-press opens menus, swipe a message to reply.
 const touchUi = !!window.zdTouch || (matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches);
 if (touchUi) document.body.classList.add("touch");
+let enterSends = false;
 
 function hhmm(ts) { const d = new Date(ts * 1000); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function when(ts) {
@@ -932,7 +933,7 @@ $("text").addEventListener("keydown", (e) => {
   }
   // Letters still being put together by the keyboard (accents, emoji pickers, Android keyboards).
   if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === "Enter" && !e.shiftKey && !touchUi) { e.preventDefault(); send(); }
+  if (e.key === "Enter" && !e.shiftKey && (!touchUi || enterSends)) { e.preventDefault(); send(); }
   if (e.key === "Escape" && (replyTo || editing)) { e.stopPropagation(); if (editing) { $("text").value = ""; grow(); } cancelBar(); }
 });
 // The microphone button shows while the box is empty, the send button once there's text.
@@ -3475,6 +3476,8 @@ window.zdNative = {
   compose(text) { if (!open) return; const t = $("text"); t.value = (t.value ? t.value + " " : "") + text; grow(); saveDraft(); t.focus(); },
   density(mode) { document.body.classList.toggle("compact", mode === "compact"); },
   chatOnly(on) { document.body.classList.toggle("chatonly", !!on); },
+  // Phones: Enter sends (a setting; off by default, Enter makes a new line).
+  enterSends(on) { enterSends = !!on; $("text").enterKeyHint = touchUi && !enterSends ? "enter" : "send"; },
   prefs(p) { prefs = p || {}; renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
   status(s) {
     const linked = s.state === "ready";
