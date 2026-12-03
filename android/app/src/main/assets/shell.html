@@ -53,7 +53,7 @@ main { flex: 1; overflow-y: auto; padding: 0 0 12px; }
 /* Rows below the screen aren't laid out or drawn until scrolled to. */
 #main .row { content-visibility: auto; contain-intrinsic-size: auto 72px; }
 .av { position: relative; flex: 0 0 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 18px; color: #fff; }
-.av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .net { position: absolute; right: -4px; bottom: -4px; min-width: 20px; height: 20px; border-radius: 10px; border: 2px solid var(--m-surface); color: #fff;
   font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 4px; }
 .meta { flex: 1; min-width: 0; }
@@ -224,7 +224,7 @@ function inbox() {
     ? `<div class="row${a.unread ? " unread" : ""}" data-open="${a.id}"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
        <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.unread ? "" : " · open"}</span>${a.unread ? `<span class="badge">${a.unread}</span>` : ""}</div></div></div>`
     : `<div class="row${c.unread || c.marked ? " unread" : ""}${selected === a.id + ":" + c.id ? " sel" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}">
-       <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc(initial(c.name))}${netBadge(a)}</div>
+       <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" onerror="this.remove()">` : ""}${esc(initial(c.name))}${netBadge(a)}</div>
        <div class="meta"><div class="l1"><span class="name">${c.pinned ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
        <div class="l2">${tag(a)}<span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`).join("");
 }
@@ -323,7 +323,28 @@ function render() {
   $("chips").innerHTML = chipsHtml();
   $("main").innerHTML = tab === "inbox" ? inbox() : tab === "accounts" ? accountsPage() : tab === "settings" ? settingsPage() : addPage();
   for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabAdd", "add"], ["tabSettings", "settings"]]) $(id).classList.toggle("on", tab === t);
+  if (tab === "inbox") avatarsSoon();
 }
+// Profile pictures: the chats on screen (and just below) are asked for, once each; the WhatsApp
+// engine fetches them one at a time and the list updates when they arrive.
+const askedAv = new Set();
+let avTimer = null;
+function avatarsSoon() { clearTimeout(avTimer); avTimer = setTimeout(askAvatars, 300); }
+function askAvatars() {
+  if (tab !== "inbox") return;
+  const m = $("main"), box = m.getBoundingClientRect(), byAcct = {};
+  for (const row of m.querySelectorAll(".row[data-chat]")) {
+    const r = row.getBoundingClientRect();
+    if (r.bottom < box.top - 200 || r.top > box.bottom + 800) continue;
+    if (row.querySelector(".av img")) continue;
+    const key = row.dataset.open + "|" + row.dataset.chat;
+    if (askedAv.has(key)) continue;
+    askedAv.add(key);
+    (byAcct[row.dataset.open] = byAcct[row.dataset.open] || []).push(row.dataset.chat);
+  }
+  for (const [a, ids] of Object.entries(byAcct)) post({ t: "avatars", account: +a, ids: ids.slice(0, 60) });
+}
+$("main").addEventListener("scroll", avatarsSoon, { passive: true });
 // Updates arriving close together are drawn once, on the next frame.
 let renderQueued = false;
 function scheduleRender() {

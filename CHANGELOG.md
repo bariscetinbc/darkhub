@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fixed (Android 2.3.1 and the computer): **missing profile pictures** in the unified inbox. Pictures were
+  only fetched for chats showing in each WhatsApp account's own list, which unified chat hides; the inbox now
+  asks for the pictures of the chats on screen, and a picture that can't load shows the initial instead.
+- Fixed: **messages WhatsApp itself doesn't show**. People you've blocked in WhatsApp (DarkHub now reads your
+  block list) no longer appear, and nothing new from them is shown or notified; channel posts stay out of the
+  chat list (WhatsApp keeps them in Updates); messages sent to you through a broadcast list go in your chat
+  with the sender instead of a separate one.
 - **Tell accounts apart** (Android 2.3.0): Accounts → *Edit* gives each account a **nickname** (Work, Personal…)
   and a **colour**, and turns its notifications on or off. In the unified inbox every chat shows a coloured
   tag with its account's nickname (also on the computer's unified chat list), the network badge takes the

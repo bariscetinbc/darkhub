@@ -292,6 +292,9 @@ struct Store {
     /// The page's small settings: drafts per chat, recently used emoji.
     #[serde(default)]
     prefs: HashMap<String, String>,
+    /// People blocked in WhatsApp (fetched from WhatsApp): their chats stay hidden, like on the phone.
+    #[serde(default)]
+    blocked: Vec<String>,
     /// Group members (address, admin), fetched when a group opens.
     #[serde(default)]
     members: HashMap<String, Vec<(String, bool)>>,
@@ -466,11 +469,26 @@ impl Store {
 
     /// Unread chats for the badge: muted and archived chats don't count, like on the phone.
     fn unread_total(&self) -> u32 {
-        self.chats.values().filter(|c| c.id != STATUS && (c.unread > 0 || c.marked_unread) && !c.muted() && !c.archived).count() as u32
+        self.chats.values().filter(|c| c.id != STATUS && !self.hidden(&c.id) && (c.unread > 0 || c.marked_unread) && !c.muted() && !c.archived).count() as u32
+    }
+
+    /// Someone blocked in WhatsApp, by either of their addresses (phone number or hidden id).
+    fn is_blocked(&self, id: &str) -> bool {
+        if self.blocked.is_empty() {
+            return false;
+        }
+        let id = bare(id);
+        let other = self.links.get(&id).cloned().unwrap_or_default();
+        self.blocked.iter().any(|b| *b == id || (!other.is_empty() && *b == other))
+    }
+
+    /// Chats WhatsApp doesn't show in its chat list: blocked people, and channels (in its Updates tab).
+    fn hidden(&self, id: &str) -> bool {
+        id.ends_with("@newsletter") || self.is_blocked(id)
     }
 
     fn list_json(&self) -> serde_json::Value {
-        let mut chats: Vec<&Chat> = self.chats.values().filter(|c| c.id != STATUS && (!c.messages.is_empty() || !c.name.is_empty())).collect();
+        let mut chats: Vec<&Chat> = self.chats.values().filter(|c| c.id != STATUS && !self.hidden(&c.id) && (!c.messages.is_empty() || !c.name.is_empty())).collect();
         // Pinned chats first (most recently pinned on top), then the newest.
         chats.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
         serde_json::Value::Array(
@@ -896,6 +914,8 @@ enum BotEv {
     Qr(String),
     PairCode(String),
     Connected,
+    /// The people blocked in WhatsApp.
+    Blocked(Vec<String>),
     LoggedOut,
     Disconnected,
     PairError(String),
@@ -1275,6 +1295,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         // The store is written at most every 20 seconds (it holds every chat; writing it is the
         // costliest thing the engine does) and always when the engine stops.
         let mut last_save = Instant::now();
+        let mut blocklist_at: Option<Instant> = None;
         // Names changed: redraw the list on the next tick (contacts arrive by the hundred).
         let mut refresh_names = false;
 
@@ -1885,7 +1906,16 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         BotEv::PairError(text) => {
                             js(&sink, "toast", serde_json::json!(format!("Linking failed: {text}")));
                         }
+                        BotEv::Blocked(list) => {
+                            if list != store.blocked {
+                                store.blocked = list;
+                                list_dirty = true;
+                                send_unread(&sink, &store);
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
                         BotEv::Connected => {
+                            blocklist_at = None;
                             let mine: Vec<String> = [client.pn(), client.lid()].into_iter().flatten().map(|j| bare(&j.to_string())).collect();
                             if !mine.is_empty() && mine != store.me {
                                 store.me = mine;
@@ -2186,7 +2216,21 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             dirty_since.get_or_insert_with(Instant::now);
                         }
                         BotEv::Message { chat, group, push, msg } => {
+                            // Channels aren't chats in WhatsApp (they're in its Updates tab).
+                            if chat.ends_with("@newsletter") {
+                                continue;
+                            }
+                            // A message someone sent to a broadcast list shows in your chat with them.
+                            let (chat, group) = if chat.ends_with("@broadcast") && chat != STATUS && !msg.from_me {
+                                (bare(&msg.sender), false)
+                            } else {
+                                (chat, group)
+                            };
                             let chat = store.canonical(&chat);
+                            // Nothing from people you've blocked, as on the phone.
+                            if !msg.from_me && !group && (store.is_blocked(&chat) || store.is_blocked(&msg.sender)) {
+                                continue;
+                            }
                             if !msg.from_me && !push.is_empty() {
                                 store.names.insert(bare(&msg.sender), push.clone());
                             }
@@ -2222,6 +2266,16 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 }
                 _ = tick.tick() => {
                     let now = chrono_now();
+                    // The block list: right after connecting, then every 30 minutes.
+                    if status["state"] == "ready" && blocklist_at.map(|t| t.elapsed() > Duration::from_secs(1800)).unwrap_or(true) {
+                        blocklist_at = Some(Instant::now());
+                        let (c, tx) = (client.clone(), side.clone());
+                        tokio::spawn(async move {
+                            if let Ok(list) = c.blocking().get_blocklist().await {
+                                let _ = tx.send(BotEv::Blocked(list.iter().map(|e| bare(&e.jid.to_string())).collect()));
+                            }
+                        });
+                    }
                     // Chat reminders ("Remind me about this chat"): a notification when due, then gone.
                     if let Some(raw) = store.prefs.get("reminders").cloned()
                         && let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
@@ -2304,7 +2358,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
 /// The badge count and the list of unread chats (for "All unread").
 fn send_unread(sink: &Sink, store: &Store) {
     sink(Update::Unread(store.unread_total()));
-    let mut list: Vec<&Chat> = store.chats.values().filter(|c| c.id != STATUS && (c.unread > 0 || c.marked_unread) && !c.archived).collect();
+    let mut list: Vec<&Chat> = store.chats.values().filter(|c| c.id != STATUS && !store.hidden(&c.id) && (c.unread > 0 || c.marked_unread) && !c.archived).collect();
     list.sort_by_key(|m| std::cmp::Reverse(m.ts));
     sink(Update::UnreadChats(serde_json::Value::Array(
         list.iter().take(50).map(|c| {
@@ -2700,6 +2754,23 @@ pub fn qr_svg(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn blocked_people_and_channels_stay_out_of_the_list() {
+        use super::*;
+        let mut store = Store::default();
+        for id in ["111@s.whatsapp.net", "222@s.whatsapp.net", "333@newsletter"] {
+            store.chats.insert(id.into(), Chat { id: id.into(), name: id.into(), messages: vec![Msg { id: "m".into(), text: "hi".into(), ..Default::default() }], unread: 1, ..Default::default() });
+        }
+        // Blocked by their hidden id; the chat is under their phone number.
+        store.links.insert("999@lid".into(), "222@s.whatsapp.net".into());
+        store.links.insert("222@s.whatsapp.net".into(), "999@lid".into());
+        store.blocked = vec!["999@lid".into()];
+        assert!(store.is_blocked("222@s.whatsapp.net") && store.is_blocked("999@lid") && !store.is_blocked("111@s.whatsapp.net"));
+        let ids: Vec<String> = store.list_json().as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(ids, vec!["111@s.whatsapp.net".to_string()]);
+        assert_eq!(store.unread_total(), 1);
+    }
+
     /// How long the busy parts take on a big store: `cargo test --release busy_store -- --ignored --nocapture`.
     #[test]
     #[ignore]

@@ -818,6 +818,10 @@ class MainActivity : Activity() {
                     Native.send(it, JSONObject().put("t", "native").put("a", "chat").put("chat", m.getString("chat"))
                         .put("action", m.getString("action")).put("hours", m.optInt("hours", 0)).toString())
                 }
+                // Profile pictures for the chats on screen in the inbox.
+                "avatars" -> loaded[m.getInt("account")]?.handle?.takeIf { it != 0L }?.let {
+                    Native.send(it, JSONObject().put("t", "native").put("a", "avatars").put("ids", m.optJSONArray("ids") ?: JSONArray()).toString())
+                }
                 "shareTo" -> shareTo(m.getInt("account"), m.getString("chat"))
                 "shareCancel" -> pendingShare = null
                 "unified" -> { unified = m.optBoolean("on", true); prefs.edit().putString("s:unified", unified.toString()).apply(); pushAccounts() }

@@ -2017,6 +2017,13 @@ impl Shell {
                     session.send(cmd);
                 }
             }
+            // Profile pictures for the chats showing in the inbox.
+            "avatars" => {
+                let msg = serde_json::json!({ "t": "native", "a": "avatars", "ids": v["ids"] });
+                if let (Some(session), Some(cmd)) = (self.views.get(&acc).and_then(|x| x.native.as_ref()), native::command(&msg)) {
+                    session.send(cmd);
+                }
+            }
             "add" | "settings" => self.open_settings_page("accounts"),
             _ => {}
         }
