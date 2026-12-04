@@ -23,6 +23,8 @@ Several accounts, tray, notifications and a true AMOLED black theme. Written in 
 - **Unified inbox** – every chat from every account in one list (like Beeper, with no server in between),
   with search and filters; on the computer and on Android.
 - **Reminders and safe backups** – "remind me about this chat", and backups locked with a password.
+- **Quick replies, swipe actions, sounds** – type / for saved replies; on the phone swipe chats to read or
+  archive them and swipe between pictures; a short sound when a message is sent.
 - **App lock, do not disturb** – a PIN lock and quiet hours for notifications.
 - **Darker look** – Midnight and AMOLED black themes that also recolour WhatsApp's chats, plus Dark,
   Light and System. Pick an accent colour.

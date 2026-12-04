@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased (2.5.2)
+## 2.6.0 (2026-12-04)
 
+- **Quick replies**: save phrases you send often (chat ⋮ → *Quick replies…*), then type `/` at the start
+  of a message to pick one (`/thanks`, `/address`…). Computer and phone.
+- **Swipe a chat in the phone's inbox**: right to mark it read or unread, left to archive (or unarchive),
+  like Gmail and Beeper.
+- **Mark all as read**: one button in the inbox (✓✓) marks every chat of every account as read.
+- Fixed (found in the code review): a message that was still sending, or failed, while you went to
+  another chat now stays with its chat when you come back, instead of only showing a short note.
 - **Gestures in the picture viewer**: swipe left or right for the next or previous picture (it follows your
   finger, and springs back at the first or last one), swipe down to close, pinch to zoom, double-tap to zoom
   in or back out, drag a zoomed picture around. On the computer a trackpad's sideways swipe moves between

@@ -222,6 +222,13 @@ input, textarea { font: inherit; color: var(--text); }
 #pop .emo button, #pop .quick button, #pop .etones button, #pop .etone, .sg {
   font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif; }
 #pop .menu button.sel { background: var(--surface-hover); }
+#pop .qrm { width: min(340px, 90vw); display: flex; flex-direction: column; gap: 8px; padding: 6px; }
+#pop .qrl { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+#pop .qri { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; padding: 6px 8px; border-radius: 8px; background: var(--surface); }
+#pop .qri span { flex: 1; overflow-wrap: anywhere; }
+#pop .qrm input, #pop .qrm textarea { background: var(--surface); border: 1px solid var(--outline); border-radius: 8px; padding: 8px 10px; outline: none; resize: vertical; font: inherit; color: var(--text); }
+#pop .qrm .go { align-self: flex-end; background: var(--accent); color: var(--on); border-radius: 16px; padding: 6px 16px; font-weight: 600; }
+#pop .qrm .none { color: var(--dim); font-size: 13px; padding: 6px; }
 #pop .menu .sg { font-size: 20px; margin-right: 10px; vertical-align: -3px; }
 #down { position: absolute; right: 18px; width: 42px; height: 42px; border-radius: 50%; background: var(--surface-active); color: var(--text);
   font-size: 20px; box-shadow: 0 4px 14px rgba(0,0,0,.45); z-index: 5; display: flex; align-items: center; justify-content: center; }
@@ -1038,7 +1045,7 @@ function send() {
     const tmp = "tmp-" + Date.now() + "-" + (++tmpCount), q = replyTo && msgs[replyTo];
     const pending = { id: tmp, me: true, text: t, ts: Math.floor(Date.now() / 1000), status: -1, reactions: [], sender: "", kind: "",
       quote: q ? { id: q.id, name: q.me ? "You" : (q.sender || $("title").textContent), text: preview(q) } : null };
-    outbox[tmp] = { chat: open, text: t, reply: replyTo, mentions: mentionsPicked.filter((x) => t.includes("@" + x.name)) };
+    outbox[tmp] = { chat: open, text: t, reply: replyTo, mentions: mentionsPicked.filter((x) => t.includes("@" + x.name)), msg: pending };
     zdNative.append({ chat: open, message: pending });
     post({ t: "native", a: "send", chat: open, text: t, reply: replyTo, mentions: outbox[tmp].mentions, tmp });
   }
@@ -1049,7 +1056,7 @@ function send() {
 $("send").onclick = send;
 $("text").addEventListener("keydown", (e) => {
   // Suggestions (@mentions, :emoji): ↑ ↓ choose, Enter or Tab take one, Escape closes.
-  if (pop.classList.contains("show") && popFor && (popFor.mention || popFor.sug)) {
+  if (pop.classList.contains("show") && popFor && (popFor.mention || popFor.sug || popFor.quick)) {
     const items = [...pop.querySelectorAll(".menu button")];
     let i = items.findIndex((b) => b.classList.contains("sel"));
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -3166,6 +3173,29 @@ $("text").addEventListener("input", () => {
   popFor = { sug: true };
   showPop($("text"), `<div class="menu">${hits.map((x, i) => { const e = toned(x); return `<button data-sug="${e}" class="${i ? "" : "sel"}"><span class="sg">${e}</span>${esc(x.n)}</button>`; }).join("")}</div>`);
 });
+// Quick replies: phrases you send often, saved with the account. Type "/" at the start of a message
+// to pick one (/thanks, /address…); manage them from the chat's ⋮ menu.
+function quickReplies() { try { return JSON.parse(prefs["quick-replies"] || "[]"); } catch (_) { return []; } }
+function saveQuickReplies(list) {
+  prefs["quick-replies"] = JSON.stringify(list);
+  post({ t: "native", a: "pref", key: "quick-replies", value: list.length ? JSON.stringify(list) : "" });
+}
+$("text").addEventListener("input", () => {
+  const t = $("text"), m = t.value.slice(0, t.selectionStart).match(/^\/(\S*)$/);
+  if (!m) { if (popFor && popFor.quick) closePop(); return; }
+  const q = m[1].toLowerCase(), all = quickReplies();
+  const hits = all.filter((r) => r.k.toLowerCase().startsWith(q) || r.t.toLowerCase().includes(q)).slice(0, 8);
+  popFor = { quick: true };
+  showPop(t, `<div class="menu">${hits.map((r, i) => `<button data-qr="${all.indexOf(r)}" class="${i ? "" : "sel"}"><b>/${esc(r.k)}</b> <span style="opacity:.7">${esc(r.t.length > 60 ? r.t.slice(0, 60) + "…" : r.t)}</span></button>`).join("")}`
+    + `<button data-qrmanage="1" class="${hits.length ? "" : "sel"}">${all.length ? "Edit quick replies…" : "Add a quick reply…"}</button></div>`);
+});
+function quickManager() {
+  const list = quickReplies();
+  popFor = { qrEdit: true };
+  showPop($("moreBtn"), `<div class="qrm"><b>Quick replies</b><div class="qrl">${list.length ? list.map((r, i) => `<div class="qri"><span><b>/${esc(r.k)}</b> ${esc(r.t)}</span><button data-qrdel="${i}" title="Remove">✕</button></div>`).join("") : '<div class="none">Save phrases you send often, then type / in a message to use one.</div>'}</div>`
+    + `<input id="qrKey" placeholder="Shortcut, like thanks" maxlength="24"><textarea id="qrText" rows="3" placeholder="The message"></textarea><button data-qradd="1" class="go">Add</button></div>`, true);
+  setTimeout(() => { const k = $("qrKey"); if (k && !touchUi) k.focus(); }, 30);
+}
 function pickSug(e) {
   const t = $("text"), at = t.selectionStart, before = t.value.slice(0, at).replace(/:[\p{L}\p{N}_+-]+$/u, e);
   t.value = before + t.value.slice(at); t.selectionStart = t.selectionEnd = before.length; t.focus(); grow(); saveDraft(); rememberEmoji(e);
@@ -3264,6 +3294,18 @@ pop.addEventListener("click", (e) => {
   e.stopPropagation();
   const b = e.target.closest("button"); if (!b || !popFor) return;
   if (b.dataset.sug) { pickSug(b.dataset.sug); closePop(); return; }
+  if (b.dataset.qr !== undefined) {
+    const r = quickReplies()[+b.dataset.qr];
+    if (r) { const t = $("text"); t.value = r.t; t.selectionStart = t.selectionEnd = r.t.length; grow(); saveDraft(); t.focus(); }
+    closePop(); return;
+  }
+  if (b.dataset.qrmanage) { quickManager(); return; }
+  if (b.dataset.qrdel !== undefined) { const l = quickReplies(); l.splice(+b.dataset.qrdel, 1); saveQuickReplies(l); quickManager(); return; }
+  if (b.dataset.qradd) {
+    const k = ($("qrKey").value || "").trim().replace(/^\//, "").replace(/\s+/g, "-"), t = ($("qrText").value || "").trim();
+    if (!k || !t) { toast("Give it a shortcut and a message."); return; }
+    const l = quickReplies().filter((r) => r.k !== k); l.push({ k, t }); saveQuickReplies(l); quickManager(); toast(`Saved: type /${k} in a message.`); return;
+  }
   if (b.dataset.tones) {
     const row = pop.querySelector(".etones"); if (row) { row.remove(); fitPop(); return; }
     const tone = +(prefs["emoji-tone"] || 0);
@@ -3318,6 +3360,7 @@ pop.addEventListener("click", (e) => {
   if (act === "openext" && m) post({ t: "native", a: "file", chat: open, id: m.id, save: false });
   if (act === "older") post({ t: "native", a: "older", chat: open });
   if (act === "poll") showPollForm();
+  if (act === "quick") quickManager();
   if (act === "readall") post({ t: "native", a: "readall" });
   if ((act === "star" || act === "unstar") && m) post({ t: "native", a: "star", chat: open, id: m.id, on: act === "star" });
   if (act === "info" && m) post({ t: "native", a: "info", chat: open, id: m.id });
@@ -3333,7 +3376,7 @@ pop.addEventListener("click", (e) => {
 document.addEventListener("click", (e) => { if (!pop.contains(e.target)) closePop(); });
 $("moreBtn").onclick = (e) => {
   e.stopPropagation(); popFor = {};
-  showPop($("moreBtn"), `<div class="menu"><button data-menu="poll">Create poll…</button><button data-menu="older">Load older messages</button><button data-menu="export">Save chat as text file</button></div>`, true);
+  showPop($("moreBtn"), `<div class="menu"><button data-menu="poll">Create poll…</button><button data-menu="quick">Quick replies…</button><button data-menu="older">Load older messages</button><button data-menu="export">Save chat as text file</button></div>`, true);
 };
 
 $("msgs").addEventListener("click", (e) => {
@@ -3658,6 +3701,8 @@ window.zdNative = {
     stickBottom = !d.keep || nearBottom();
     if (!d.keep) following = nearBottom();
     downBtn();
+    // Messages still on their way (or not sent) stay with their chat when it's drawn again.
+    if (!d.keep) for (const o of Object.values(outbox)) if (o.chat === d.chat && o.msg) el.appendChild(bubble(o.msg));
     if ($("find").classList.contains("show")) runFind();
   },
   append(d) {
@@ -3776,6 +3821,7 @@ window.zdNative = {
     clearTimeout(el._t); if (d.on) el._t = setTimeout(() => (el.textContent = ""), 12000);
   },
   sendFailed(d) {
+    if (d.tmp && outbox[d.tmp] && outbox[d.tmp].msg) outbox[d.tmp].msg.status = -2;
     const m = d.tmp && msgs[d.tmp];
     if (m && d.chat === open) { m.status = -2; zdNative.update({ chat: d.chat, message: m }); }
     toast(d.text + (m ? " Tap the message to try again." : ""));

@@ -822,6 +822,8 @@ class MainActivity : Activity() {
                 "avatars" -> loaded[m.getInt("account")]?.handle?.takeIf { it != 0L }?.let {
                     Native.send(it, JSONObject().put("t", "native").put("a", "avatars").put("ids", m.optJSONArray("ids") ?: JSONArray()).toString())
                 }
+                // Mark all as read: every WhatsApp account.
+                "readAll" -> for (l in loaded.values) if (l.handle != 0L) Native.send(l.handle, JSONObject().put("t", "native").put("a", "readall").toString())
                 "shareTo" -> shareTo(m.getInt("account"), m.getString("chat"))
                 "shareCancel" -> pendingShare = null
                 "unified" -> { unified = m.optBoolean("on", true); prefs.edit().putString("s:unified", unified.toString()).apply(); pushAccounts() }

@@ -2026,6 +2026,14 @@ impl Shell {
                     session.send(cmd);
                 }
             }
+            // Mark all as read: every native account.
+            "readAll" => {
+                for v in self.views.values() {
+                    if let (Some(session), Some(cmd)) = (v.native.as_ref(), native::command(&serde_json::json!({ "t": "native", "a": "readall" }))) {
+                        session.send(cmd);
+                    }
+                }
+            }
             "add" | "settings" => self.open_settings_page("accounts"),
             _ => {}
         }
