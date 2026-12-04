@@ -2,6 +2,10 @@
 
 ## Unreleased (2.5.2)
 
+- **Gestures in the picture viewer**: swipe left or right for the next or previous picture (it follows your
+  finger, and springs back at the first or last one), swipe down to close, pinch to zoom, double-tap to zoom
+  in or back out, drag a zoomed picture around. On the computer a trackpad's sideways swipe moves between
+  pictures too.
 - **Sounds in chats**: a short sound when your message is sent (when WhatsApp has it; pictures, files, voice
   messages and stickers when you send them) and a soft tone when a message arrives in the chat you have
   open. They're DarkHub's own tones, and a setting: Settings → Notifications → *Sounds in chats* (computer)

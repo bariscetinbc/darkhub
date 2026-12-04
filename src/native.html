@@ -196,6 +196,7 @@ input, textarea { font: inherit; color: var(--text); }
 #viewer .top button:hover, #viewer .nav:hover { background: rgba(255,255,255,.12); }
 #viewer .nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 34px; padding: 6px 16px; }
 #viewer .prev { left: 12px; } #viewer .next { right: 12px; }
+#viewer { touch-action: none; }
 #viewer .cap { position: absolute; bottom: 18px; color: #fff; max-width: 70vw; text-align: center; font-size: 15px; }
 .sreact { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: none;
   align-items: center; justify-content: center; color: var(--secondary); background: var(--panel); border: 1px solid var(--outline); font-size: 16px; }
@@ -899,6 +900,76 @@ $("vImg").addEventListener("click", (e) => e.stopPropagation());
 $("vIn").onclick = (e) => { e.stopPropagation(); zoomTo(zoom * 1.4); };
 $("vOut").onclick = (e) => { e.stopPropagation(); zoomTo(zoom / 1.4); };
 $("vPct").onclick = (e) => { e.stopPropagation(); zoomReset(); };
+// The next or previous picture slides in from the side it comes from.
+function viewSlide(d) {
+  const list = pictures(), i = list.findIndex((x) => x.id === vId);
+  const img = $("vImg");
+  if (!list[i + d]) { img.animate([{ transform: img.style.transform || "none" }, { transform: "none" }], { duration: 220, easing: "ease-out" }); img.style.transform = ""; return false; }
+  viewStep(d);
+  img.style.transform = "";
+  img.animate([{ transform: `translateX(${d * 70}px)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "ease-out" });
+  return true;
+}
+// Touch: swipe sideways for the next or previous picture, down to close; pinch or double-tap to zoom;
+// one finger moves a zoomed picture around.
+let touch = null, lastTap = 0, lastTapX = 0, lastTapY = 0;
+$("viewer").addEventListener("touchstart", (e) => {
+  if (!vId || e.target.closest(".top, .nav")) return;
+  const t = e.touches;
+  if (t.length === 2) {
+    touch = { pinch: true, dist: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY), zoom };
+  } else if (t.length === 1) {
+    touch = { x: t[0].clientX, y: t[0].clientY, panX, panY, dx: 0, dy: 0, at: Date.now() };
+  }
+}, { passive: true });
+$("viewer").addEventListener("touchmove", (e) => {
+  if (!touch || !vId) return;
+  e.preventDefault();
+  const t = e.touches, img = $("vImg");
+  if (touch.pinch && t.length === 2) {
+    const d = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    zoomTo(touch.zoom * d / touch.dist, (t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
+    return;
+  }
+  if (touch.pinch || t.length !== 1) return;
+  touch.dx = t[0].clientX - touch.x; touch.dy = t[0].clientY - touch.y;
+  if (zoom > 1) { panX = touch.panX + touch.dx; panY = touch.panY + touch.dy; zoomApply(); return; }
+  // Not zoomed: the picture follows the finger, sideways or down.
+  if (Math.abs(touch.dx) > Math.abs(touch.dy)) img.style.transform = `translateX(${touch.dx}px)`;
+  else if (touch.dy > 0) { img.style.transform = `translateY(${touch.dy}px) scale(${Math.max(0.8, 1 - touch.dy / 1200)})`; $("viewer").style.backgroundColor = `rgba(0,0,0,${Math.max(0.3, 0.92 - touch.dy / 500)})`; }
+}, { passive: false });
+$("viewer").addEventListener("touchend", (e) => {
+  if (!touch || !vId) { touch = null; return; }
+  const t = touch, img = $("vImg");
+  if (t.pinch) { if (e.touches.length === 0) touch = null; return; }
+  touch = null;
+  $("viewer").style.backgroundColor = "";
+  const moved = Math.hypot(t.dx, t.dy);
+  // A tap: two quick ones zoom in where you tapped, or back out (zoomed in or not).
+  if (moved <= 10) {
+    const now = Date.now();
+    if (now - lastTap < 320 && Math.hypot(t.x - lastTapX, t.y - lastTapY) < 30) {
+      lastTap = 0;
+      if (zoom > 1) zoomReset(); else zoomTo(2.5, t.x, t.y);
+    } else { lastTap = now; lastTapX = t.x; lastTapY = t.y; }
+    if (zoom === 1) $("vImg").style.transform = "";
+    return;
+  }
+  if (zoom > 1) return;
+  if (Math.abs(t.dx) > 60 && Math.abs(t.dx) > Math.abs(t.dy)) { viewSlide(t.dx < 0 ? 1 : -1); return; }
+  if (t.dy > 110 && t.dy > Math.abs(t.dx)) { img.style.transform = ""; closeViewer(); return; }
+  img.animate([{ transform: img.style.transform || "none" }, { transform: "none" }], { duration: 180, easing: "ease-out" }); img.style.transform = "";
+});
+// A trackpad's sideways swipe moves between pictures too.
+let swipeX = 0, swipeAt = 0;
+$("viewer").addEventListener("wheel", (e) => {
+  if (!vId || zoom > 1 || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const now = Date.now();
+  if (now - swipeAt < 450) return;
+  swipeX += e.deltaX;
+  if (Math.abs(swipeX) > 80) { viewSlide(swipeX > 0 ? 1 : -1); swipeX = 0; swipeAt = now; }
+}, { passive: false, capture: true });
 // Ctrl + wheel over a picture in the chat opens it in the viewer, zoomed in.
 $("msgs").addEventListener("wheel", (e) => {
   if (!e.ctrlKey) return;
