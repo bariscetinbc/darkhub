@@ -766,17 +766,6 @@ pub fn take_instance_command(name: &str) -> Option<String> {
     Some(c.trim().to_string())
 }
 
-/// Opens the settings window on a page, or brings an open one to that page.
-#[cfg(not(target_os = "linux"))]
-#[allow(dead_code)]
-pub fn open_settings(page: &str) {
-    if instance_running("settings") {
-        send_instance("settings", &format!("show {page}"));
-    } else if let Ok(exe) = std::env::current_exe() {
-        let _ = std::process::Command::new(exe).arg("--settings").arg(page).spawn();
-    }
-}
-
 /// The program to start again later: the AppImage file itself when running as one
 /// (the running copy lives in a temporary mount that disappears on exit).
 pub fn program_path() -> String {

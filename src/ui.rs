@@ -1326,7 +1326,7 @@ impl ZapApp {
             });
             divider(ui, pal);
             row(ui, pal, "Accent colour", "Buttons, badges and highlights.", |ui| {
-                for (i, (name, c, _)) in ACCENTS.iter().enumerate().rev() {
+                for (i, (name, c)) in ACCENTS.iter().enumerate().rev() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                     ui.painter().circle_filled(r.center(), 11.0, *c);
                     if s.accent == i {

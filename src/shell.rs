@@ -887,7 +887,7 @@ impl Shell {
             "max_accounts": config::MAX_ACCOUNTS,
             "chromium": chromium::available(),
             "user_agents": config::USER_AGENTS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
-            "accents": theme::ACCENTS.iter().map(|(n, c, _)| (n.to_string(), hex(*c))).collect::<Vec<_>>(),
+            "accents": theme::ACCENTS.iter().map(|(n, c)| (n.to_string(), hex(*c))).collect::<Vec<_>>(),
             "avatars": AVATARS.iter().map(|(b, f)| (hex(*b), hex(*f))).collect::<Vec<_>>(),
             "colors": {
                 "win": hex(p.window), "panel": hex(p.panel), "surface": hex(p.surface), "hover": hex(p.surface_hover),
@@ -903,7 +903,7 @@ impl Shell {
         let st = self.settings_state();
         // Development check: keep the settings page's data for layout tests (DARKHUB_DUMP_STATE=file).
         if let Some(p) = std::env::var_os("DARKHUB_DUMP_STATE").filter(|_| cfg!(debug_assertions) && self.demo) {
-            let _ = std::fs::write(p, st.to_string());
+            let _ = std::fs::write(p, &st);
         }
         let _ = self.settings_view.evaluate_script(&format!("window.zdState && window.zdState({st})"));
     }

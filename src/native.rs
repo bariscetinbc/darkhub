@@ -80,6 +80,8 @@ pub enum Cmd {
     /// pin, unpin, mute (`hours`, 0 for always), unmute, archive, unarchive, unread, read.
     ChatAction { chat: String, action: String, hours: i64 },
     ReadAll,
+    /// WhatsApp's own "Read receipts" privacy setting: asked for (None) or changed (Some(on)).
+    ReadReceipts(Option<bool>),
     Forward { chat: String, id: String, to: Vec<String> },
     RecordStart(String),
     /// Stop recording; send it or throw it away.
@@ -137,6 +139,7 @@ pub fn command(v: &serde_json::Value) -> Option<Cmd> {
             (_, Some("pref")) => Cmd::Pref { key: s("key"), value: s("value") },
             (_, Some("chat")) => Cmd::ChatAction { chat: s("chat"), action: s("action"), hours: v["hours"].as_i64().unwrap_or(0) },
             (_, Some("readall")) => Cmd::ReadAll,
+            (_, Some("readreceipts")) => Cmd::ReadReceipts(v["on"].as_bool()),
             (_, Some("forward")) => Cmd::Forward {
                 chat: s("chat"),
                 id: s("id"),
@@ -202,9 +205,16 @@ struct Msg {
     extra: serde_json::Value,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     starred: bool,
-    /// Own messages: who received (2) or read (3) it, and when.
+    /// Own messages: who received (2), read (3) or played (4, voice messages) it, and when.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     receipts: std::collections::BTreeMap<String, (u8, i64)>,
+    /// Own messages: the state WhatsApp itself reported in the chat history (2 delivered, 3 read,
+    /// 4 played; for a group, by everyone). Ticks never show less than this.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    wa_status: u8,
+    /// Own voice messages: played (by everyone in a group); the microphone turns blue.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    played: bool,
     /// Disappears after this many seconds (0: kept).
     #[serde(skip_serializing_if = "is_zero32")]
     expires: u32,
@@ -503,7 +513,14 @@ impl Store {
             return format!("+{}", pn.split('@').next().unwrap_or(pn));
         }
         if id.ends_with("@g.us") {
-            "Group".into()
+            // A group without a name: its members, like WhatsApp shows it.
+            let names: Vec<String> = self.members.get(&id).map(|m| m.iter().filter(|(x, _)| !self.is_me(x)).take(3)
+                .map(|(x, _)| self.display_name(x).trim_start_matches("~ ").to_string()).collect()).unwrap_or_default();
+            match self.members.get(&id).map(|m| m.len()).unwrap_or(0) {
+                _ if names.is_empty() => "Group".into(),
+                n if n > names.len() + 1 => format!("{}…", names.join(", ")),
+                _ => names.join(", "),
+            }
         } else if id.ends_with("@lid") {
             "Unknown number".into()
         } else {
@@ -624,7 +641,7 @@ impl Store {
         serde_json::json!({
             "id": m.id, "me": m.from_me, "text": if m.deleted { String::new() } else { self.render_text(m) }, "ts": m.ts,
             "sender": sender, "kind": m.kind, "file": m.file, "mime": m.mime, "quote": quote, "edited": m.edited,
-            "deleted": m.deleted, "status": m.status, "thumb": thumb_of(m), "secs": seconds_of(m),
+            "deleted": m.deleted, "status": m.status, "played": m.played, "thumb": thumb_of(m), "secs": seconds_of(m),
             "extra": self.extra_json(m), "starred": m.starred, "expires": m.expires,
             "reactions": counts.iter().map(|(e, n, mine, who)| serde_json::json!({ "e": e, "n": n, "mine": mine, "who": who })).collect::<Vec<_>>(),
         })
@@ -656,6 +673,84 @@ impl Store {
             })
             .collect();
         serde_json::json!({ "options": results, "multi": m.extra["multi"], "voters": votes.len(), "can_vote": !m.extra["secret"].is_null() })
+    }
+
+    /// Whether a group's own name is known (not only its number).
+    fn group_named(&self, id: &str) -> bool {
+        self.chats.get(id).is_some_and(|c| !c.name.trim().is_empty() && !c.name.trim().chars().all(|ch| ch.is_ascii_digit() || "+-@. ".contains(ch)))
+    }
+
+    /// Who wrote a group message, for its notification: the name in your contacts, else the name they
+    /// gave themselves, else their number.
+    fn sender_name(&self, sender: &str, push: &str) -> String {
+        let id = self.canonical(sender);
+        let saved = self.contacts.contains_key(&id) || self.links.get(&id).is_some_and(|a| self.contacts.contains_key(a));
+        if saved || push.trim().is_empty() { self.display_name(&id).trim_start_matches("~ ").to_string() } else { push.trim().to_string() }
+    }
+
+    /// The other members of a group (not this account), as canonical addresses; empty when not known yet.
+    fn others_in(&self, chat: &str) -> Vec<String> {
+        let mut v: Vec<String> = self.members.get(chat).map(|m| m.iter().map(|(id, _)| self.canonical(id)).filter(|id| !self.is_me(id)).collect()).unwrap_or_default();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// The ticks for one of your messages — 1 sent, 2 delivered, 3 read — and whether a voice message
+    /// was played. In a group, like on the phone, it's delivered only once everyone else has it, and read
+    /// (blue) only once everyone has read it.
+    fn ticks_for(&self, chat: &str, m: &Msg) -> (u8, bool) {
+        let wa = m.wa_status;
+        let mut best: HashMap<String, u8> = HashMap::new();
+        for (who, (lvl, _)) in &m.receipts {
+            let who = self.canonical(who);
+            if self.is_me(&who) { continue }
+            let e = best.entry(who).or_insert(0);
+            *e = (*e).max(*lvl);
+        }
+        let others = if chat.ends_with("@g.us") { self.others_in(chat) } else { Vec::new() };
+        let (computed, played) = if !chat.ends_with("@g.us") {
+            let top = best.values().copied().max().unwrap_or(0);
+            (m.status.max(top.min(3)), m.played || top >= 4)
+        } else if others.is_empty() || best.is_empty() {
+            // Members not known yet, or no receipts recorded here: nothing to count against.
+            (m.status, m.played)
+        } else {
+            let lowest = others.iter().map(|o| best.get(o).copied().unwrap_or(1)).min().unwrap_or(1);
+            (lowest.clamp(1, 3), lowest >= 4)
+        };
+        (computed.max(wa.min(3)), played || wa >= 4)
+    }
+
+    /// Works out the ticks again; true when they changed.
+    fn retick(&mut self, chat: &str, id: &str) -> bool {
+        let Some(m) = self.find(chat, id) else { return false };
+        let (st, played) = self.ticks_for(chat, m);
+        let Some(m) = self.find_mut(chat, id) else { return false };
+        let changed = m.status != st || m.played != played;
+        m.status = st;
+        m.played = played;
+        changed
+    }
+
+    /// Whether this person sees blue ticks when you read their messages. Set one person at a time
+    /// (`read:<person>` = on/off, which also counts in groups), then for a whole group (`read:<group>`),
+    /// then the default for everyone (`readmode` = off sends none). Otherwise they get grey ticks only.
+    fn sends_read(&self, chat: &str, sender: &str) -> bool {
+        let group = chat.ends_with("@g.us");
+        let person = if group { self.canonical(sender) } else { chat.to_string() };
+        if let Some(v) = self.prefs.get(&format!("read:{person}")).filter(|_| !person.is_empty()) {
+            return v == "on";
+        }
+        // A group member known only by a hidden id (not matched to a number yet) could be someone you
+        // chose grey ticks for: while anyone is on grey ticks, such a sender gets grey ones too.
+        if group && person.ends_with("@lid") && self.prefs.iter().any(|(k, v)| k.starts_with("read:") && !k.ends_with("@g.us") && v == "off") {
+            return false;
+        }
+        if group && let Some(v) = self.prefs.get(&format!("read:{chat}")) {
+            return v == "on";
+        }
+        self.prefs.get("readmode").map(|v| v != "off").unwrap_or(true)
     }
 
     fn is_me(&self, id: &str) -> bool {
@@ -1070,6 +1165,21 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
             msg.sender = sender;
             msg.ts = w.message_timestamp.unwrap_or(0) as i64;
             msg.status = if from_me { 2 } else { 0 };
+            if from_me {
+                use wa::web_message_info::Status as S;
+                msg.wa_status = match w.status {
+                    Some(S::SERVER_ACK) => 1,
+                    Some(S::DELIVERY_ACK) => 2,
+                    Some(S::READ) => 3,
+                    Some(S::PLAYED) => 4,
+                    _ => 0,
+                };
+                if msg.wa_status > 0 { msg.status = msg.wa_status.min(3); msg.played = msg.wa_status == 4; }
+                for r in &w.user_receipt {
+                    let (lvl, at) = if let Some(t) = r.played_timestamp { (4, t) } else if let Some(t) = r.read_timestamp { (3, t) } else if let Some(t) = r.receipt_timestamp { (2, t) } else { continue };
+                    msg.receipts.insert(bare(&r.user_jid), (lvl, at));
+                }
+            }
             if msg.kind == "poll" {
                 let secret = inner.message_context_info.as_option().and_then(|c| c.message_secret.clone());
                 msg.extra["secret"] = secret.map(|s| serde_json::json!(b64(&s))).unwrap_or(serde_json::Value::Null);
@@ -1279,7 +1389,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let ids = r.message_ids.iter().map(|i| i.to_string()).collect();
                             match r.r#type {
                                 ReceiptType::Delivered => Some(BotEv::Receipt { chat, ids, level: 2, reader: r.source.sender.to_string() }),
-                                ReceiptType::Read | ReceiptType::Played => Some(BotEv::Receipt { chat, ids, level: 3, reader: r.source.sender.to_string() }),
+                                ReceiptType::Read => Some(BotEv::Receipt { chat, ids, level: 3, reader: r.source.sender.to_string() }),
+                                ReceiptType::Played => Some(BotEv::Receipt { chat, ids, level: 4, reader: r.source.sender.to_string() }),
                                 ReceiptType::ReadSelf => Some(BotEv::ReadElsewhere(chat)),
                                 _ => None,
                             }
@@ -1399,6 +1510,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         let mut blocklist_at: Option<Instant> = None;
         // Names changed: redraw the list on the next tick (contacts arrive by the hundred).
         let mut refresh_names = false;
+        // Groups whose members were asked for this session (their ticks count them).
+        let mut members_asked: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Group notifications waiting a moment for the group's name: (chat, nid, body, since).
+        let mut waiting_notes: Vec<(String, u64, String, Instant)> = Vec::new();
 
         loop {
             tokio::select! {
@@ -1424,10 +1539,12 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         Cmd::Open(chat) => {
                             let chat = store.canonical(&chat);
                             let waiting = store.chats.get(&chat).map(|c| c.unread as usize).unwrap_or(0) + unseen.remove(&chat).unwrap_or(0);
-                            send_read(&client, &store, &chat, waiting);
+                            let held = send_read(&client, &store, &chat, waiting);
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 c.unread = 0;
-                                if std::mem::take(&mut c.marked_unread) {
+                                // Marking it read on the phone too, but not when blue ticks were held back:
+                                // the phone is left to show it unread rather than risk it telling them.
+                                if std::mem::take(&mut c.marked_unread) && !held {
                                     chat_action(&client, &sink, &chat, "read", 0);
                                 }
                             }
@@ -1440,6 +1557,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         Cmd::ChatAction { chat, action, hours } => {
                             let chat = store.canonical(&chat);
+                            let mut held = false;
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 match action.as_str() {
                                     "pin" => c.pinned = chrono_now() * 1000,
@@ -1453,12 +1571,12 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                         c.marked_unread = false;
                                         let n = c.unread as usize;
                                         c.unread = 0;
-                                        send_read(&client, &store, &chat, n);
+                                        held = send_read(&client, &store, &chat, n);
                                     }
                                     _ => continue,
                                 }
                             }
-                            chat_action(&client, &sink, &chat, &action, hours);
+                            if !held { chat_action(&client, &sink, &chat, &action, hours); }
                             list_dirty = true;
                             send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
@@ -1467,12 +1585,12 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let ids: Vec<String> = store.chats.values().filter(|c| c.unread > 0 || c.marked_unread).map(|c| c.id.clone()).collect();
                             for id in &ids {
                                 let n = store.chats.get(id).map(|c| c.unread as usize).unwrap_or(0);
-                                send_read(&client, &store, id, n);
+                                let held = send_read(&client, &store, id, n);
                                 if let Some(c) = store.chats.get_mut(id) {
                                     c.unread = 0;
                                     c.marked_unread = false;
                                 }
-                                chat_action(&client, &sink, id, "read", 0);
+                                if !held { chat_action(&client, &sink, id, "read", 0); }
                             }
                             list_dirty = true;
                             send_unread(&sink, &store);
@@ -1615,9 +1733,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let mut hits: Vec<(&Chat, &Msg)> = Vec::new();
                             if sq.ready() {
                                 for c in store.chats.values().filter(|c| c.id != STATUS) {
-                                    if let Some(want) = &sq.chat {
-                                        if !store.display_name(&c.id).to_lowercase().contains(want.as_str()) { continue }
-                                    }
+                                    if let Some(want) = &sq.chat
+                                        && !store.display_name(&c.id).to_lowercase().contains(want.as_str()) { continue }
                                     let group = c.id.ends_with("@g.us");
                                     for m in c.messages.iter().filter(|m| !m.deleted) {
                                         let who = || if m.from_me { String::new() } else if group { store.display_name(&m.sender) } else { store.display_name(&c.id) };
@@ -1634,6 +1751,37 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 serde_json::json!({ "chat": c.id, "name": store.display_name(&c.id), "id": m.id, "text": label(&shown), "ts": m.ts, "me": m.from_me })
                             }).collect();
                             js(&sink, "searchResults", serde_json::json!({ "q": q, "ready": sq.ready(), "results": results, "more": hits.len() > 100 }));
+                        }
+                        Cmd::ReadReceipts(change) => {
+                            // Your account's setting decides whether you see others' blue ticks at all
+                            // (WhatsApp's rule: off means nobody's, both ways). DarkHub's own choices only
+                            // hold back yours, so with this on you keep seeing theirs.
+                            let (c, sink2) = (client.clone(), sink.clone());
+                            tokio::spawn(async move {
+                                use whatsapp_rust::wacore::iq::privacy::{PrivacyCategory, PrivacyValue};
+                                if let Some(on) = change {
+                                    let value = if on { PrivacyValue::All } else { PrivacyValue::None };
+                                    match c.set_privacy_setting(PrivacyCategory::ReadReceipts, value).await {
+                                        // The connection reads the setting only when it connects: told now, so
+                                        // blue ticks go out (or stop) at once rather than after the next reconnect.
+                                        Ok(_) => {
+                                            let pm = c.persistence_manager();
+                                            pm.process_command(whatsapp_rust::wacore::store::commands::DeviceCommand::SetReadReceiptsDisabled(!on)).await;
+                                            let _ = pm.flush().await;
+                                        }
+                                        Err(e) => js(&sink2, "toast", serde_json::json!(format!("WhatsApp didn't take the change: {e}"))),
+                                    }
+                                }
+                                let state = match c.fetch_privacy_settings().await {
+                                    Ok(r) => match r.get_value(&PrivacyCategory::ReadReceipts) {
+                                        Some(PrivacyValue::None) => "off",
+                                        Some(_) => "on",
+                                        None => "unknown",
+                                    },
+                                    Err(_) => "unknown",
+                                };
+                                js(&sink2, "readReceipts", serde_json::json!({ "state": state, "changed": change.is_some() }));
+                            });
                         }
                         Cmd::Starred => {
                             let mut all: Vec<(&Chat, &Msg)> = store.chats.values().flat_map(|c| c.messages.iter().filter(|m| m.starred && !m.deleted).map(move |m| (c, m))).collect();
@@ -1654,18 +1802,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 continue;
                             }
                             send_group_info(&sink, &store, &chat);
-                            let (c, tx) = (client.clone(), side.clone());
-                            tokio::spawn(async move {
-                                let Ok(jid) = chat.parse::<Jid>() else { return };
-                                if let Ok(Ok(meta)) = tokio::time::timeout(Duration::from_secs(20), c.groups().fetch_metadata(&jid)).await {
-                                    let members = meta.participants.iter().map(|p| {
-                                        let id = p.phone_number.as_ref().unwrap_or(&p.jid).to_string();
-                                        (id, p.participant_type.is_admin())
-                                    }).collect();
-                                    let ephemeral = meta.ephemeral.as_ref().and_then(|e| e.expiration).unwrap_or(0);
-                                    let _ = tx.send(BotEv::Group { chat, subject: meta.subject.clone(), desc: meta.description.clone(), members, ephemeral });
-                                }
-                            });
+                            members_asked.insert(chat.clone());
+                            fetch_group(&client, &side, chat);
                         }
                         Cmd::SetTimer { chat, secs } => {
                             let chat = store.canonical(&chat);
@@ -1711,9 +1849,17 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let chat = store.canonical(&chat);
                             let Some(m) = store.find(&chat, &id) else { continue };
                             let list = |level: u8| -> Vec<serde_json::Value> {
-                                m.receipts.iter().filter(|(_, (l, _))| *l == level).map(|(who, (_, ts))| serde_json::json!({ "name": store.display_name(who).trim_start_matches("~ ").to_string(), "ts": ts })).collect()
+                                let mut v: Vec<(&String, i64)> = m.receipts.iter().filter(|(who, (l, _))| *l == level && !store.is_me(&store.canonical(who))).map(|(who, (_, ts))| (who, *ts)).collect();
+                                v.sort_by_key(|x| std::cmp::Reverse(x.1));
+                                v.into_iter().map(|(who, ts)| serde_json::json!({ "name": store.display_name(&store.canonical(who)).trim_start_matches("~ ").to_string(), "ts": ts })).collect()
                             };
-                            js(&sink, "info", serde_json::json!({ "chat": chat, "id": id, "status": m.status, "read": list(3), "delivered": list(2), "group": chat.ends_with("@g.us") }));
+                            // In a group: how many haven't got it, or read it, yet.
+                            let others = store.others_in(&chat);
+                            let reached = |level: u8| others.iter().filter(|o| m.receipts.iter().any(|(w, (l, _))| *l >= level && store.canonical(w) == **o)).count();
+                            let (left_read, left_delivered) = if others.is_empty() { (0, 0) } else { (others.len() - reached(3), others.len() - reached(2)) };
+                            js(&sink, "info", serde_json::json!({ "chat": chat, "id": id, "status": m.status, "played_flag": m.played, "voice": m.kind == "audio",
+                                "played": list(4), "read": list(3), "delivered": list(2), "group": chat.ends_with("@g.us"),
+                                "members": others.len(), "left_read": left_read, "left_delivered": left_delivered }));
                         }
                         Cmd::Avatars(jids) => {
                             let now = chrono_now();
@@ -2078,7 +2224,17 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 if c.pinned != 0 { entry.pinned = c.pinned; }
                                 if c.mute_until != 0 { entry.mute_until = c.mute_until; }
                                 for m in c.messages {
-                                    store.add(&id, c.group, m, false);
+                                    let known = m.from_me.then(|| (m.id.clone(), m.wa_status, m.receipts.clone()));
+                                    if store.add(&id, c.group, m, false) { continue }
+                                    // Already here: what the history knows about its ticks still counts.
+                                    let Some((mid, wa_st, receipts)) = known else { continue };
+                                    if let Some(t) = store.find_mut(&id, &mid) {
+                                        t.wa_status = t.wa_status.max(wa_st);
+                                        for (who, r) in receipts {
+                                            if t.receipts.get(&who).map(|o| o.0 < r.0).unwrap_or(true) { t.receipts.insert(who, r); }
+                                        }
+                                    }
+                                    store.retick(&id, &mid);
                                 }
                                 if let Some(e) = store.chats.get_mut(&id) { e.ts = e.ts.max(c.ts); }
                             }
@@ -2113,6 +2269,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 let id = bare(&id);
                                 let c = store.chats.entry(id.clone()).or_insert_with(|| Chat { id: id.clone(), group: true, ..Default::default() });
                                 c.name = subject;
+                            }
+                            for (chat, nid, body, _) in waiting_notes.extract_if(.., |w| store.group_named(&w.0)) {
+                                sink(Update::Notify { nid, title: store.display_name(&chat), body });
                             }
                             dirty_since.get_or_insert_with(Instant::now);
                             refresh_names = true;
@@ -2199,24 +2358,26 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         BotEv::Receipt { chat, ids, level, reader } => {
                             let chat = store.canonical(&chat);
                             let reader = store.canonical(&reader);
-                            let mut changed = Vec::new();
+                            let mut mine = Vec::new();
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 for m in c.messages.iter_mut().rev().take(400) {
                                     if m.from_me && ids.contains(&m.id) {
-                                        // Who got it and who read it, for "Message info".
+                                        // Who got it, read it and played it, for "Message info" and group ticks.
                                         if !reader.is_empty() && m.receipts.get(&reader).map(|r| r.0 < level).unwrap_or(true) {
                                             m.receipts.insert(reader.clone(), (level, chrono_now()));
                                         }
-                                        if m.status < level {
-                                            m.status = level;
-                                            changed.push(m.id.clone());
-                                        }
+                                        mine.push(m.id.clone());
                                     }
                                 }
                             }
-                            if !changed.is_empty() {
-                                js(&sink, "ticks", serde_json::json!({ "chat": chat, "ids": changed, "level": level }));
+                            if !mine.is_empty() {
                                 dirty_since.get_or_insert_with(Instant::now);
+                                let changed: Vec<String> = mine.into_iter().filter(|id| store.retick(&chat, id)).collect();
+                                send_ticks(&sink, &store, &chat, &changed);
+                                // A group's ticks count its members: fetched once if they aren't known yet.
+                                if chat.ends_with("@g.us") && !store.members.contains_key(&chat) && members_asked.insert(chat.clone()) {
+                                    fetch_group(&client, &side, chat.clone());
+                                }
                             }
                         }
                         BotEv::ReadElsewhere(chat) => {
@@ -2293,11 +2454,18 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let chat = store.canonical(&chat);
                             let members: Vec<(String, bool)> = members.into_iter().map(|(m, a)| (store.canonical(&m), a)).collect();
                             store.members.insert(chat.clone(), members);
+                            // Members known (or changed): the group's ticks are counted again.
+                            let ids: Vec<String> = store.chats.get(&chat).map(|c| c.messages.iter().rev().take(400).filter(|m| m.from_me && !m.receipts.is_empty()).map(|m| m.id.clone()).collect()).unwrap_or_default();
+                            let changed: Vec<String> = ids.into_iter().filter(|id| store.retick(&chat, id)).collect();
+                            send_ticks(&sink, &store, &chat, &changed);
                             if let Some(c) = store.chats.get_mut(&chat) {
                                 if let Some(sub) = subject.filter(|s| !s.is_empty()) { c.name = sub; }
                                 c.ephemeral = ephemeral;
                             }
                             if let Some(d) = desc { store.prefs.insert(format!("desc:{chat}"), d); }
+                            for (_, nid, body, _) in waiting_notes.extract_if(.., |w| w.0 == chat) {
+                                sink(Update::Notify { nid, title: store.display_name(&chat), body });
+                            }
                             send_group_info(&sink, &store, &chat);
                             dirty_since.get_or_insert_with(Instant::now);
                         }
@@ -2358,14 +2526,20 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                     && let Some(c) = store.chats.get_mut(&chat) { c.ephemeral = msg.expires; }
                                 let muted = chat == STATUS || store.chats.get(&chat).map(|c| c.muted()).unwrap_or(false);
                                 if !msg.from_me && !muted {
-                                    let title = store.display_name(&chat);
                                     let mut shown = msg.clone();
                                     shown.text = store.render_text(&msg);
-                                    let body = if group && !push.is_empty() { format!("{push}: {}", label(&shown)) } else { label(&shown) };
+                                    let body = if group { format!("{}: {}", store.sender_name(&msg.sender, &push), label(&shown)) } else { label(&shown) };
                                     let nid = next_note;
                                     next_note += 1;
                                     js(&sink, "note", serde_json::json!([nid, chat]));
-                                    sink(Update::Notify { nid, title, body });
+                                    // A group whose name isn't known yet (a message right after connecting, a
+                                    // new group): asked for, and the notification waits a moment for it.
+                                    if group && !store.group_named(&chat) && members_asked.insert(chat.clone()) {
+                                        fetch_group(&client, &side, chat.clone());
+                                        waiting_notes.push((chat.clone(), nid, body, Instant::now()));
+                                    } else {
+                                        sink(Update::Notify { nid, title: store.display_name(&chat), body });
+                                    }
                                 }
                                 dirty_since.get_or_insert_with(Instant::now);
                             }
@@ -2378,6 +2552,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 }
                 _ = tick.tick() => {
                     let now = chrono_now();
+                    // Group names that didn't come in time: the notification goes with what's known.
+                    for (chat, nid, body, _) in waiting_notes.extract_if(.., |w| w.3.elapsed() > Duration::from_secs(5)) {
+                        sink(Update::Notify { nid, title: store.display_name(&chat), body });
+                    }
                     // The block list: right after connecting, then every 30 minutes.
                     if status["state"] == "ready" && blocklist_at.map(|t| t.elapsed() > Duration::from_secs(1800)).unwrap_or(true) {
                         blocklist_at = Some(Instant::now());
@@ -2519,6 +2697,37 @@ fn scheduled_json(store: &Store) -> serde_json::Value {
 }
 
 /// A group's details for the page: name, description, members (admins first) and timer.
+/// Asks WhatsApp for a group's name, description and members; the answer comes back as `BotEv::Group`.
+fn fetch_group(client: &Arc<Client>, tx: &UnboundedSender<BotEv>, chat: String) {
+    let (c, tx) = (client.clone(), tx.clone());
+    tokio::spawn(async move {
+        let Ok(jid) = chat.parse::<Jid>() else { return };
+        if let Ok(Ok(meta)) = tokio::time::timeout(Duration::from_secs(20), c.groups().fetch_metadata(&jid)).await {
+            // A member's hidden id and phone number are the same person (receipts may name either).
+            let links: Vec<(String, String)> = meta.participants.iter().filter_map(|p| {
+                let pn = p.phone_number.as_ref()?.to_string();
+                let lid = p.lid.as_ref().or(Some(&p.jid)).filter(|j| j.to_string().ends_with("@lid"))?.to_string();
+                Some((lid, pn))
+            }).collect();
+            if !links.is_empty() { let _ = tx.send(BotEv::Links(links)); }
+            let members = meta.participants.iter().map(|p| {
+                let id = p.phone_number.as_ref().unwrap_or(&p.jid).to_string();
+                (id, p.participant_type.is_admin())
+            }).collect();
+            let ephemeral = meta.ephemeral.as_ref().and_then(|e| e.expiration).unwrap_or(0);
+            let _ = tx.send(BotEv::Group { chat, subject: meta.subject.clone(), desc: meta.description.clone(), members, ephemeral });
+        }
+    });
+}
+
+/// New ticks for messages on screen: `[id, level, played]` each.
+fn send_ticks(sink: &Sink, store: &Store, chat: &str, ids: &[String]) {
+    let list: Vec<serde_json::Value> = ids.iter().filter_map(|id| store.find(chat, id)).map(|m| serde_json::json!([m.id, m.status, m.played])).collect();
+    if !list.is_empty() {
+        js(sink, "ticks", serde_json::json!({ "chat": chat, "ticks": list }));
+    }
+}
+
 fn send_group_info(sink: &Sink, store: &Store, chat: &str) {
     let members: Vec<serde_json::Value> = store.members.get(chat).map(|m| {
         let mut v: Vec<&(String, bool)> = m.iter().collect();
@@ -2705,16 +2914,26 @@ fn mark_deleted(store: &mut Store, chat: &str, id: &str) -> bool {
     true
 }
 
-/// Tells the phone the newest `count` incoming messages of a chat have been read (blue ticks).
-fn send_read(client: &Arc<Client>, store: &Store, chat: &str, count: usize) {
-    let Some(c) = store.chats.get(chat) else { return };
+/// Tells the senders the newest `count` incoming messages of a chat have been read (blue ticks), except
+/// people you chose not to (they keep grey ticks). True when some were held back.
+fn send_read(client: &Arc<Client>, store: &Store, chat: &str, count: usize) -> bool {
+    let Some(c) = store.chats.get(chat) else { return false };
     if count == 0 {
-        return;
+        return false;
     }
+    let group = c.group || chat.ends_with("@g.us");
+    let mut held = false;
     let mut by_sender: HashMap<String, Vec<String>> = HashMap::new();
     for m in c.messages.iter().rev().filter(|m| !m.from_me && !m.id.is_empty()).take(count.min(100)) {
-        let who = if c.group { m.sender.clone() } else { String::new() };
+        if !store.sends_read(chat, &m.sender) {
+            held = true;
+            continue;
+        }
+        let who = if group { m.sender.clone() } else { String::new() };
         by_sender.entry(who).or_default().push(m.id.clone());
+    }
+    if by_sender.is_empty() {
+        return held;
     }
     let (client, chat) = (client.clone(), chat.to_string());
     tokio::spawn(async move {
@@ -2725,6 +2944,7 @@ fn send_read(client: &Arc<Client>, store: &Store, chat: &str, count: usize) {
             let _ = client.mark_as_read(&jid, sender.as_ref(), &ids).await;
         }
     });
+    held
 }
 
 /// A text message that replies to (quotes) `q`.
@@ -2881,6 +3101,91 @@ mod tests {
         let ids: Vec<String> = store.list_json().as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec!["111@s.whatsapp.net".to_string()]);
         assert_eq!(store.unread_total(), 1);
+    }
+
+    #[test]
+    fn group_notifications_say_who_and_where() {
+        use super::*;
+        let mut store = Store::default();
+        store.me = vec!["100@s.whatsapp.net".into()];
+        let g = "120363000000000001@g.us";
+        store.chats.insert(g.into(), Chat { id: g.into(), group: true, ..Default::default() });
+        // No name yet: not "named", and without members it's simply "Group" (never its number).
+        assert!(!store.group_named(g));
+        assert_eq!(store.display_name(g), "Group");
+        // Members known: their names, like WhatsApp shows an unnamed group.
+        store.contacts.insert("1@s.whatsapp.net".into(), "Ana".into());
+        store.names.insert("2@s.whatsapp.net".into(), "Ben".into());
+        store.members.insert(g.into(), vec![("100@s.whatsapp.net".into(), false), ("1@s.whatsapp.net".into(), false), ("2@s.whatsapp.net".into(), false)]);
+        assert_eq!(store.display_name(g), "Ana, Ben");
+        // A number in place of a name doesn't count as one.
+        store.chats.get_mut(g).unwrap().name = "120363000000000001".into();
+        assert!(!store.group_named(g));
+        store.chats.get_mut(g).unwrap().name = "Weekend hike".into();
+        assert!(store.group_named(g) && store.display_name(g) == "Weekend hike");
+        // Senders: saved contact name first, then the name they chose, then their number.
+        store.links.insert("77@lid".into(), "1@s.whatsapp.net".into());
+        assert_eq!(store.sender_name("77@lid", "ana_k"), "Ana");
+        assert_eq!(store.sender_name("2@s.whatsapp.net", "Benny"), "Benny");
+        assert_eq!(store.sender_name("2@s.whatsapp.net", ""), "Ben");
+        assert_eq!(store.sender_name("3@s.whatsapp.net", ""), "+3");
+    }
+
+    #[test]
+    fn blue_ticks_one_person_at_a_time() {
+        use super::*;
+        let mut store = Store::default();
+        let (ana, ben, g) = ("1@s.whatsapp.net", "2@s.whatsapp.net", "g@g.us");
+        store.links.insert("77@lid".into(), ben.into());
+        assert!(store.sends_read(ana, "") && store.sends_read(g, "77@lid:3") && store.sends_read(g, "88@lid"));
+        // Ben gets grey ticks, in his chat and for his messages in groups (even by his hidden id).
+        store.prefs.insert(format!("read:{ben}"), "off".into());
+        assert!(!store.sends_read(ben, "") && !store.sends_read(g, "77@lid") && store.sends_read(g, ana));
+        // Someone not matched to a number yet might be Ben: held back while anyone is on grey ticks.
+        assert!(!store.sends_read(g, "88@lid"));
+        // A whole group off; a person's own choice still wins inside it.
+        store.prefs.insert(format!("read:{g}"), "off".into());
+        store.prefs.insert(format!("read:{ana}"), "on".into());
+        assert!(store.sends_read(g, ana) && !store.sends_read(g, "3@s.whatsapp.net"));
+        // Default off for everyone, with Ana as the exception.
+        store.prefs.insert("readmode".into(), "off".into());
+        assert!(store.sends_read(ana, "") && !store.sends_read("3@s.whatsapp.net", ""));
+    }
+
+    #[test]
+    fn group_ticks_wait_for_everyone() {
+        use super::*;
+        let mut store = Store::default();
+        store.me = vec!["100@s.whatsapp.net".into()];
+        let g = "g1@g.us";
+        store.members.insert(g.into(), vec![("100@s.whatsapp.net".into(), true), ("1@s.whatsapp.net".into(), false), ("2@s.whatsapp.net".into(), false)]);
+        store.links.insert("77@lid".into(), "2@s.whatsapp.net".into());
+        let mut m = Msg { id: "x".into(), from_me: true, status: 1, kind: "audio".into(), ..Default::default() };
+        // One of two has it: still one tick; own other device doesn't count.
+        m.receipts.insert("1@s.whatsapp.net".into(), (3, 1));
+        m.receipts.insert("100@s.whatsapp.net".into(), (2, 1));
+        assert_eq!(store.ticks_for(g, &m), (1, false));
+        // Both have it (one named by hidden id), one read: two grey ticks.
+        m.receipts.insert("77@lid".into(), (2, 2));
+        assert_eq!(store.ticks_for(g, &m), (2, false));
+        // Both read: blue. Both played: microphone blue too.
+        m.receipts.insert("77@lid".into(), (3, 3));
+        assert_eq!(store.ticks_for(g, &m), (3, false));
+        m.receipts.insert("1@s.whatsapp.net".into(), (4, 4));
+        m.receipts.insert("77@lid".into(), (4, 4));
+        assert_eq!(store.ticks_for(g, &m), (3, true));
+        // A wrongly blue message from before is corrected once members are known.
+        let mut old = Msg { id: "o".into(), from_me: true, status: 3, ..Default::default() };
+        old.receipts.insert("1@s.whatsapp.net".into(), (3, 1));
+        assert_eq!(store.ticks_for(g, &old), (1, false));
+        // WhatsApp's own history state is never undercut.
+        old.wa_status = 2;
+        assert_eq!(store.ticks_for(g, &old), (2, false));
+        // Members unknown: left as it is. One-to-one: the person's receipt decides.
+        assert_eq!(store.ticks_for("g2@g.us", &old), (3, false));
+        let mut one = Msg { id: "y".into(), from_me: true, status: 1, ..Default::default() };
+        one.receipts.insert("1@s.whatsapp.net".into(), (4, 1));
+        assert_eq!(store.ticks_for("1@s.whatsapp.net", &one), (3, true));
     }
 
     #[test]

@@ -136,6 +136,26 @@ body.privacy .pitem:hover .b { filter: none; }
 .msg .t .ed { margin-right: 4px; font-style: italic; }
 .tick { margin-left: 3px; letter-spacing: -4px; padding-right: 4px; }
 .tick.read { color: #53bdeb; }
+/* Your voice message: the microphone turns blue once it's been played (by everyone, in a group). */
+.aud .vmic { display: inline-flex; color: var(--dim); margin-left: -4px; }
+.aud .vmic.played { color: #53bdeb; }
+.infotop { display: flex; align-items: center; gap: 8px; margin: 6px 8px 2px; color: var(--text); font-size: 14px; }
+.infotop .tick { font-size: 15px; }
+.psec .left { float: right; color: var(--dim); font-weight: 400; }
+/* Blue ticks for one member: blue when they see that you've read their messages, grey when they don't. */
+.rrbtn { flex: 0 0 auto; border-radius: 12px; padding: 3px 10px; font-size: 12px; background: var(--surface); color: var(--dim); white-space: nowrap; }
+.rrbtn b { letter-spacing: -3px; margin-right: 5px; font-weight: 400; }
+.rrbtn.on { color: #53bdeb; }
+.rrbtn:hover { background: var(--surface-hover); }
+.rrnote { color: var(--dim); font-size: 12px; margin: 6px 8px; line-height: 1.45; }
+.rrsel { width: 100%; }
+#rrAcct { margin: 4px 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-size: 13px; line-height: 1.45; color: var(--secondary); }
+#rrAcct b { color: var(--text); }
+#rrAcct .tk { color: #53bdeb; letter-spacing: -3px; margin-right: 6px; }
+#rrAcct.off { border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
+#rrAcct .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#rrAcct button { padding: 6px 12px; border-radius: 8px; background: var(--surface-hover); color: var(--text); font-size: 13px; }
+#rrAcct button.primary { background: var(--accent); color: var(--on); }
 .msg.deleted .body { color: var(--dim); font-style: italic; }
 .reacts { display: flex; gap: 4px; margin: 5px 0 -2px; flex-wrap: wrap; white-space: normal; }
 .reacts span { background: var(--surface-active); border-radius: 12px; padding: 1px 7px; font-size: 13px; cursor: pointer; transition: transform .15s; }
@@ -343,7 +363,7 @@ body.touch .msg { -webkit-user-select: none; user-select: none; -webkit-touch-ca
 .pbig .av { width: 96px; height: 96px; font-size: 38px; margin: 0 auto 10px; }
 .pbig .nm { font-size: 20px; font-weight: 600; }
 .pbig .sb { color: var(--secondary); margin-top: 4px; white-space: pre-wrap; }
-.psec { color: var(--accent); font-size: 13px; font-weight: 600; margin: 14px 8px 6px; }
+.psec { color: var(--accent); font-size: 13px; font-weight: 600; margin: 14px 8px 6px; overflow: hidden; }
 .pill { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
 #panel select, #panel input { background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: 8px; padding: 7px 10px; }
 #panel select { -webkit-appearance: none; appearance: none; padding-right: 30px; min-width: 150px; cursor: pointer;
@@ -567,7 +587,7 @@ function renderList() {
   $("list").innerHTML = head + shown.map((c) => `<div class="chat${c.id === open ? " sel" : ""}${c.unread || c.marked ? " unread" : ""}" data-id="${esc(c.id)}">
     ${avatar(c)}
     <div class="meta"><div class="row"><span class="name">${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
-    <div class="row"><span class="last">${draftOf(c.id) && c.id !== open ? `<span class="draft">Draft:</span> ${esc(draftOf(c.id))}` : (c.last_me ? "You: " : "") + esc(c.last || "")}</span><span class="icons">${reminderFor(c.id) ? `<span title="Reminder ${esc(whenAt(reminderFor(c.id).at))}">⏰</span>` : ""}${c.muted ? '<span title="Muted">🔕</span>' : ""}${c.pinned ? '<span title="Pinned">📌</span>' : ""}</span>${c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread}</span>` : c.marked ? `<span class="badge dot${c.muted ? " muted" : ""}" title="Marked as unread"></span>` : ""}</div></div></div>`).join("");
+    <div class="row"><span class="last">${draftOf(c.id) && c.id !== open ? `<span class="draft">Draft:</span> ${esc(draftOf(c.id))}` : (c.last_me ? "You: " : "") + esc(c.last || "")}</span><span class="icons">${(c.group ? !groupReads(c.id) : !readsOn(c.id)) ? `<span title="${c.group ? "No blue ticks in this group" : "No blue ticks for them: they see grey ticks when you read"}">🙈</span>` : ""}${reminderFor(c.id) ? `<span title="Reminder ${esc(whenAt(reminderFor(c.id).at))}">⏰</span>` : ""}${c.muted ? '<span title="Muted">🔕</span>' : ""}${c.pinned ? '<span title="Pinned">📌</span>' : ""}</span>${c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread}</span>` : c.marked ? `<span class="badge dot${c.muted ? " muted" : ""}" title="Marked as unread"></span>` : ""}</div></div></div>`).join("");
 }
 $("search").oninput = renderList;
 // Filters: all chats, unread, groups or people.
@@ -615,6 +635,30 @@ function setReminder(chat, how) {
   renderList();
   toast(when ? "I'll remind you " + whenAt(when) + "." : "Reminder cancelled.");
 }
+// Blue ticks (read receipts), one person at a time — the same rules the engine follows: the person's
+// own choice, then the group's, then the default for everyone. Off: they only ever see grey ticks.
+const readDefault = () => prefs["readmode"] !== "off";
+function groupReads(group) { const v = prefs["read:" + group]; return v ? v === "on" : readDefault(); }
+function readsOn(person, group) {
+  const v = prefs["read:" + person]; if (v) return v === "on";
+  return group ? groupReads(group) : readDefault();
+}
+// Saved at once (not after the usual pause): a chat opened right after must already follow it.
+function setReads(id, on, fallback) {
+  const v = on === fallback ? "" : on ? "on" : "off";
+  if (v) prefs["read:" + id] = v; else delete prefs["read:" + id];
+  clearTimeout(prefTimers["read:" + id]);
+  post({ t: "native", a: "pref", key: "read:" + id, value: v });
+  renderList();
+}
+function setReadMode(on) {
+  if (on) delete prefs["readmode"]; else prefs["readmode"] = "off";
+  post({ t: "native", a: "pref", key: "readmode", value: on ? "" : "off" });
+  renderList();
+}
+const rrInner = (on) => `<b>✓✓</b>${on ? "Blue" : "Grey"}`;
+function rrShow(b, on) { b.classList.toggle("on", on); b.title = rrTitle(on); b.innerHTML = rrInner(on); }
+const rrTitle = (on) => on ? "Blue ticks: they see when you've read their messages. Click for grey ticks only." : "Grey ticks only: they don't see when you've read their messages. Click to send blue ticks.";
 function setPref(key, value) {
   if ((prefs[key] || "") === (value || "")) return;
   if (value) prefs[key] = value; else delete prefs[key];
@@ -660,6 +704,8 @@ $("list").addEventListener("contextmenu", (e) => {
     : '<button data-chat="mute" data-hours="8">Mute for 8 hours</button><button data-chat="mute" data-hours="168">Mute for a week</button><button data-chat="mute" data-hours="0">Mute always</button>';
   h += c.archived ? '<button data-chat="unarchive">Unarchive</button>' : '<button data-chat="archive">Archive</button>';
   h += c.unread || c.marked ? '<button data-chat="read">Mark as read</button>' : '<button data-chat="unread">Mark as unread</button>';
+  h += c.group ? (groupReads(c.id) ? '<button data-rr="off">🙈 No blue ticks in this group</button>' : '<button data-rr="on">✓✓ Send blue ticks in this group</button>')
+    : (readsOn(c.id) ? '<button data-rr="off">🙈 Don\'t send them blue ticks</button>' : '<button data-rr="on">✓✓ Send them blue ticks again</button>');
   const r = reminderFor(c.id);
   h += r ? `<button data-remind="0">⏰ Cancel reminder (${esc(whenAt(r.at))})</button>`
     : '<button data-remind="1h">⏰ Remind me in an hour</button><button data-remind="eve">⏰ Remind me this evening</button><button data-remind="morn">⏰ Remind me tomorrow morning</button><button data-remind="week">⏰ Remind me next week</button>';
@@ -667,7 +713,7 @@ $("list").addEventListener("contextmenu", (e) => {
 });
 $("listMore").onclick = (e) => {
   e.stopPropagation(); popFor = {};
-  showPop($("listMore"), `<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button><button data-menu="searchall">Search all messages…</button><button data-menu="starred">Starred messages</button><button data-menu="status">Status updates</button><button data-menu="scheduled">Scheduled messages</button><button data-menu="privacy">${document.body.classList.contains("privacy") ? "Turn privacy blur off" : "Privacy blur"} (Ctrl+Shift+B)</button></div>`, true);
+  showPop($("listMore"), `<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button><button data-menu="searchall">Search all messages…</button><button data-menu="starred">Starred messages</button><button data-menu="status">Status updates</button><button data-menu="scheduled">Scheduled messages</button><button data-menu="blueticks">Blue ticks…</button><button data-menu="privacy">${document.body.classList.contains("privacy") ? "Turn privacy blur off" : "Privacy blur"} (Ctrl+Shift+B)</button></div>`, true);
 };
 
 let msgs = {}, cache = {}, asked = new Set(), replyTo = null, editing = null, typingOff = null, lastTyping = 0;
@@ -713,7 +759,11 @@ function tick(st) {
   if (st === -1) return '<span class="tick" title="Sending…"><svg width="12" height="12" viewBox="0 0 24 24" style="vertical-align:-1px"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>';
   if (st === -2) return '<span class="tick fail" title="Not sent">⚠</span>';
   if (!st) return "";
-  return st >= 3 ? '<span class="tick read">✓✓</span>' : st === 2 ? '<span class="tick">✓✓</span>' : '<span class="tick">✓</span>';
+  // In a group: two ticks once everyone has it, blue once everyone has read it (like on the phone).
+  const g = !!(open && open.endsWith("@g.us"));
+  return st >= 3 ? `<span class="tick read" title="${g ? "Read by everyone" : "Read"}">✓✓</span>`
+    : st === 2 ? `<span class="tick" title="${g ? "Delivered to everyone" : "Delivered"}">✓✓</span>`
+    : `<span class="tick" title="${g ? "Sent (not everyone has it yet)" : "Sent"}">✓</span>`;
 }
 const FILE_ICON = { video: "🎥", audio: "🎤", document: "📄" };
 // A message of only a few emoji is shown big, like in WhatsApp.
@@ -723,6 +773,7 @@ function jumbo(t) {
   if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u.test(s)) return false;
   return (s.match(/\p{Extended_Pictographic}/gu) || []).length <= 3;
 }
+const vmic = (m) => `<span class="vmic${m.played ? " played" : ""}" title="${m.played ? "Played" : "Not played yet"}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></span>`;
 const dur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const FILE_NAME = { video: "Video", audio: "Voice message", document: "Document" };
 function inner(m, showWho) {
@@ -734,7 +785,7 @@ function inner(m, showWho) {
   } else if (m.kind === "video") {
     h += `<div class="vid" title="Play">${m.thumb ? `<img src="${m.thumb}">` : ""}<span class="play">▶</span>${m.secs ? `<span class="dur">${dur(m.secs)}</span>` : ""}</div>`;
   } else if (m.kind === "audio") {
-    h += `<div class="aud"><button class="pbtn" title="Play">▶</button><span class="info">Voice message${m.secs ? " · " + dur(m.secs) : ""}</span></div>`;
+    h += `<div class="aud"><button class="pbtn" title="Play">▶</button>${m.me ? vmic(m) : ""}<span class="info">Voice message${m.secs ? " · " + dur(m.secs) : ""}</span></div>`;
   } else if (m.kind === "location" && m.extra) {
     const e = m.extra, lat = +e.lat, lon = +e.lon;
     const map = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
@@ -3441,6 +3492,12 @@ pop.addEventListener("click", (e) => {
   }
   if (b.dataset.sticker) { post({ t: "native", a: "sendsticker", chat: open, from: b.dataset.from, id: b.dataset.sticker }); sentSound(); closePop(); return; }
   if (b.dataset.remind && popFor.chat) { setReminder(popFor.chat, b.dataset.remind); closePop(); return; }
+  if (b.dataset.rr && popFor.chat) {
+    const on = b.dataset.rr === "on", c = chats.find((x) => x.id === popFor.chat);
+    setReads(popFor.chat, on, readDefault());
+    toast(on ? `${c && c.group ? "People in this group" : (c ? c.name : "They")} will see blue ticks when you read.` : `${c && c.group ? "People in this group" : (c ? c.name : "They")} will only see grey ticks when you read. You still see theirs.`);
+    closePop(); return;
+  }
   if (b.dataset.chat) {
     post({ t: "native", a: "chat", chat: popFor.chat, action: b.dataset.chat, hours: +(b.dataset.hours || 0) });
     closePop(); return;
@@ -3466,6 +3523,7 @@ pop.addEventListener("click", (e) => {
   if (act === "quick") quickManager();
   if (act === "readall") post({ t: "native", a: "readall" });
   if (act === "privacy") togglePrivacy();
+  if (act === "blueticks") showBlueTicks();
   if ((act === "star" || act === "unstar") && m) post({ t: "native", a: "star", chat: open, id: m.id, on: act === "star" });
   if (act === "info" && m) post({ t: "native", a: "info", chat: open, id: m.id });
   if (act === "searchall") showSearchAll();
@@ -3678,6 +3736,22 @@ function msgItem(r, q) {
 $("panelBody").addEventListener("click", (e) => {
   const tm = e.target.closest("[data-timer]");
   if (tm) return;
+  const rp = e.target.closest("[data-rrp]");
+  if (rp) {
+    e.stopPropagation();
+    const id = rp.dataset.rrp, on = !readsOn(id, open);
+    setReads(id, on, groupReads(open));
+    rrShow(rp, on); return;
+  }
+  const ac = e.target.closest("[data-acct]");
+  if (ac) {
+    // Grey for everyone first, so nothing goes out the moment WhatsApp's setting turns on.
+    if (ac.dataset.acct === "hide") setReadMode(false);
+    acctReads = ""; $("rrAcct").innerHTML = rrAcctHtml();
+    post({ t: "native", a: "readreceipts", on: true }); return;
+  }
+  const rc = e.target.closest("[data-rrclear]");
+  if (rc) { setReads(rc.dataset.rrclear, readDefault(), readDefault()); $("panelBody").innerHTML = blueTicksHtml(); return; }
   const un = e.target.closest("[data-unsched]");
   if (un) { post({ t: "native", a: "unschedule", id: +un.dataset.unsched }); return; }
   const g = e.target.closest("[data-go]"); if (!g) return;
@@ -3689,7 +3763,41 @@ $("panelBody").addEventListener("click", (e) => {
 });
 $("panelBody").addEventListener("change", (e) => {
   if (e.target.id === "timerSel") post({ t: "native", a: "timer", chat: open, secs: +e.target.value });
+  if (e.target.id === "rrMode") { setReadMode(e.target.value === "on"); $("panelBody").innerHTML = blueTicksHtml(); }
+  if (e.target.id === "rrChat" && open) {
+    const v = e.target.value;
+    if (v === "default") setReads(open, readDefault(), readDefault()); else setReads(open, v === "on", null);
+    // Members' switches follow the group unless set one by one.
+    $("panelBody").querySelectorAll("[data-rrp]").forEach((b) => rrShow(b, readsOn(b.dataset.rrp, open)));
+  }
 });
+// Blue ticks: the default for everyone, and the people (and groups) set apart from it.
+function nameOf(id) {
+  const c = chats.find((x) => x.id === id); if (c) return c.name;
+  const m = members.find((x) => x.id === id); if (m) return m.name;
+  return "+" + id.split("@")[0];
+}
+function blueTicksHtml() {
+  const ids = Object.keys(prefs).filter((k) => k.startsWith("read:")).map((k) => k.slice(5));
+  const row = (id) => { const on = prefs["read:" + id] === "on";
+    return `<div class="pitem">${avatar(chats.find((x) => x.id === id) || { id, name: nameOf(id) })}<div class="tx"><div class="a"><span style="color:var(--text)">${esc(nameOf(id))}</span></div><div class="b">${on ? "Blue ticks" : "Grey ticks only"}${id.endsWith("@g.us") ? " · whole group" : ""}</div></div><button class="iconbtn" data-rrclear="${esc(id)}" title="Back to the default">✕</button></div>`; };
+  return `<div class="psec">Seeing their blue ticks</div><div id="rrAcct" class="${acctReads === "off" ? "off" : ""}">${rrAcctHtml()}</div>`
+    + `<div class="psec">For everyone</div><div style="padding:0 8px"><select id="rrMode" class="rrsel"><option value="on" ${readDefault() ? "selected" : ""}>Send blue ticks</option><option value="off" ${readDefault() ? "" : "selected"}>Grey ticks only (nobody sees when I've read)</option></select></div>`
+    + `<div class="psec">Set one by one</div>` + (ids.length ? ids.map(row).join("") : '<div class="rrnote">Nobody yet. Right-click a chat (long-press on a phone), or open a chat\'s details, to choose for that person or group; in a group\'s details each member has a ✓✓ switch.</div>')
+    + '<div class="rrnote">People on grey ticks see ✓✓ in grey when you read their messages here (their messages in groups count too), while you still see their blue ticks on your messages. Your phone sends its own blue ticks for chats you open there, so read those chats here.</div>';
+}
+// WhatsApp's own "Read receipts" setting: on, everyone's blue ticks reach you (and yours go out unless
+// held back here); off, WhatsApp hides blue ticks both ways. "" while asking.
+let acctReads = "";
+function rrAcctHtml() {
+  if (acctReads === "on") return `<span class="tk">✓✓</span><b>You see when people read your messages.</b> Holding back your own blue ticks here (for some people or everyone) doesn't change that: WhatsApp's Read receipts setting stays on.`;
+  if (acctReads === "off") return `<b>Read receipts are off in WhatsApp's privacy settings.</b> WhatsApp then hides everyone's blue ticks from you too, and blue ticks chosen here don't go out in one-to-one chats.`
+    + `<div class="btns"><button class="primary" data-acct="hide">Turn on, keep mine grey for everyone</button><button data-acct="on">Just turn it on</button></div>`
+    + `<div style="margin-top:6px;color:var(--dim)">With it on, your phone sends blue ticks for chats you open on the phone; read those chats here instead.</div>`;
+  if (acctReads === "unknown") return "Couldn't check WhatsApp's Read receipts setting (offline?). Open this again in a moment.";
+  return "Checking WhatsApp's Read receipts setting…";
+}
+function showBlueTicks() { acctReads = ""; openPanel("Blue ticks", blueTicksHtml()); post({ t: "native", a: "readreceipts" }); }
 function showSearchAll() {
   const chips = ["from:me", "has:photo", "has:video", "has:voice", "has:file", "has:link", "has:poll", "is:starred"];
   openPanel("Search all messages", '<input id="saq" placeholder="Words to find, or a filter below" style="width:100%;margin-bottom:6px">'
@@ -3900,12 +4008,22 @@ window.zdNative = {
     img.onload = () => { if (stick) $("msgs").scrollTop = $("msgs").scrollHeight; };
     img.src = d.src; p.innerHTML = ""; p.appendChild(img);
   },
+  // [id, level, played] each (older engines sent ids with one level).
+  readReceipts(d) {
+    acctReads = d.state;
+    if ($("panelTitle").textContent !== "Blue ticks") return;
+    if (d.changed && d.state === "on") toast(readDefault() ? "Read receipts are on: you see their blue ticks." : "Read receipts are on: you see their blue ticks, and yours stay grey.");
+    $("panelBody").innerHTML = blueTicksHtml();
+  },
   ticks(d) {
     if (d.chat !== open) return;
-    for (const id of d.ids) {
-      const m = msgs[id]; if (m) m.status = d.level;
-      const t = bubbleEl(id); const sp = t && t.querySelector(".t");
-      if (sp) { const old = sp.querySelector(".tick"); if (old) old.outerHTML = tick(d.level); }
+    const list = d.ticks || (d.ids || []).map((id) => [id, d.level, false]);
+    for (const [id, level, played] of list) {
+      const m = msgs[id]; if (m) { m.status = level; m.played = !!played; }
+      const t = bubbleEl(id); if (!t) continue;
+      const sp = t.querySelector(".t"), old = sp && sp.querySelector(".tick");
+      if (old) old.outerHTML = tick(level); else if (sp && m && m.me) sp.insertAdjacentHTML("beforeend", tick(level));
+      const mic = t.querySelector(".vmic"); if (mic && m) mic.outerHTML = vmic(m);
     }
   },
   searchResults(d) {
@@ -3924,11 +4042,18 @@ window.zdNative = {
   },
   scheduled(list) { scheduledList = list || []; if ($("panelTitle").textContent === "Scheduled messages" && $("panel").classList.contains("show")) $("panelBody").innerHTML = scheduledHtml(); },
   info(d) {
-    const row = (x) => `<div class="pitem"><div class="tx"><div class="a"><span>${esc(x.name)}</span><span>${when(x.ts)} ${hhmm(x.ts)}</span></div></div></div>`;
-    let h = "";
-    if (!d.read.length && !d.delivered.length) h = `<div class="empty">${d.status >= 3 ? "Read." : d.status >= 2 ? "Delivered." : "Sent, not delivered yet."} Details appear for messages sent while DarkHub was running.</div>`;
-    if (d.read.length) h += '<div class="psec">Read by</div>' + d.read.map(row).join("");
-    if (d.delivered.length) h += '<div class="psec">Delivered to</div>' + d.delivered.map(row).join("");
+    const row = (x) => `<div class="pitem"><div class="tx"><div class="a"><span>${esc(x.name)}</span><span>${when(x.ts) === hhmm(x.ts) ? "Today" : when(x.ts)}, ${hhmm(x.ts)}</span></div></div></div>`;
+    const played = d.played || [], g = d.group && d.members > 0;
+    // Sections like the phone's: who played, read and got it, and in a group how many still haven't.
+    const sec = (title, list, left) => (list.length || left) ? `<div class="psec">${title}${left ? `<span class="left">${left} remaining</span>` : ""}</div>` + list.map(row).join("") : "";
+    const word = d.voice && d.played_flag ? (d.group ? "Played by everyone" : "Played")
+      : d.status >= 3 ? (d.group ? "Read by everyone" : "Read") : d.status >= 2 ? (d.group ? "Delivered to everyone" : "Delivered")
+      : (d.group ? "Sent · not everyone has it yet" : "Sent");
+    let h = `<div class="infotop">${tick(d.status)}<span>${word}</span></div>`;
+    if (d.voice) h += sec("Played by", played, 0);
+    h += sec("Read by", d.voice ? d.read : d.read.concat(played), g ? d.left_read : 0);
+    h += sec("Delivered to", d.delivered, g ? d.left_delivered : 0);
+    if (!played.length && !d.read.length && !d.delivered.length) h += `<div class="empty">Who got it and when shows for messages sent while DarkHub was running, or reported in the chat history.</div>`;
     openPanel("Message info", h);
   },
   groupInfo(d) {
@@ -3939,8 +4064,14 @@ window.zdNative = {
     let h = `<div class="pbig">${avatar({ ...c, avatar: d.avatar || c.avatar })}<div class="nm">${esc(d.name)}</div>`
       + (d.group ? (d.desc ? `<div class="sb">${esc(d.desc)}</div>` : "") + `<div class="sb">Group · ${(d.members || []).length} members</div>` : `<div class="sb">+${esc(d.number || "")}</div>`) + "</div>";
     h += '<div class="psec">Disappearing messages</div><div style="padding:0 8px"><select id="timerSel">' + TIMERS.map(([v, n]) => `<option value="${v}" ${v === (d.ephemeral || 0) ? "selected" : ""}>${n}</option>`).join("") + "</select></div>";
+    const own = prefs["read:" + d.chat] || "default";
+    h += `<div class="psec">Blue ticks</div><div style="padding:0 8px"><select id="rrChat" class="rrsel">`
+      + `<option value="default" ${own === "default" ? "selected" : ""}>Default (${readDefault() ? "blue ticks" : "grey ticks only"})</option>`
+      + `<option value="on" ${own === "on" ? "selected" : ""}>${d.group ? "Send blue ticks in this group" : "Send them blue ticks"}</option>`
+      + `<option value="off" ${own === "off" ? "selected" : ""}>${d.group ? "Grey ticks only in this group" : "Grey ticks only (they don't see when I've read)"}</option></select></div>`
+      + (d.group ? '<div class="rrnote">Or one member at a time with the ✓✓ switches below (blue: they see you read).</div>' : "");
     if (d.group) {
-      h += `<div class="psec">Members</div>` + (d.members || []).map((x) => `<div class="pitem" ${x.me ? "" : `data-go="${esc(x.id)}"`}>${avatar({ id: x.id, name: x.name, avatar: x.avatar })}<div class="tx"><div class="a"><span style="color:var(--text);font-size:14px">${esc(x.name)}${x.admin ? '<span class="pill">admin</span>' : ""}</span></div><div class="b" style="font-size:12px;color:var(--dim)">${esc(x.number || "")}</div></div></div>`).join("");
+      h += `<div class="psec">Members</div>` + (d.members || []).map((x) => `<div class="pitem" ${x.me ? "" : `data-go="${esc(x.id)}"`}>${avatar({ id: x.id, name: x.name, avatar: x.avatar })}<div class="tx"><div class="a"><span style="color:var(--text);font-size:14px">${esc(x.name)}${x.admin ? '<span class="pill">admin</span>' : ""}</span></div><div class="b" style="font-size:12px;color:var(--dim)">${esc(x.number || "")}</div></div>${x.me ? "" : `<button class="rrbtn${readsOn(x.id, d.chat) ? " on" : ""}" data-rrp="${esc(x.id)}" title="${rrTitle(readsOn(x.id, d.chat))}">${rrInner(readsOn(x.id, d.chat))}</button>`}</div>`).join("");
     }
     $("panelBody").innerHTML = h;
   },

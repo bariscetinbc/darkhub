@@ -2,7 +2,7 @@
 // Copyright (C) 2026 DarkHub contributors
 //! Small line icons drawn with shapes, so they look the same with any font.
 
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,9 +181,4 @@ pub fn label(ui: &mut egui::Ui, icon: Icon, text: impl Into<String>, size: f32, 
         ui.label(egui::RichText::new(text.into()).size(size * 0.92).color(color));
     })
     .response
-}
-
-#[allow(dead_code)]
-pub fn text_fallback(p: &Painter, c: Pos2, t: &str, color: Color32) {
-    p.text(c, Align2::CENTER_CENTER, t, FontId::proportional(14.0), color);
 }

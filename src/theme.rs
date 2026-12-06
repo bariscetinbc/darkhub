@@ -19,8 +19,6 @@ pub struct Palette {
     pub secondary: Color32,
     pub dim: Color32,
     pub accent: Color32,
-    #[allow(dead_code)]
-    pub accent_hover: Color32,
     pub on_accent: Color32,
     pub danger: Color32,
     pub warning: Color32,
@@ -31,12 +29,12 @@ pub struct Palette {
     pub dark: bool,
 }
 
-pub const ACCENTS: &[(&str, Color32, Color32)] = &[
-    ("Teal", Color32::from_rgb(0x00, 0xa8, 0x84), Color32::from_rgb(0x06, 0xcf, 0x9c)),
-    ("Sky", Color32::from_rgb(0x53, 0xbd, 0xeb), Color32::from_rgb(0x7c, 0xcf, 0xf2)),
-    ("Violet", Color32::from_rgb(0x9d, 0x7b, 0xf5), Color32::from_rgb(0xb8, 0x9e, 0xff)),
-    ("Amber", Color32::from_rgb(0xf5, 0xa6, 0x23), Color32::from_rgb(0xff, 0xc0, 0x4d)),
-    ("Rose", Color32::from_rgb(0xf2, 0x6b, 0x8a), Color32::from_rgb(0xff, 0x8f, 0xa9)),
+pub const ACCENTS: &[(&str, Color32)] = &[
+    ("Teal", Color32::from_rgb(0x00, 0xa8, 0x84)),
+    ("Sky", Color32::from_rgb(0x53, 0xbd, 0xeb)),
+    ("Violet", Color32::from_rgb(0x9d, 0x7b, 0xf5)),
+    ("Amber", Color32::from_rgb(0xf5, 0xa6, 0x23)),
+    ("Rose", Color32::from_rgb(0xf2, 0x6b, 0x8a)),
 ];
 
 /// Avatar colour pairs (background, foreground).
@@ -71,7 +69,7 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
         }
         c => c,
     };
-    let (_, acc, acc_hover) = ACCENTS[accent.min(ACCENTS.len() - 1)];
+    let (_, acc) = ACCENTS[accent.min(ACCENTS.len() - 1)];
     match choice {
         ThemeChoice::Light => Palette {
             window: Color32::from_rgb(0xf0, 0xf2, 0xf5),
@@ -84,7 +82,6 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             secondary: Color32::from_rgb(0x51, 0x5f, 0x67),
             dim: Color32::from_rgb(0x63, 0x6b, 0x72),
             accent: if accent == 0 { Color32::from_rgb(0x00, 0x80, 0x69) } else { acc },
-            accent_hover: if accent == 0 { Color32::from_rgb(0x00, 0x6e, 0x5a) } else { acc_hover },
             on_accent: Color32::WHITE,
             danger: Color32::from_rgb(0xea, 0x00, 0x38),
             warning: Color32::from_rgb(0xa0, 0x6b, 0x00),
@@ -104,7 +101,6 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             secondary: Color32::from_rgb(0x92, 0x99, 0x9d),
             dim: Color32::from_rgb(0x6a, 0x71, 0x75),
             accent: acc,
-            accent_hover: acc_hover,
             on_accent: Color32::BLACK,
             danger: Color32::from_rgb(0xf1, 0x5c, 0x6d),
             warning: Color32::from_rgb(0xff, 0xd2, 0x79),
@@ -124,7 +120,6 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             secondary: Color32::from_rgb(0x97, 0xa5, 0xae),
             dim: Color32::from_rgb(0x8a, 0x98, 0x9f),
             accent: acc,
-            accent_hover: acc_hover,
             on_accent: Color32::from_rgb(0x0b, 0x14, 0x1a),
             danger: Color32::from_rgb(0xf1, 0x5c, 0x6d),
             warning: Color32::from_rgb(0xff, 0xd2, 0x79),
@@ -145,7 +140,6 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             secondary: Color32::from_rgb(0x8d, 0x9b, 0xa3),
             dim: Color32::from_rgb(0x6c, 0x7a, 0x82),
             accent: acc,
-            accent_hover: acc_hover,
             on_accent: Color32::from_rgb(0x05, 0x09, 0x0c),
             danger: Color32::from_rgb(0xf1, 0x5c, 0x6d),
             warning: Color32::from_rgb(0xff, 0xd2, 0x79),

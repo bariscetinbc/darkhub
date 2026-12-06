@@ -1,5 +1,46 @@
 # Changelog
 
+## 3.0.0 (2026-12-06)
+
+Native WhatsApp: ticks that mean what they mean on the phone, and blue ticks you choose person by person.
+
+- **Group notifications are named**: a group message that arrives before DarkHub knows the group's name
+  (right after connecting, a new group) waits a few seconds while the name is fetched, instead of
+  showing a bare title; a group without a name shows its members' names, like WhatsApp; and the
+  sender in a group notification is your saved contact name first, then the name they chose, then
+  their number.
+
+- **Blue ticks, one person at a time**: choose who sees blue ticks when you read their messages and who
+  only ever sees grey ones — from a chat's right-click (long-press) menu, its details, or the ✓✓ Blue/Grey
+  switch next to each group member. A person's choice also counts for their messages in groups; a whole
+  group can be set too, plus a default for everyone (⋮ → Blue ticks…, which lists everyone set apart).
+  Holding yours back never hides theirs: you keep seeing blue ticks on your own messages. The Blue ticks
+  panel shows whether WhatsApp's own Read receipts setting is on (WhatsApp hides everyone's blue ticks,
+  both ways, while it's off) and turns it on in one click, keeping yours grey for everyone if you like.
+  Chats set to grey show 🙈 in the list. Held-back chats aren't marked read on your phone, so it can't
+  send the blue ticks for you; chats you open on the phone itself still follow the phone.
+
+- **Group ticks wait for everyone**: two grey ticks once every member has the message, blue once every
+  member has read it (before, the first person to get or read it was enough). Group members are looked
+  up by themselves when needed, and old messages shown wrongly blue are corrected.
+- **Voice messages**: "played" is kept apart from "read"; your voice message's microphone turns blue once
+  it's been played (by everyone, in a group).
+- **Older messages** take their ticks, and who got and read them, from WhatsApp's chat history instead of
+  always showing "delivered".
+- **Message info** shows a summary line, "Played by" for voice messages, and in groups how many members
+  haven't got it or read it yet ("2 remaining"); days aren't shown twice any more. Ticks explain
+  themselves on hover.
+
+Fixes and clean-up from a code review:
+
+- **Grey ticks stay grey in groups**: a group member WhatsApp names only by a hidden id (not matched to
+  their number yet) could have been someone you chose grey ticks for; while anyone is on grey ticks,
+  such senders get grey ones too.
+- **Turning WhatsApp's Read receipts setting on or off takes effect at once**, not after the next
+  reconnect.
+- Removed code nothing used any more (an old settings opener, a drawing helper and an unused hover
+  colour in the Windows and macOS app), and tidied the engine.
+
 ## 2.7.0 (2026-12-06)
 
 Native WhatsApp: search filters, drafts, quicker editing and replying, code blocks, privacy blur.
