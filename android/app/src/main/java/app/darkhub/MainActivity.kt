@@ -33,6 +33,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -57,7 +58,7 @@ val SERVICES = listOf(
     Service("messages", "Google Messages", "https://messages.google.com/web/", "M", "#1a73e8"),
     // These sites send phones to their app store instead of their web app, so they get a computer's
     // browser identity (desktop = true) and their page is zoomed to fit.
-    Service("teams", "Microsoft Teams", "https://teams.microsoft.com/v2/", "T", "#5b5fc7", desktop = true),
+    Service("teams", "Microsoft Teams", "https://teams.cloud.microsoft/", "T", "#5b5fc7", desktop = true),
     Service("slack", "Slack", "https://app.slack.com/client", "Sl", "#611f69", desktop = true),
     Service("discord", "Discord", "https://discord.com/app", "D", "#5865f2", desktop = true),
     Service("messenger", "Facebook Messenger", "https://www.messenger.com/", "Me", "#0866ff", desktop = true),
@@ -874,6 +875,7 @@ class MainActivity : Activity() {
      */
     inner class WebClient(private val svc: Service, private val popup: Boolean = false) : WebViewClient() {
         private val home = Uri.parse(svc.url).host ?: ""
+        private var lastRecovery = 0L
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
             val scheme = url.scheme?.lowercase() ?: return false
@@ -894,6 +896,32 @@ class MainActivity : Activity() {
             openOutside(url.toString())
             if (popup && (view.url == null || view.url == "about:blank")) closePopup(view)
             return true
+        }
+
+        /**
+         * A page that didn't load (WebView's "Web page not available"). Right after signing in this is
+         * usually a form page that can't be shown twice, or an address the site moved away from: the
+         * account's start page loads instead, now signed in. A second failure soon after shows DarkHub's
+         * own page saying why, with Try again, instead of the browser engine's error.
+         */
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            val failed = request.url.toString()
+            Log.w("DarkHub", "${svc.id}: ${error.errorCode} ${error.description} at ${request.url.host}")
+            if (popup) { closePopup(view); return }
+            val now = System.currentTimeMillis()
+            if (now - lastRecovery > 20_000 && !failed.startsWith(svc.url)) {
+                lastRecovery = now
+                view.post { view.loadUrl(svc.url) }
+                return
+            }
+            val why = android.text.TextUtils.htmlEncode(error.description?.toString() ?: "")
+            val page = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <body style="margin:0;background:#0b1014;color:#e4e9ec;font:16px/1.5 sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh">
+                <div style="max-width:340px;padding:24px;text-align:center"><div style="font-size:20px;font-weight:600;margin-bottom:8px">${svc.label} didn't load</div>
+                <div style="color:#9aa6ad;margin-bottom:6px">Check the connection, then try again.</div><div style="color:#6c7a82;font-size:13px;margin-bottom:20px">$why</div>
+                <a href="${svc.url}" style="display:inline-block;background:#00a884;color:#05090c;padding:10px 22px;border-radius:20px;text-decoration:none;font-weight:600">Try again</a></div></body>"""
+            view.post { view.loadDataWithBaseURL(svc.url, page, "text/html", "utf-8", null) }
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {

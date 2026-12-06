@@ -267,7 +267,7 @@ pub(crate) fn bridge_script(dark: bool, darken: bool, css: &str, webrtc: bool, r
         "For calls, choose \u201cEngine: Chromium\u201d for it in Settings \u2192 Accounts (it stays in this window).";
       const open = document.createElement("a");
       open.textContent = "Open in browser";
-      open.href = location.hostname.endsWith("live.com") ? "https://teams.live.com/" : "https://teams.microsoft.com/";
+      open.href = location.hostname.endsWith("live.com") ? "https://teams.live.com/" : "https://teams.cloud.microsoft/";
       open.target = "_blank"; open.rel = "noopener";
       open.style.cssText = "color:#fff;background:#5b5fc7;border-radius:6px;padding:7px 12px;text-decoration:none;font-weight:600;white-space:nowrap";
       const close = document.createElement("button");

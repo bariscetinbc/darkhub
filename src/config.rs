@@ -79,7 +79,8 @@ impl Default for Account {
     }
 }
 
-pub const TEAMS_URL: &str = "https://teams.microsoft.com/v2/";
+/// Microsoft's current Teams address (teams.microsoft.com forwards here; personal accounts move on to teams.live.com).
+pub const TEAMS_URL: &str = "https://teams.cloud.microsoft/";
 
 /// One messaging service the app can hold as an account.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -103,7 +104,10 @@ pub struct Service {
     pub steps: &'static [(&'static str, &'static str)],
 }
 
-const MS: &[&str] = &["https://login.microsoftonline.com", "https://login.live.com", "https://login.microsoft.com", "https://account.live.com"];
+const MS: &[&str] = &[
+    "https://login.microsoftonline.com", "https://login.live.com", "https://login.microsoft.com", "https://login.cloud.microsoft",
+    "https://account.live.com", "https://teams.cloud.microsoft", "https://teams.microsoft.com", "https://teams.live.com",
+];
 const GOOGLE: &[&str] = &["https://accounts.google.com"];
 
 pub const SERVICES: &[Service] = &[

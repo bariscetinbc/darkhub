@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0.1 (2026-12-06)
+
+Microsoft Teams.
+
+- **Teams starts at teams.cloud.microsoft**, Microsoft's current address (the old teams.microsoft.com/v2
+  forwards there; personal accounts still move on to teams.live.com), on the computer and the phone.
+  Existing Teams accounts switch by themselves. Microsoft's newer sign-in address (login.cloud.microsoft)
+  and Teams' own pop-ups stay inside DarkHub on the computer.
+- **Phone: no more "Web page not available" after signing in**: when a page fails to load (usually the
+  sign-in's last step, which can't be shown twice), the account's start page loads instead, now signed
+  in; a sign-in pop-up that fails closes. If it fails again, DarkHub shows why with a Try again button.
+
 ## 3.0.0 (2026-12-06)
 
 Native WhatsApp: ticks that mean what they mean on the phone, and blue ticks you choose person by person.
