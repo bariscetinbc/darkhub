@@ -228,6 +228,85 @@ fn unb64(text: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(text.trim()).ok()
 }
 
+/// A search typed in "Search all messages": words to find plus filters —
+/// `from:me` / `from:anna`, `in:family`, `has:photo|video|voice|file|link|poll|location|sticker|contact`
+/// and `is:starred`. Names with spaces go in quotes: `from:"anna maria"`.
+#[derive(Debug, Default, PartialEq)]
+struct SearchQuery {
+    words: String,
+    from: Option<String>,
+    chat: Option<String>,
+    has: Vec<String>,
+    starred: bool,
+}
+
+impl SearchQuery {
+    fn parse(q: &str) -> Self {
+        // Splits on spaces, keeping "quoted parts" together.
+        let mut parts: Vec<String> = Vec::new();
+        let (mut cur, mut quoted) = (String::new(), false);
+        for ch in q.to_lowercase().chars() {
+            match ch {
+                '"' => quoted = !quoted,
+                c if c.is_whitespace() && !quoted => {
+                    if !cur.is_empty() { parts.push(std::mem::take(&mut cur)) }
+                }
+                c => cur.push(c),
+            }
+        }
+        if !cur.is_empty() { parts.push(cur) }
+        let mut out = SearchQuery::default();
+        let mut words = Vec::new();
+        for p in parts {
+            let val = |pre: &str| p.strip_prefix(pre).map(str::trim).filter(|v| !v.is_empty()).map(String::from);
+            if let Some(v) = val("from:") { out.from = Some(v) }
+            else if let Some(v) = val("in:") { out.chat = Some(v) }
+            else if let Some(v) = val("has:") {
+                let kind = match v.as_str() {
+                    "photo" | "photos" | "image" | "images" | "picture" | "pic" => "image",
+                    "video" | "videos" => "video",
+                    "voice" | "audio" => "audio",
+                    "file" | "files" | "document" | "doc" | "docs" => "document",
+                    "link" | "links" | "url" => "link",
+                    "poll" | "polls" => "poll",
+                    "location" | "map" => "location",
+                    "sticker" | "stickers" => "sticker",
+                    "contact" | "contacts" => "contact",
+                    _ => { words.push(p.clone()); continue }
+                };
+                out.has.push(kind.into());
+            }
+            else if p == "is:starred" || p == "is:star" { out.starred = true }
+            else { words.push(p.clone()) }
+        }
+        out.words = words.join(" ");
+        out
+    }
+
+    /// Enough to search: two letters, or any filter.
+    fn ready(&self) -> bool {
+        self.words.chars().count() >= 2 || self.from.is_some() || self.chat.is_some() || !self.has.is_empty() || self.starred
+    }
+
+    /// `who` gives the sender's name (empty for this account's own messages); only asked for with `from:`.
+    fn matches(&self, m: &Msg, who: impl Fn() -> String) -> bool {
+        if self.starred && !m.starred { return false }
+        for h in &self.has {
+            let ok = if h == "link" {
+                let t = m.text.to_lowercase();
+                t.contains("http://") || t.contains("https://") || t.contains("www.")
+            } else { m.kind == *h };
+            if !ok { return false }
+        }
+        if let Some(f) = &self.from {
+            let me = matches!(f.as_str(), "me" | "you" | "myself");
+            if me != m.from_me { return false }
+            if !me && !who().to_lowercase().contains(f.as_str()) { return false }
+        }
+        self.words.is_empty() || m.text.to_lowercase().contains(&self.words) || m.file.to_lowercase().contains(&self.words)
+    }
+}
+
 /// What the chat list and notifications say about a message.
 fn label(m: &Msg) -> String {
     if m.deleted {
@@ -1531,12 +1610,18 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             });
                         }
                         Cmd::SearchAll(q) => {
-                            let q = q.trim().to_lowercase();
+                            let sq = SearchQuery::parse(&q);
+                            let q = sq.words.clone();
                             let mut hits: Vec<(&Chat, &Msg)> = Vec::new();
-                            if q.chars().count() >= 2 {
+                            if sq.ready() {
                                 for c in store.chats.values().filter(|c| c.id != STATUS) {
+                                    if let Some(want) = &sq.chat {
+                                        if !store.display_name(&c.id).to_lowercase().contains(want.as_str()) { continue }
+                                    }
+                                    let group = c.id.ends_with("@g.us");
                                     for m in c.messages.iter().filter(|m| !m.deleted) {
-                                        if m.text.to_lowercase().contains(&q) || m.file.to_lowercase().contains(&q) {
+                                        let who = || if m.from_me { String::new() } else if group { store.display_name(&m.sender) } else { store.display_name(&c.id) };
+                                        if sq.matches(m, who) {
                                             hits.push((c, m));
                                         }
                                     }
@@ -1548,7 +1633,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 shown.text = store.render_text(m);
                                 serde_json::json!({ "chat": c.id, "name": store.display_name(&c.id), "id": m.id, "text": label(&shown), "ts": m.ts, "me": m.from_me })
                             }).collect();
-                            js(&sink, "searchResults", serde_json::json!({ "q": q, "results": results, "more": hits.len() > 100 }));
+                            js(&sink, "searchResults", serde_json::json!({ "q": q, "ready": sq.ready(), "results": results, "more": hits.len() > 100 }));
                         }
                         Cmd::Starred => {
                             let mut all: Vec<(&Chat, &Msg)> = store.chats.values().flat_map(|c| c.messages.iter().filter(|m| m.starred && !m.deleted).map(move |m| (c, m))).collect();
@@ -1769,6 +1854,12 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let text = text.trim().to_string();
                             let Ok(jid) = chat.parse::<Jid>() else { continue };
                             if text.is_empty() || !store.find(&chat, &id).map(|m| m.from_me && m.kind.is_empty()).unwrap_or(false) { continue; }
+                            // WhatsApp takes edits for 15 minutes; a later one would show as edited only here.
+                            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                            if store.find(&chat, &id).is_some_and(|m| now - m.ts > 15 * 60 + 60) {
+                                js(&sink, "toast", serde_json::json!("Messages can only be edited for 15 minutes after sending."));
+                                continue;
+                            }
                             match client.edit_message_raw(jid, id.clone(), wa::Message::text(text.clone()), EditOptions::default()).await {
                                 Ok(_) => {
                                     if let Some(t) = store.find_mut(&chat, &id) { t.text = text; t.edited = true; }
@@ -2790,6 +2881,24 @@ mod tests {
         let ids: Vec<String> = store.list_json().as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec!["111@s.whatsapp.net".to_string()]);
         assert_eq!(store.unread_total(), 1);
+    }
+
+    #[test]
+    fn search_filters() {
+        use super::*;
+        let q = SearchQuery::parse(r#"from:"Anna Maria" in:family has:photo is:starred Hello  there"#);
+        assert_eq!(q, SearchQuery { words: "hello there".into(), from: Some("anna maria".into()), chat: Some("family".into()), has: vec!["image".into()], starred: true });
+        assert!(!SearchQuery::parse("a").ready() && SearchQuery::parse("has:link").ready() && SearchQuery::parse("ab").ready());
+        assert_eq!(SearchQuery::parse("has:banana").words, "has:banana");
+        let pic = Msg { kind: "image".into(), text: "Look at this".into(), starred: true, ..Default::default() };
+        let mine = Msg { from_me: true, text: "see https://example.org".into(), ..Default::default() };
+        let anna = || "Anna Maria Lopez".to_string();
+        assert!(SearchQuery::parse("has:photo look").matches(&pic, anna));
+        assert!(!SearchQuery::parse("has:photo").matches(&mine, anna));
+        assert!(SearchQuery::parse("has:link from:me").matches(&mine, String::new));
+        assert!(!SearchQuery::parse("from:me").matches(&pic, anna));
+        assert!(SearchQuery::parse("from:anna is:starred").matches(&pic, anna));
+        assert!(!SearchQuery::parse("from:bob").matches(&pic, anna));
     }
 
     /// How long the busy parts take on a big store: `cargo test --release busy_store -- --ignored --nocapture`.

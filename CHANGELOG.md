@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.7.0 (2026-12-06)
+
+Native WhatsApp: search filters, drafts, quicker editing and replying, code blocks, privacy blur.
+
+- **Search filters** in "Search all messages": `from:me`, `from:name`, `in:chat`, `has:photo`, `has:video`,
+  `has:voice`, `has:file`, `has:link`, `has:poll`, `is:starred` (tap a chip to add one; mix them with words).
+- **Drafts** tab in the chat list: every chat with something half-typed.
+- **↑ in an empty message box** edits the last message you sent; **double-click** a message to reply
+  (computer; phones keep swipe-to-reply).
+- **Code blocks**: a ```block``` of several lines gets its own box with a Copy button; nothing inside it
+  turns bold or into a link.
+- **Email addresses and phone numbers** (written with +country code) in messages can be clicked.
+- **Privacy blur** (Ctrl+Shift+B, or ⋮ in the chat list): messages, previews and pictures stay blurred
+  until the pointer is on them. Remembered per account.
+
+Fixes found in a code review:
+
+- **Editing keeps what you were typing**: choosing Edit used to replace the half-written text in the box
+  and lose it once the edit was sent; it now comes back after the edit is sent or cancelled.
+- **Edit only while WhatsApp allows it** (15 minutes): older messages no longer offer Edit, because other
+  phones ignore late edits while DarkHub showed them as edited.
+- Up arrow also finds your last text when the newest thing you sent was a photo, and works on messages
+  that haven't reported a delivery tick yet.
+
 ## 2.6.2 (2026-12-06)
 
 Phone app: Microsoft Teams and other web accounts.

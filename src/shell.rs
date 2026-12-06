@@ -1527,7 +1527,8 @@ impl Shell {
                 }
             })
             .with_new_window_req_handler(|url, _| {
-                if url.starts_with("http://") || url.starts_with("https://") {
+                // Web links, and email addresses and phone numbers written in messages.
+                if ["http://", "https://", "mailto:", "tel:"].iter().any(|p| url.starts_with(p)) {
                     config::open_external(&url);
                 }
                 wry::NewWindowResponse::Deny
