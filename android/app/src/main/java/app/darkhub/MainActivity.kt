@@ -65,6 +65,23 @@ val SERVICES = listOf(
 
 fun service(id: String) = SERVICES.firstOrNull { it.id == id } ?: SERVICES[0]
 
+/**
+ * Sign-in pages that stay inside DarkHub: the big providers', and the ones companies use for their
+ * own logins (Teams and Slack work accounts often go through Okta, ADFS, Duo, Ping or OneLogin).
+ */
+val SIGN_IN = listOf(
+    "microsoftonline.com", "live.com", "microsoft.com", "cloud.microsoft", "office.com", "microsoft365.com", "skype.com",
+    "microsoftazuread-sso.com", "msauth.net", "msftauth.net", "accounts.google.com", "oauth.telegram.org", "www.facebook.com",
+    "appleid.apple.com", "okta.com", "oktapreview.com", "okta-emea.com", "onelogin.com", "duosecurity.com", "pingone.com",
+    "pingidentity.com", "auth0.com", "b2clogin.com",
+)
+
+fun isSignIn(host: String) = host.isNotEmpty() && SIGN_IN.any { host == it || host.endsWith(".$it") }
+
+/** Messengers' own apps, which would take over from their web apps (Teams' "Open in the app"). */
+val MESSENGER_SCHEMES = listOf("msteams", "ms-teams", "slack", "discord", "fb-messenger", "instagram")
+val MESSENGER_APPS = listOf("com.microsoft.teams", "com.Slack", "com.discord", "com.facebook.orca", "com.instagram.android")
+
 /** One account as saved on the phone. */
 /** One account as saved on the phone: its nickname, its colour (empty: the network's) and notifications. */
 data class Account(val id: Int, var name: String, val service: String, var color: String = "", var notify: Boolean = true) {
@@ -141,6 +158,8 @@ class MainActivity : Activity() {
         view.evaluateJavascript("window.zdNative && (zdNative.density(${JSONObject.quote(setting("density"))}), zdNative.enterSends && zdNative.enterSends(${setting("enterSends") == "true"}), zdNative.sounds && zdNative.sounds(${setting("sounds") == "true"}))", null)
     }
     private var showing: Int? = null
+    /** Windows a web account opened on top of itself (sign-in pop-ups), newest last. */
+    private val popups = mutableListOf<WebView>()
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
     private var nextNotification = 1
@@ -192,6 +211,62 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::shell.isInitialized) pushAccounts()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Logins (cookies) are written to storage now, so a sign-in isn't lost if Android closes the app.
+        CookieManager.getInstance().flush()
+    }
+
+    /** A window a web account opened (window.open, links to a new window): shown on top of it. */
+    private fun openPopup(parent: WebView, resultMsg: android.os.Message): Boolean {
+        val owner = loaded.values.firstOrNull { it.view === parent } ?: return false
+        val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+        val popup = makeWebView()
+        popup.settings.userAgentString = parent.settings.userAgentString
+        popup.webViewClient = WebClient(service(owner.account.service), popup = true)
+        root.addView(popup, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        popups.add(popup)
+        transport.webView = popup
+        resultMsg.sendToTarget()
+        popup.requestFocus()
+        return true
+    }
+
+    private fun closePopup(p: WebView) {
+        if (!popups.remove(p)) return
+        root.removeView(p)
+        // Not while the page is still running the script that closed it.
+        root.post { p.destroy() }
+    }
+
+    private fun closePopups() {
+        for (p in popups.toList()) closePopup(p)
+    }
+
+    /** Links to apps from a web account (intent://, msauth:// for Microsoft Authenticator, market://…). */
+    private fun openApp(target: String) {
+        val scheme = target.substringBefore(':').lowercase()
+        if (scheme in MESSENGER_SCHEMES) return
+        try {
+            val intent = if (scheme == "intent") {
+                Intent.parseUri(target, Intent.URI_INTENT_SCHEME).apply {
+                    // Only apps that open links may answer, never one of DarkHub's own screens.
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(target))
+            }
+            if (intent.`package`?.let { it in MESSENGER_APPS } == true) return
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            // No app for it: an intent:// link may name a web page to use instead.
+            val fallback = Regex("""S\.browser_fallback_url=([^;]+)""").find(target)?.groupValues?.get(1)?.let { Uri.decode(it) }
+            if (fallback != null && fallback.startsWith("https://")) openOutside(fallback)
+        }
     }
 
     override fun onDestroy() {
@@ -305,6 +380,9 @@ class MainActivity : Activity() {
             view.loadDataWithBaseURL(base, nativePage(a), "text/html", "utf-8", null)
         } else {
             view.webViewClient = WebClient(svc)
+            // Sign-in pop-ups ("Sign in with…", Microsoft's account pickers) open as windows on top.
+            view.settings.setSupportMultipleWindows(true)
+            view.settings.javaScriptCanOpenWindowsAutomatically = true
             if (svc.desktop) desktopMode(view)
             // The sites' desktop versions work best for messaging; the phone layout is theirs to choose.
             view.loadUrl(svc.url)
@@ -400,6 +478,7 @@ class MainActivity : Activity() {
 
     /** Shows one account (null: the inbox). */
     private fun show(id: Int?) {
+        closePopups()
         // A web account loads the first time it's opened.
         if (id != null && !loaded.containsKey(id)) accounts.firstOrNull { it.id == id }?.let { load(it) }
         showing = id
@@ -650,6 +729,11 @@ class MainActivity : Activity() {
 
     @Deprecated("Back handling for API 26+")
     override fun onBackPressed() {
+        // A sign-in window goes back a page, then closes.
+        popups.lastOrNull()?.let { p ->
+            if (p.canGoBack()) p.goBack() else closePopup(p)
+            return
+        }
         val id = showing
         if (id == null) {
             shell.evaluateJavascript("hub.back()") { closed -> if (closed != "true") moveTaskToBack(true) }
@@ -676,6 +760,11 @@ class MainActivity : Activity() {
     // ---------- page clients ----------
 
     inner class Chrome : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean =
+            openPopup(view, resultMsg)
+
+        override fun onCloseWindow(window: WebView) = closePopup(window)
+
         override fun onConsoleMessage(m: ConsoleMessage): Boolean {
             if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.w("DarkHub", "${m.message()} (${m.lineNumber()})")
             return true
@@ -744,18 +833,31 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Web accounts: their own site stays inside, other links open in the browser. */
-    inner class WebClient(private val svc: Service) : WebViewClient() {
+    /**
+     * Web accounts: their own site and sign-in pages stay inside, other links open in the browser.
+     * `popup`: a window the site opened on top; one that only led elsewhere closes again.
+     */
+    inner class WebClient(private val svc: Service, private val popup: Boolean = false) : WebViewClient() {
         private val home = Uri.parse(svc.url).host ?: ""
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val host = request.url.host ?: return false
-            val same = host == home || host.endsWith("." + home.substringAfter('.')) ||
-                // Sign-in pages of the big providers.
-                // Teams moves between several Microsoft addresses (teams.live.com for personal accounts).
-                listOf("login.microsoftonline.com", "login.live.com", "live.com", "microsoft.com", "cloud.microsoft", "office.com",
-                    "microsoft365.com", "skype.com", "accounts.google.com", "oauth.telegram.org", "www.facebook.com").any { host == it || host.endsWith(".$it") }
-            if (same || !request.isForMainFrame) return false
-            openOutside(request.url.toString())
+            val url = request.url
+            val scheme = url.scheme?.lowercase() ?: return false
+            if (scheme != "http" && scheme != "https") {
+                if (scheme in listOf("about", "blob", "data", "javascript")) return false
+                // An app link (Authenticator's "Approve" button, a store page): to that app, never an error page.
+                if (request.isForMainFrame || request.hasGesture()) openApp(url.toString())
+                return true
+            }
+            val host = url.host ?: return false
+            if (!request.isForMainFrame) return false
+            // Teams moves between several Microsoft addresses (teams.live.com for personal accounts); a
+            // sign-in bounces through redirects, and from a sign-in page on to a company's own one.
+            val from = Uri.parse(view.url ?: "").host ?: ""
+            val inside = host == home || host.endsWith("." + home.substringAfter('.')) || isSignIn(host) ||
+                request.isRedirect || isSignIn(from)
+            if (inside) return false
+            openOutside(url.toString())
+            if (popup && (view.url == null || view.url == "about:blank")) closePopup(view)
             return true
         }
     }
