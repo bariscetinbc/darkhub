@@ -54,6 +54,11 @@ android {
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
+dependencies {
+    // Newer browser-engine settings: the computer's device hints for Teams and other "computer mode" sites.
+    implementation("androidx.webkit:webkit:1.12.1")
+}
+
 // The chat page is the desktop app's own (src/native.html), so both look and work alike.
 val copySharedAssets by tasks.registering(Copy::class) {
     from("../../src/native.html")

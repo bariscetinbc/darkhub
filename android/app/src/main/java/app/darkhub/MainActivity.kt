@@ -38,6 +38,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -226,11 +229,13 @@ class MainActivity : Activity() {
         val popup = makeWebView()
         popup.settings.userAgentString = parent.settings.userAgentString
         popup.webViewClient = WebClient(service(owner.account.service), popup = true)
+        // Hidden until it shows a real page: sites also open empty windows to script in the background,
+        // which mustn't cover the account with a black screen.
+        popup.visibility = View.INVISIBLE
         root.addView(popup, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         popups.add(popup)
         transport.webView = popup
         resultMsg.sendToTarget()
-        popup.requestFocus()
         return true
     }
 
@@ -401,6 +406,32 @@ class MainActivity : Activity() {
         view.settings.setSupportZoom(true)
         view.settings.builtInZoomControls = true
         view.settings.displayZoomControls = false
+        // The hidden device hints (navigator.userAgentData and the Sec-CH-UA headers) said "Android
+        // phone" behind the computer's name: Teams then stopped on its loading screen. They say "a
+        // computer running Chrome" now, and the page no longer gets DarkHub's app name in a header.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            val now = WebSettingsCompat.getUserAgentMetadata(view.settings)
+            val brands = now.brandVersionList.map { b ->
+                if (b.brand.contains("WebView")) {
+                    UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setMajorVersion(b.majorVersion).setFullVersion(b.fullVersion).build()
+                } else b
+            }
+            val desktop = UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersion(now.fullVersion ?: chrome.removePrefix("Chrome/"))
+                .setPlatform("Linux")
+                .setPlatformVersion("6.8.0")
+                .setArchitecture("x86")
+                .setBitness(64)
+                .setModel("")
+                .setMobile(false)
+                .setWow64(false)
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(view.settings, desktop)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(view.settings, emptySet())
+        }
     }
 
     /** The desktop app's chat page, in DarkHub's AMOLED colours, talking to the engine. */
@@ -730,7 +761,7 @@ class MainActivity : Activity() {
     @Deprecated("Back handling for API 26+")
     override fun onBackPressed() {
         // A sign-in window goes back a page, then closes.
-        popups.lastOrNull()?.let { p ->
+        popups.lastOrNull { it.visibility == View.VISIBLE }?.let { p ->
             if (p.canGoBack()) p.goBack() else closePopup(p)
             return
         }
@@ -760,6 +791,10 @@ class MainActivity : Activity() {
     // ---------- page clients ----------
 
     inner class Chrome : WebChromeClient() {
+        // A video that hasn't started yet shows nothing, not the browser engine's grey robot picture.
+        override fun getDefaultVideoPoster(): android.graphics.Bitmap? =
+            android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean =
             openPopup(view, resultMsg)
 
@@ -859,6 +894,15 @@ class MainActivity : Activity() {
             openOutside(url.toString())
             if (popup && (view.url == null || view.url == "about:blank")) closePopup(view)
             return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+            // A window the site opened appears once it loads an actual page (a sign-in, say).
+            if (popup && url != null && (url.startsWith("https://") || url.startsWith("http://")) && view.visibility != View.VISIBLE) {
+                view.visibility = View.VISIBLE
+                view.requestFocus()
+            }
         }
     }
 
