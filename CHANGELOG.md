@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.6.2 (2026-12-06)
+
+Phone app: Microsoft Teams and other web accounts.
+
+- **Teams starts again**: it stopped on a black loading screen because the phone app's hidden device
+  hints still said "Android phone" while its name said "computer". Sites opened in computer mode (Teams,
+  Slack, Discord, Messenger, Google Chat) now see a computer running Chrome everywhere, and no longer get
+  DarkHub's app name in a header.
+- **Signing in**: a company's own sign-in page (Okta, ADFS, Duo, Ping, OneLogin…) stays inside DarkHub
+  instead of jumping to the browser; sign-in pop-ups open on top of the account (Back closes them); buttons
+  that open Microsoft Authenticator or another app work instead of showing an error page; Teams' "open in
+  the app" links are ignored, so it stays in DarkHub.
+- Logins are saved to storage as soon as you leave the app, so Android closing it doesn't lose a sign-in.
+- A video that hasn't started shows nothing instead of a grey robot picture.
+
 ## 2.6.1 (2026-12-06)
 
 - **Settings in small windows**: below about 700 pixels the list of settings pages and the open page take
