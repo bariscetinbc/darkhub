@@ -84,6 +84,9 @@ nav button:active svg { background: color-mix(in srgb, var(--m-on-surface) 12%, 
 .acct .ctl { display: flex; gap: 4px; }
 .acct .ctl button { color: var(--m-primary); padding: 0 12px; height: 40px; border-radius: 20px; font-size: 14px; font-weight: 500; }
 .acct .ctl button.d { color: var(--m-error); }
+/* Account details may take two lines, so small phones don't cut them off. */
+.acct .last { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (max-width: 360px) { .acct .ctl button { padding: 0 8px; } .row { gap: 12px; } }
 .svc { display: flex; align-items: center; gap: 16px; padding: 12px 16px; min-height: 72px; }
 .svc .dot { flex: 0 0 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; font-size: 13px; }
 .svc b { font-weight: 400; font-size: 16px; letter-spacing: .5px; }
@@ -442,6 +445,14 @@ $("main").addEventListener("touchend", () => {
   if (action === "read") { c.unread = 0; c.marked = false; } else if (action === "unread") c.marked = true; else c.archived = action === "archive";
   toast({ read: "Marked as read", unread: "Marked as unread", archive: "Archived", unarchive: "Unarchived" }[action]);
   scheduleRender();
+});
+// Android took the touch away (a system gesture, the notification shade): the row slides back.
+$("main").addEventListener("touchcancel", () => {
+  clearTimeout(lpTimer);
+  const sw = swipe; swipe = null;
+  if (!sw || !sw.on) return;
+  sw.row.classList.add("settle"); sw.row.style.setProperty("--dx", "0px");
+  setTimeout(() => { sw.row.classList.remove("swiping", "settle"); sw.row.style.removeProperty("--swipe"); }, 220);
 });
 // Every chat in every account marked as read.
 $("readAll").onclick = () => {

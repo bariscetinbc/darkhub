@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.6.1 (2026-12-06)
+
+- **Settings in small windows**: below about 700 pixels the list of settings pages and the open page take
+  turns filling the window (with a back arrow), instead of squeezing the page into a sliver. Rows move
+  their buttons and boxes below the text when there's no room beside it; account rows no longer collapse.
+- **Unified chat in smaller windows**: the all-in-one list takes 30% of the width (260–360 pixels) instead
+  of a fixed 360, and the window can't be made narrower than 720 pixels while it's on, so the open chat
+  always keeps room. Narrow windows no longer show an empty page beside the list.
+- **Chats**: pictures, videos, voice messages, files and cards always fit inside their bubble (videos stuck
+  out past the edge on small phones); a long file name no longer squeezes into a thin column (Open and Save
+  move below it); the chat list's filters stay on one row; the chat list widens on big screens and stays
+  beside the chat down to smaller windows; the archived count lines up with its label.
+- **Account bar**: in short windows the selected account is scrolled into view, the bar fades where more
+  accounts are hidden, and its buttons get a little smaller so more accounts fit.
+- **Smoother picture zoom**: pinches, touchpads and dragging follow your fingers directly (no lag), each
+  frame is drawn once, and the picture is redrawn sharp a moment after it stops. A mouse wheel click zooms
+  about 30% (was 13%). A zoomed picture can't be dragged off the screen, small pictures and previews fill
+  the viewer instead of opening tiny, and the picture stays clear of the top bar.
+- **Picture viewer on phones**: its top bar takes two lines (name and ✕, then zoom, Save, Open with)
+  instead of three.
+- **Phone**: the message box says "Message" (it fits beside the buttons on small phones), and account
+  details in the Accounts tab can take two lines instead of being cut off.
+- Fixed: when Android interrupted a touch (pulling down the notification shade mid-swipe), an inbox
+  row could stay half-swiped, a long-press menu could still pop up, and the picture viewer could be left
+  shifted. Each now goes back to how it was.
+- Fixed: on a tablet or Chromebook, right-clicking a message with a mouse now opens its menu (a long
+  press still does on touch).
+
 ## 2.6.0 (2026-12-04)
 
 - **Quick replies**: save phrases you send often (chat ⋮ → *Quick replies…*), then type `/` at the start

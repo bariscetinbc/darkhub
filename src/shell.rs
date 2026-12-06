@@ -29,8 +29,19 @@ use tao::{
 use wry::{PermissionKind, PermissionResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 const RAIL_W: i32 = 72;
-/// Width of the unified chat list (Settings → Appearance → Unified chat).
+/// Width of the unified chat list (Settings → Appearance → Unified chat): 30% of the space beside
+/// the account bar, between these two, so the open chat keeps room in a small window.
 const UNIFIED_W: i32 = 360;
+const UNIFIED_MIN_W: i32 = 260;
+/// The smallest window: with the unified list, room for the bar, the list and a readable chat.
+const MIN_W: f64 = 560.0;
+const MIN_W_UNIFIED: f64 = 720.0;
+const MIN_H: f64 = 460.0;
+
+/// The unified list's width for a window row this wide (the account bar's width taken off).
+fn unified_width(row_w: i32, rail_w: i32) -> i32 {
+    (((row_w - rail_w) as f64 * 0.3).round() as i32).clamp(UNIFIED_MIN_W, UNIFIED_W)
+}
 
 enum Ev {
     Notify { id: u32, nid: u64, title: String, body: String },
@@ -160,7 +171,19 @@ html,body {{ height:100%; background:var(--win); color:var(--text); overflow:hid
 body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 10px; border-right:1px solid var(--outline); }}
 #accts {{ display:flex; flex-direction:column; align-items:center; gap:10px; width:100%; overflow-y:auto; overflow-x:hidden; flex:1; scrollbar-width:none; padding-top:2px; }}
 #accts::-webkit-scrollbar {{ display:none; }}
-.acct {{ position:relative; width:100%; height:48px; flex:0 0 48px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+/* More accounts than fit: the list fades at the edge where more are hidden. */
+#accts.below {{ -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent); mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }}
+#accts.above {{ -webkit-mask-image: linear-gradient(transparent, #000 36px); mask-image: linear-gradient(transparent, #000 36px); }}
+#accts.above.below {{ -webkit-mask-image: linear-gradient(transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(transparent, #000 36px, #000 calc(100% - 36px), transparent); }}
+/* Short windows: smaller gaps and buttons, so more accounts fit. */
+@media (max-height: 560px) {{
+  body {{ padding:8px 0 6px; }}
+  #accts {{ gap:6px; }}
+  .btn {{ width:40px; height:40px; flex-basis:40px; margin-top:2px; }}
+  .btn svg {{ width:20px; height:20px; }}
+  .spacer {{ flex-basis:4px; }}
+}}
+.acct {{ position:relative; width:100%; height:48px; flex:0 0 48px; scroll-margin:40px 0; display:flex; align-items:center; justify-content:center; cursor:pointer;
   animation: enter .35s cubic-bezier(.2,.9,.3,1.2) both; transition: opacity .25s, transform .25s; }}
 .acct.leaving {{ opacity:0; transform:translateX(-20px) scale(.7); }}
 .acct .ring {{ width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center;
@@ -216,7 +239,14 @@ body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 
 function post(m) {{ try {{ window.ipc.postMessage(JSON.stringify(m)); }} catch (e) {{}} }}
 function el(tag, cls) {{ const e = document.createElement(tag); if (cls) e.className = cls; return e; }}
 const items = new Map();   // account id -> element, kept between renders so changes animate
-let addBtn = null;
+let addBtn = null, shownSel = null;
+function edges() {{
+  const r = document.getElementById("accts");
+  r.classList.toggle("above", r.scrollTop > 2);
+  r.classList.toggle("below", r.scrollTop + r.clientHeight < r.scrollHeight - 2);
+}}
+document.getElementById("accts").addEventListener("scroll", edges, {{ passive: true }});
+addEventListener("resize", () => {{ const d = items.get(shownSel); if (d) d.scrollIntoView({{ block: "nearest" }}); edges(); }});
 function make(a) {{
   const d = el("div", "acct");
   const bar = el("div", "bar"), ring = el("div", "ring"), av = el("div", "av"), badge = el("div", "badge"), dot = el("div", "dot"), svc = el("div", "svc");
@@ -271,6 +301,10 @@ function render(st) {{
   }}
   addBtn.style.display = st.can_add ? "" : "none";
   root.appendChild(addBtn);
+  // The selected account stays in view, however many accounts there are.
+  const sel = st.accounts.find((a) => a.selected);
+  if (sel && sel.id !== shownSel) {{ shownSel = sel.id; const d = items.get(sel.id); if (d) d.scrollIntoView({{ block: "nearest" }}); }}
+  edges();
   document.getElementById("gear").classList.toggle("on", !!st.settings_open);
 }}
 document.getElementById("gear").onclick = () => post({{ t: "settings", page: "appearance" }});
@@ -867,6 +901,10 @@ impl Shell {
 
     fn push_settings_state(&self) {
         let st = self.settings_state();
+        // Development check: keep the settings page's data for layout tests (DARKHUB_DUMP_STATE=file).
+        if let Some(p) = std::env::var_os("DARKHUB_DUMP_STATE").filter(|_| cfg!(debug_assertions) && self.demo) {
+            let _ = std::fs::write(p, st.to_string());
+        }
         let _ = self.settings_view.evaluate_script(&format!("window.zdState && window.zdState({st})"));
     }
 
@@ -1645,8 +1683,10 @@ impl Shell {
                 ";setTimeout(() => { const p = [...document.querySelectorAll('.msg')].find((b) => b.dataset.id === 'p').querySelector('.pic'); p.click(); \
                  setTimeout(() => { const v = document.getElementById('viewer'); for (let i = 0; i < 4; i++) v.dispatchEvent(new WheelEvent('wheel', {deltaY: -100, ctrlKey: true, clientX: 700, clientY: 420, bubbles: true, cancelable: true})); }, 200); }, 100)"
             } else { "" };
+        // As a real account's page: without its own list when the unified list is beside it.
+        let unified = self.settings.unified;
         let _ = v.webview.evaluate_script(&format!(
-            "zdNative.status({{state:'ready'}});zdNative.chats({chats});document.querySelector('.chat').click();zdNative.messages({msgs});zdNative.typing({{chat:'1@s.whatsapp.net',on:true,name:''}}){zoom_check}"
+            "zdNative.chatOnly({unified});zdNative.status({{state:'ready'}});zdNative.chats({chats});zdNative.openChat('1@s.whatsapp.net');zdNative.messages({msgs});zdNative.typing({{chat:'1@s.whatsapp.net',on:true,name:''}}){zoom_check}"
         ));
     }
 
@@ -1948,6 +1988,7 @@ impl Shell {
     /// Unified chat on or off: the list beside the chats, and native pages without their own list.
     fn apply_unified(&self) {
         self.unified_box.set_visible(self.settings.unified && !self.locked && !self.in_settings);
+        self.window.set_min_inner_size(Some(LogicalSize::new(if self.settings.unified { MIN_W_UNIFIED } else { MIN_W }, MIN_H)));
         for v in self.views.values().filter(|v| v.native.is_some()) {
             let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.chatOnly && zdNative.chatOnly({})", self.settings.unified));
         }
@@ -2345,12 +2386,17 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let start_hidden = !demo && hidden && settings.tray_icon;
-    let (w, h) = if demo { (1280.0, 820.0) } else { (settings.window_width.clamp(560.0, 7680.0), settings.window_height.clamp(460.0, 4320.0)) };
+    // Development check: pictures at other window sizes (DARKHUB_SHOT_SIZE=640x480).
+    let shot_size = std::env::var("DARKHUB_SHOT_SIZE").ok().filter(|_| cfg!(debug_assertions)).and_then(|s| {
+        let (a, b) = s.split_once('x')?;
+        Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))
+    });
+    let (w, h) = if demo { shot_size.unwrap_or((1280.0, 820.0)) } else { (settings.window_width.clamp(560.0, 7680.0), settings.window_height.clamp(460.0, 4320.0)) };
     let window = WindowBuilder::new()
         .with_title(config::APP_NAME)
         .with_inner_size(LogicalSize::new(w, h))
         .with_maximized(!demo && settings.window_maximized)
-        .with_min_inner_size(LogicalSize::new(560.0, 460.0))
+        .with_min_inner_size(LogicalSize::new(if settings.unified && !demo { MIN_W_UNIFIED } else { MIN_W }, MIN_H))
         .with_focused(!demo)
         .with_visible(!start_hidden)
         .build(&event_loop)?;
@@ -2364,6 +2410,17 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     // Unified chat (a setting): every account's chats in one list, beside the open chat.
     let unified_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     unified_box.set_size_request(UNIFIED_W, -1);
+    // The list follows the window's width (set after the layout pass, not during it).
+    {
+        let (ub, rb) = (unified_box.clone(), rail_box.clone());
+        row.connect_size_allocate(move |_, a| {
+            let w = unified_width(a.width(), rb.allocated_width());
+            if ub.size_request().0 != w {
+                let ub = ub.clone();
+                gtk::glib::idle_add_local_once(move || ub.set_size_request(w, -1));
+            }
+        });
+    }
     row.pack_start(&unified_box, false, false, 0);
     let stack = gtk::Stack::new();
     // Switching accounts and opening settings fade smoothly.
