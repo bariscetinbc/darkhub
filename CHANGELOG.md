@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0.2 (2026-12-07)
+
+WhatsApp ticks, more exact.
+
+- **Ticks that never turned blue now do**: a receipt that names the person by their other WhatsApp
+  address (phone number or hidden id) is matched to them, and a receipt that arrives a moment before
+  DarkHub has saved the sent message waits for it instead of being lost.
+- **Real receipt times**: Message info shows when it was delivered, read and (for voice) played, using
+  WhatsApp's own times, also for messages from the chat history; in one-to-one chats as Read / Delivered
+  rows like the phone.
+- Playing a voice message on another of your devices marks the chat read here too.
+
 ## 3.0.1 (2026-12-06)
 
 Microsoft Teams.

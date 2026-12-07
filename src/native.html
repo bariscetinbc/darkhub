@@ -4050,6 +4050,15 @@ window.zdNative = {
       : d.status >= 3 ? (d.group ? "Read by everyone" : "Read") : d.status >= 2 ? (d.group ? "Delivered to everyone" : "Delivered")
       : (d.group ? "Sent · not everyone has it yet" : "Sent");
     let h = `<div class="infotop">${tick(d.status)}<span>${word}</span></div>`;
+    // One-to-one: the time of each step, like the phone's Message info.
+    const tm = d.times || {};
+    if (!d.group && (tm.delivered || tm.read || tm.played)) {
+      const at = (ts) => `${when(ts) === hhmm(ts) ? "Today" : when(ts)}, ${hhmm(ts)}`;
+      const step = (label, ts, cls) => ts ? `<div class="pitem"><div class="tx"><div class="a"><span>${cls ? `<span class="tick${cls}">✓✓</span> ` : ""}${label}</span><span>${at(ts)}</span></div></div></div>` : "";
+      h += (d.voice ? step("Played", tm.played, " read") : "") + step("Read", tm.read, " read") + step("Delivered", tm.delivered, " ");
+      openPanel("Message info", h);
+      return;
+    }
     if (d.voice) h += sec("Played by", played, 0);
     h += sec("Read by", d.voice ? d.read : d.read.concat(played), g ? d.left_read : 0);
     h += sec("Delivered to", d.delivered, g ? d.left_delivered : 0);

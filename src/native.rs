@@ -212,6 +212,9 @@ struct Msg {
     /// 4 played; for a group, by everyone). Ticks never show less than this.
     #[serde(default, skip_serializing_if = "is_zero")]
     wa_status: u8,
+    /// Own messages: when each person got, read and played it (0: not yet), for "Message info".
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    times: std::collections::BTreeMap<String, (i64, i64, i64)>,
     /// Own voice messages: played (by everyone in a group); the microphone turns blue.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     played: bool,
@@ -722,6 +725,23 @@ impl Store {
         (computed.max(wa.min(3)), played || wa >= 4)
     }
 
+    /// One person's receipt for one of your messages: who got, read or played it and when, then the
+    /// ticks again. None when that message isn't here (yet); otherwise whether the ticks changed.
+    fn apply_receipt(&mut self, chat: &str, id: &str, level: u8, reader: &str, at: i64) -> Option<bool> {
+        let m = self.find_mut(chat, id).filter(|m| m.from_me)?;
+        if !reader.is_empty() {
+            if m.receipts.get(reader).map(|r| r.0 < level).unwrap_or(true) {
+                m.receipts.insert(reader.to_string(), (level, at));
+            }
+            // Played means read, read means delivered: each step keeps the first time it happened.
+            let t = m.times.entry(reader.to_string()).or_insert((0, 0, 0));
+            if level >= 2 && t.0 == 0 { t.0 = at; }
+            if level >= 3 && t.1 == 0 { t.1 = at; }
+            if level >= 4 && t.2 == 0 { t.2 = at; }
+        }
+        Some(self.retick(chat, id))
+    }
+
     /// Works out the ticks again; true when they changed.
     fn retick(&mut self, chat: &str, id: &str) -> bool {
         let Some(m) = self.find(chat, id) else { return false };
@@ -1110,7 +1130,8 @@ enum BotEv {
     Edited { chat: String, target: String, text: String },
     Deleted { chat: String, target: String },
     /// Own messages delivered (2) or read (3).
-    Receipt { chat: String, ids: Vec<String>, level: u8, reader: String },
+    /// `at`: when it happened, by the receipt itself (offline receipts arrive later).
+    Receipt { chat: String, ids: Vec<String>, level: u8, reader: String, at: i64 },
     PollVote { chat: String, poll: String, voter: String, voter_jid: String, payload: Vec<u8>, iv: Vec<u8> },
     PollResult { chat: String, poll: String, voter: String, names: Vec<String> },
     Starred { chat: String, id: String, on: bool },
@@ -1178,6 +1199,12 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
                 for r in &w.user_receipt {
                     let (lvl, at) = if let Some(t) = r.played_timestamp { (4, t) } else if let Some(t) = r.read_timestamp { (3, t) } else if let Some(t) = r.receipt_timestamp { (2, t) } else { continue };
                     msg.receipts.insert(bare(&r.user_jid), (lvl, at));
+                    // Played means read, read means delivered: a missing earlier time takes the later one.
+                    let t = |x: Option<i64>| x.unwrap_or(0).max(0);
+                    let (p, rd) = (t(r.played_timestamp), t(r.read_timestamp));
+                    let rd = if rd > 0 { rd } else { p };
+                    let d = t(r.receipt_timestamp);
+                    msg.times.insert(bare(&r.user_jid), (if d > 0 { d } else { rd }, rd, p));
                 }
             }
             if msg.kind == "poll" {
@@ -1385,13 +1412,22 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 move |event, _client| {
                     let ev = match &*event {
                         Event::Receipt(r) => {
+                            // Their other address (the phone number behind a hidden id) is matched first,
+                            // so the receipt counts for the right person and chat.
+                            for (a, b) in [(&r.source.sender, &r.source.sender_alt), (&r.source.chat, &r.source.recipient_alt)] {
+                                if let Some(b) = b {
+                                    let _ = t6.send(BotEv::SeenAs(a.to_string(), b.to_string()));
+                                }
+                            }
                             let chat = r.source.chat.to_string();
                             let ids = r.message_ids.iter().map(|i| i.to_string()).collect();
+                            let (reader, at) = (r.source.sender.to_string(), r.timestamp.timestamp());
                             match r.r#type {
-                                ReceiptType::Delivered => Some(BotEv::Receipt { chat, ids, level: 2, reader: r.source.sender.to_string() }),
-                                ReceiptType::Read => Some(BotEv::Receipt { chat, ids, level: 3, reader: r.source.sender.to_string() }),
-                                ReceiptType::Played => Some(BotEv::Receipt { chat, ids, level: 4, reader: r.source.sender.to_string() }),
-                                ReceiptType::ReadSelf => Some(BotEv::ReadElsewhere(chat)),
+                                ReceiptType::Delivered => Some(BotEv::Receipt { chat, ids, level: 2, reader, at }),
+                                ReceiptType::Read => Some(BotEv::Receipt { chat, ids, level: 3, reader, at }),
+                                ReceiptType::Played => Some(BotEv::Receipt { chat, ids, level: 4, reader, at }),
+                                // You read it (or played it) on another device, your phone say.
+                                ReceiptType::ReadSelf | ReceiptType::PlayedSelf => Some(BotEv::ReadElsewhere(chat)),
                                 _ => None,
                             }
                         }
@@ -1514,6 +1550,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         let mut members_asked: std::collections::HashSet<String> = std::collections::HashSet::new();
         // Group notifications waiting a moment for the group's name: (chat, nid, body, since).
         let mut waiting_notes: Vec<(String, u64, String, Instant)> = Vec::new();
+        // Receipts that came before their message: (chat, id, level, reader, at, since).
+        let mut early_receipts: Vec<(String, String, u8, String, i64, Instant)> = Vec::new();
 
         loop {
             tokio::select! {
@@ -1849,7 +1887,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let chat = store.canonical(&chat);
                             let Some(m) = store.find(&chat, &id) else { continue };
                             let list = |level: u8| -> Vec<serde_json::Value> {
-                                let mut v: Vec<(&String, i64)> = m.receipts.iter().filter(|(who, (l, _))| *l == level && !store.is_me(&store.canonical(who))).map(|(who, (_, ts))| (who, *ts)).collect();
+                                // The time of that step (read time in "Read by"), else the latest receipt's.
+                                let step = |who: &String, ts: i64| m.times.get(who).map(|t| match level { 2 => t.0, 3 => t.1, _ => t.2 }).filter(|t| *t > 0).unwrap_or(ts);
+                                let mut v: Vec<(&String, i64)> = m.receipts.iter().filter(|(who, (l, _))| *l == level && !store.is_me(&store.canonical(who))).map(|(who, (_, ts))| (who, step(who, *ts))).collect();
                                 v.sort_by_key(|x| std::cmp::Reverse(x.1));
                                 v.into_iter().map(|(who, ts)| serde_json::json!({ "name": store.display_name(&store.canonical(who)).trim_start_matches("~ ").to_string(), "ts": ts })).collect()
                             };
@@ -1857,7 +1897,15 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             let others = store.others_in(&chat);
                             let reached = |level: u8| others.iter().filter(|o| m.receipts.iter().any(|(w, (l, _))| *l >= level && store.canonical(w) == **o)).count();
                             let (left_read, left_delivered) = if others.is_empty() { (0, 0) } else { (others.len() - reached(3), others.len() - reached(2)) };
+                            // One-to-one: when it was delivered, read and played, like the phone shows it.
+                            let mut one = (0i64, 0i64, 0i64);
+                            for (who, t) in &m.times {
+                                if store.is_me(&store.canonical(who)) { continue }
+                                let later = |a: i64, b: i64| a.max(b);
+                                one = (later(one.0, t.0), later(one.1, t.1), later(one.2, t.2));
+                            }
                             js(&sink, "info", serde_json::json!({ "chat": chat, "id": id, "status": m.status, "played_flag": m.played, "voice": m.kind == "audio",
+                                "times": { "delivered": one.0, "read": one.1, "played": one.2 },
                                 "played": list(4), "read": list(3), "delivered": list(2), "group": chat.ends_with("@g.us"),
                                 "members": others.len(), "left_read": left_read, "left_delivered": left_delivered }));
                         }
@@ -2224,14 +2272,20 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 if c.pinned != 0 { entry.pinned = c.pinned; }
                                 if c.mute_until != 0 { entry.mute_until = c.mute_until; }
                                 for m in c.messages {
-                                    let known = m.from_me.then(|| (m.id.clone(), m.wa_status, m.receipts.clone()));
+                                    let known = m.from_me.then(|| (m.id.clone(), m.wa_status, m.receipts.clone(), m.times.clone()));
                                     if store.add(&id, c.group, m, false) { continue }
                                     // Already here: what the history knows about its ticks still counts.
-                                    let Some((mid, wa_st, receipts)) = known else { continue };
+                                    let Some((mid, wa_st, receipts, times)) = known else { continue };
                                     if let Some(t) = store.find_mut(&id, &mid) {
                                         t.wa_status = t.wa_status.max(wa_st);
                                         for (who, r) in receipts {
                                             if t.receipts.get(&who).map(|o| o.0 < r.0).unwrap_or(true) { t.receipts.insert(who, r); }
+                                        }
+                                        // The earliest known time of each step.
+                                        let first = |a: i64, b: i64| if a == 0 { b } else if b == 0 { a } else { a.min(b) };
+                                        for (who, (d, r, p)) in times {
+                                            let e = t.times.entry(who).or_insert((0, 0, 0));
+                                            *e = (first(e.0, d), first(e.1, r), first(e.2, p));
                                         }
                                     }
                                     store.retick(&id, &mid);
@@ -2355,24 +2409,30 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 dirty_since.get_or_insert_with(Instant::now);
                             }
                         }
-                        BotEv::Receipt { chat, ids, level, reader } => {
+                        BotEv::Receipt { chat, ids, level, reader, at } => {
                             let chat = store.canonical(&chat);
                             let reader = store.canonical(&reader);
-                            let mut mine = Vec::new();
-                            if let Some(c) = store.chats.get_mut(&chat) {
-                                for m in c.messages.iter_mut().rev().take(400) {
-                                    if m.from_me && ids.contains(&m.id) {
-                                        // Who got it, read it and played it, for "Message info" and group ticks.
-                                        if !reader.is_empty() && m.receipts.get(&reader).map(|r| r.0 < level).unwrap_or(true) {
-                                            m.receipts.insert(reader.clone(), (level, chrono_now()));
-                                        }
-                                        mine.push(m.id.clone());
+                            let now = chrono_now();
+                            let at = if at > 0 && at <= now + 300 { at } else { now };
+                            let (mut mine, mut changed) = (false, Vec::new());
+                            for id in ids {
+                                match store.apply_receipt(&chat, &id, level, &reader, at) {
+                                    Some(c) => {
+                                        mine = true;
+                                        if c { changed.push(id); }
+                                    }
+                                    // Not here yet: a receipt can overtake the message you just sent on its
+                                    // way in. Kept for two minutes and used when the message arrives.
+                                    // (A message that is here but not yours never gets ticks.)
+                                    None if store.find(&chat, &id).is_some() => {}
+                                    None => {
+                                        if early_receipts.len() >= 500 { early_receipts.remove(0); }
+                                        early_receipts.push((chat.clone(), id, level, reader.clone(), at, Instant::now()));
                                     }
                                 }
                             }
-                            if !mine.is_empty() {
+                            if mine {
                                 dirty_since.get_or_insert_with(Instant::now);
-                                let changed: Vec<String> = mine.into_iter().filter(|id| store.retick(&chat, id)).collect();
                                 send_ticks(&sink, &store, &chat, &changed);
                                 // A group's ticks count its members: fetched once if they aren't known yet.
                                 if chat.ends_with("@g.us") && !store.members.contains_key(&chat) && members_asked.insert(chat.clone()) {
@@ -2400,6 +2460,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         BotEv::Sent { chat, msg } => {
                             let group = chat.ends_with("@g.us");
                             store.add(&chat, group, msg.clone(), false);
+                            let chat = store.canonical(&chat);
+                            let msg = take_early(&mut early_receipts, &mut store, &chat, msg);
                             js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
                             list_dirty = true;
                             dirty_since.get_or_insert_with(Instant::now);
@@ -2407,6 +2469,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         BotEv::SentText { chat, msg, tmp } => {
                             let group = chat.ends_with("@g.us");
                             store.add(&chat, group, msg.clone(), false);
+                            let chat = store.canonical(&chat);
+                            let msg = take_early(&mut early_receipts, &mut store, &chat, msg);
                             js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg), "tmp": tmp }));
                             list_dirty = true;
                             dirty_since.get_or_insert_with(Instant::now);
@@ -2519,6 +2583,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 *unseen.entry(chat.clone()).or_default() += 1;
                             }
                             if store.add(&chat, group, msg.clone(), !viewing) {
+                                let msg = if msg.from_me { take_early(&mut early_receipts, &mut store, &chat, msg) } else { msg };
                                 js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
                                 list_dirty = true;
                                 send_unread(&sink, &store);
@@ -2552,6 +2617,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 }
                 _ = tick.tick() => {
                     let now = chrono_now();
+                    early_receipts.retain(|e| e.5.elapsed() < Duration::from_secs(120));
                     // Group names that didn't come in time: the notification goes with what's known.
                     for (chat, nid, body, _) in waiting_notes.extract_if(.., |w| w.3.elapsed() > Duration::from_secs(5)) {
                         sink(Update::Notify { nid, title: store.display_name(&chat), body });
@@ -2718,6 +2784,15 @@ fn fetch_group(client: &Arc<Client>, tx: &UnboundedSender<BotEv>, chat: String) 
             let _ = tx.send(BotEv::Group { chat, subject: meta.subject.clone(), desc: meta.description.clone(), members, ephemeral });
         }
     });
+}
+
+/// Receipts that arrived before this message of yours: used now. Returns the message as stored.
+fn take_early(early: &mut Vec<(String, String, u8, String, i64, Instant)>, store: &mut Store, chat: &str, msg: Msg) -> Msg {
+    let mut used = false;
+    for (_, _, level, reader, at, _) in early.extract_if(.., |e| e.0 == chat && e.1 == msg.id) {
+        used |= store.apply_receipt(chat, &msg.id, level, &reader, at).is_some();
+    }
+    if used { store.find(chat, &msg.id).cloned().unwrap_or(msg) } else { msg }
 }
 
 /// New ticks for messages on screen: `[id, level, played]` each.
@@ -3186,6 +3261,31 @@ mod tests {
         let mut one = Msg { id: "y".into(), from_me: true, status: 1, ..Default::default() };
         one.receipts.insert("1@s.whatsapp.net".into(), (4, 1));
         assert_eq!(store.ticks_for("1@s.whatsapp.net", &one), (3, true));
+    }
+
+    #[test]
+    fn receipt_times_and_early_receipts() {
+        use super::*;
+        let mut store = Store::default();
+        store.me = vec!["100@s.whatsapp.net".into()];
+        let p = "1@s.whatsapp.net";
+        // A receipt that beats our own copy of the message waits, then applies.
+        let mut early = vec![(p.to_string(), "e".to_string(), 3u8, p.to_string(), 50i64, Instant::now())];
+        let m = Msg { id: "e".into(), from_me: true, status: 1, ..Default::default() };
+        store.add(p, false, m.clone(), false);
+        let m = take_early(&mut early, &mut store, p, m);
+        assert!(early.is_empty());
+        assert_eq!((m.status, m.times.get(p).copied()), (3, Some((50, 50, 0))));
+        // Each step keeps its first time; a late, lower receipt changes nothing.
+        store.add(p, false, Msg { id: "t".into(), from_me: true, status: 1, ..Default::default() }, false);
+        store.apply_receipt(p, "t", 2, p, 10);
+        store.apply_receipt(p, "t", 3, p, 20);
+        store.apply_receipt(p, "t", 2, p, 30);
+        let m = store.find(p, "t").unwrap();
+        assert_eq!((m.status, m.receipts[p], m.times[p]), (3, (3, 20), (10, 20, 0)));
+        // Someone else's message is never ticked.
+        store.add(p, false, Msg { id: "in".into(), from_me: false, ..Default::default() }, false);
+        assert_eq!(store.apply_receipt(p, "in", 3, p, 5), None);
     }
 
     #[test]
