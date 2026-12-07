@@ -390,7 +390,8 @@ body.compact .msg.first { margin-top: 4px; }
   .aud { min-width: min(280px, calc(var(--bmax) - 20px)); }
   .filecard, .card2 { min-width: min(250px, calc(var(--bmax) - 20px)); }
 }
-@media (max-width: 640px) {
+/* Phones: narrow windows, and phones turned sideways (wide but short, touch only). */
+@media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
   #msgs { --bmax: 85cqw; }
   /* With unified chat the list is beside the page, so the chat always fills it. */
   body.chatonly #main { display: flex; }
@@ -969,7 +970,7 @@ function fitPicture() {
   const img = $("vImg"), v = $("viewer");
   const nw = img.naturalWidth, nh = img.naturalHeight;
   if (!nw || !nh || !v.clientWidth) return;
-  const narrow = matchMedia("(max-width: 640px)").matches;
+  const narrow = matchMedia("(max-width: 640px), (pointer: coarse) and (max-height: 500px)").matches;
   // Clear of the bar at the top (and as much room at the bottom, for the caption).
   const bar = v.querySelector(".top").offsetHeight;
   const aw = v.clientWidth * (narrow ? 1 : 0.92), ah = Math.min(v.clientHeight * (narrow ? 0.72 : 0.86), v.clientHeight - 2 * bar - 8);

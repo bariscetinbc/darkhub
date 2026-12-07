@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0.5 (2026-12-07)
+
+Phone: sizes that fit every phone.
+
+- **Text follows the phone's font size**: the new Text size choice "Phone" (the default) uses Android's
+  own Font size setting, like other apps, and changes at once when it's changed; Small, Normal, Large
+  and Larger still pick a fixed size. Before, DarkHub always used one size, whatever the phone said.
+- **Turned sideways, big phones keep the phone layout** (one chat at a time, finger-sized buttons)
+  instead of the computer's two-column one.
+- **Bigger text no longer gets cut off**: buttons with two lines of text (Settings choices, account
+  buttons, menus) grow to fit instead of clipping.
+
 ## 3.0.2 (2026-12-07)
 
 WhatsApp ticks, more exact.

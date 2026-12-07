@@ -19,6 +19,8 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
+import android.content.res.Configuration
+import kotlin.math.roundToInt
 import android.webkit.ConsoleMessage
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -135,7 +137,7 @@ class MainActivity : Activity() {
     /** The settings page's choices, with their defaults. */
     private val defaults = mapOf(
         "unified" to "true", "showAccount" to "true", "preview" to "true", "density" to "comfortable",
-        "enterSends" to "false", "colors" to "wallpaper", "textSize" to "100", "sounds" to "true",
+        "enterSends" to "false", "colors" to "wallpaper", "textSize" to "phone", "sounds" to "true",
     )
     private fun setting(key: String): String = prefs.getString("s:$key", null) ?: if (key == "unified") unified.toString() else defaults[key] ?: ""
     private fun settingsJson(): JSONObject = JSONObject().also { o -> defaults.keys.forEach { o.put(it, setting(it)) } }
@@ -145,7 +147,7 @@ class MainActivity : Activity() {
         when (key) {
             "unified" -> unified = setting(key) == "true"
             "density", "enterSends", "sounds" -> for (l in loaded.values) if (l.handle != 0L) chatPrefs(l.view)
-            "textSize" -> { val z = setting(key).toIntOrNull() ?: 100; shell.settings.textZoom = z; for (l in loaded.values) l.view.settings.textZoom = z }
+            "textSize" -> applyTextZoom()
             // New colours: the pages are drawn again (chats come back from the engine at once).
             "colors" -> {
                 m3 = Material(this, setting("colors") == "wallpaper")
@@ -362,8 +364,28 @@ class MainActivity : Activity() {
         w.settings.setSupportMultipleWindows(false)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.webChromeClient = Chrome()
-        w.settings.textZoom = setting("textSize").toIntOrNull() ?: 100
+        w.settings.textZoom = textZoom()
         return w
+    }
+
+    /**
+     * Text size in percent: a size chosen in Settings, or by default the phone's own font size
+     * (Android's Settings → Display → Font size), like other apps follow it.
+     */
+    private fun textZoom(): Int =
+        setting("textSize").toIntOrNull() ?: (resources.configuration.fontScale * 100).roundToInt().coerceIn(85, 160)
+
+    private fun applyTextZoom() {
+        val z = textZoom()
+        shell.settings.textZoom = z
+        for (l in loaded.values) l.view.settings.textZoom = z
+        for (p in popups) p.settings.textZoom = z
+    }
+
+    // The activity stays when the phone's font or display size changes: the pages follow at once.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::shell.isInitialized) applyTextZoom()
     }
 
     /** Opens an account's page (once) and, for native WhatsApp, starts its connection. */
