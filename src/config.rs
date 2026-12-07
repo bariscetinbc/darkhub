@@ -309,6 +309,9 @@ pub struct Settings {
     pub account_sidebar: bool,
     /// Unified chat (like Beeper): every account's chats in one list beside the open chat.
     pub unified: bool,
+    /// Favourite chats (like Beeper): "account|chat", in the order they were added. Shown on top of
+    /// the inbox and under their own filter.
+    pub favorites: Vec<String>,
     pub scale: f32,
     pub tray_icon: bool,
     pub tray_unread_badge: bool,
@@ -382,6 +385,7 @@ impl Default for Settings {
             darken_whatsapp: true,
             account_sidebar: true,
             unified: false,
+            favorites: Vec::new(),
             scale: 1.0,
             tray_icon: true,
             tray_unread_badge: true,

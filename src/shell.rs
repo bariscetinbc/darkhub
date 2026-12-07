@@ -1561,7 +1561,7 @@ impl Shell {
                     native::Update::UnreadChats(_) => return,
                     native::Update::Chats(list) => Ev::Menu(id, format!("chats:{list}")),
                     native::Update::NeedsLogin(needed) => Ev::Login { id, needed },
-                    native::Update::Notify { nid, title, body } => Ev::Notify { id, nid, title, body },
+                    native::Update::Notify { nid, title, body, .. } => Ev::Notify { id, nid, title, body },
                 };
                 let _ = p.send_event(ev);
             });
@@ -2010,7 +2010,7 @@ impl Shell {
                     "color": hex(bg), "native": a.is_native(), "unread": self.unread(a.id) })
             })
             .collect();
-        let js = format!("window.hub && hub.accounts({}, [], {})", serde_json::Value::Array(list), serde_json::json!({ "battery": true, "desktop": true }));
+        let js = format!("window.hub && hub.accounts({}, [], {})", serde_json::Value::Array(list), serde_json::json!({ "battery": true, "desktop": true, "favorites": self.settings.favorites }));
         self.hub_eval(&js);
     }
 
@@ -2077,6 +2077,17 @@ impl Shell {
                 }
             }
             "add" | "settings" => self.open_settings_page("accounts"),
+            // Favourites changed in one inbox (the list beside the chat or the inbox page): kept, and
+            // the other one shows them too.
+            "favorites" => {
+                let list: Vec<String> = v["list"].as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_string)).take(200).collect()).unwrap_or_default();
+                if list != self.settings.favorites {
+                    let mut new = self.settings.clone();
+                    new.favorites = list;
+                    self.apply_settings(new, true);
+                    self.hub_accounts();
+                }
+            }
             _ => {}
         }
     }

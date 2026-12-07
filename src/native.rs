@@ -31,7 +31,15 @@ pub enum Update {
     NeedsLogin(bool),
     /// A new message for a desktop notification.
     /// `nid` lets a click on it open the chat (`window.__zdNotifyClick`).
-    Notify { nid: u64, title: String, body: String },
+    /// `chat`: which chat it's about, so a phone keeps one notification per chat (never per name:
+    /// two chats can show the same name, like two "Unknown number"s).
+    Notify {
+        nid: u64,
+        #[allow(dead_code)] // read by the phone app only
+        chat: String,
+        title: String,
+        body: String,
+    },
 }
 
 pub type Sink = Arc<dyn Fn(Update) + Send + Sync>;
@@ -1300,7 +1308,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
     let mut open: Option<String> = None;
     let mut status = serde_json::json!({ "state": "connecting" });
     let mut dirty_since: Option<Instant> = None;
-    let mut next_note: u64 = 1;
+    // Notification numbers never repeat, even after a restart: an old notification tapped later can't
+    // open (or answer) a newer, different chat that happened to get the same number.
+    let mut next_note: u64 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1);
     // Messages that arrived in the open chat and haven't been seen yet, per chat.
     let mut unseen: HashMap<String, usize> = HashMap::new();
     // A voice message being recorded: its chat and the recorder.
@@ -2325,7 +2335,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 c.name = subject;
                             }
                             for (chat, nid, body, _) in waiting_notes.extract_if(.., |w| store.group_named(&w.0)) {
-                                sink(Update::Notify { nid, title: store.display_name(&chat), body });
+                                sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
                             }
                             dirty_since.get_or_insert_with(Instant::now);
                             refresh_names = true;
@@ -2388,7 +2398,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 let nid = next_note;
                                 next_note += 1;
                                 js(&sink, "note", serde_json::json!([nid, chat]));
-                                sink(Update::Notify { nid, title, body: format!("{name} reacted {emoji} to: {short}") });
+                                sink(Update::Notify { nid, chat: chat.clone(), title, body: format!("{name} reacted {emoji} to: {short}") });
                             }
                         }
                         BotEv::Edited { chat, target, text } => {
@@ -2528,7 +2538,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                             if let Some(d) = desc { store.prefs.insert(format!("desc:{chat}"), d); }
                             for (_, nid, body, _) in waiting_notes.extract_if(.., |w| w.0 == chat) {
-                                sink(Update::Notify { nid, title: store.display_name(&chat), body });
+                                sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
                             }
                             send_group_info(&sink, &store, &chat);
                             dirty_since.get_or_insert_with(Instant::now);
@@ -2603,7 +2613,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                         fetch_group(&client, &side, chat.clone());
                                         waiting_notes.push((chat.clone(), nid, body, Instant::now()));
                                     } else {
-                                        sink(Update::Notify { nid, title: store.display_name(&chat), body });
+                                        sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
                                     }
                                 }
                                 dirty_since.get_or_insert_with(Instant::now);
@@ -2620,7 +2630,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     early_receipts.retain(|e| e.5.elapsed() < Duration::from_secs(120));
                     // Group names that didn't come in time: the notification goes with what's known.
                     for (chat, nid, body, _) in waiting_notes.extract_if(.., |w| w.3.elapsed() > Duration::from_secs(5)) {
-                        sink(Update::Notify { nid, title: store.display_name(&chat), body });
+                        sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
                     }
                     // The block list: right after connecting, then every 30 minutes.
                     if status["state"] == "ready" && blocklist_at.map(|t| t.elapsed() > Duration::from_secs(1800)).unwrap_or(true) {
@@ -2644,7 +2654,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             next_note += 1;
                             js(&sink, "note", serde_json::json!([nid, chat]));
                             let body = r["note"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or("You asked to be reminded about this chat.").to_string();
-                            sink(Update::Notify { nid, title: format!("⏰ {}", store.display_name(chat)), body });
+                            sink(Update::Notify { nid, chat: format!("⏰{chat}"), title: format!("⏰ {}", store.display_name(chat)), body });
                         }
                         if keep.is_empty() {
                             store.prefs.remove("reminders");

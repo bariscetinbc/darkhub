@@ -98,7 +98,7 @@ data class Account(val id: Int, var name: String, val service: String, var color
 class Loaded(val account: Account, val view: WebView, var handle: Long = 0, var unread: Int = 0)
 
 /** One chat's notification: its recent lines, updated in place as messages come. */
-class Thread(val key: String, val id: Int, val account: Int, var nid: Long, val title: String) {
+class Thread(val key: String, val id: Int, val account: Int, var nid: Long, var title: String) {
     val lines = mutableListOf<Triple<String, Long, Boolean>>()
 }
 
@@ -168,7 +168,18 @@ class MainActivity : Activity() {
     private val popups = mutableListOf<WebView>()
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
-    private var nextNotification = 1
+    /**
+     * A new notification number. Numbers carry on from the last run instead of starting at 1 again:
+     * Android gives a new notification's Reply and tap the same slot as an older one with the same
+     * number, so an old notification left on screen after a restart would answer a different chat.
+     * They stay above the background notification's number and wrap long before the Int runs out.
+     */
+    private fun newNotificationId(): Int {
+        var n = prefs.getInt("noteSeq", FIRST_NOTE) + 1
+        if (n !in FIRST_NOTE until 400_000_000) n = FIRST_NOTE
+        prefs.edit().putInt("noteSeq", n).apply()
+        return n
+    }
 
     private val base = "https://darkhub.local/"
     /** Material 3 colours: from the wallpaper on Android 12 and newer (Material You). */
@@ -525,7 +536,8 @@ class MainActivity : Activity() {
         }
         val svcs = JSONArray()
         SERVICES.forEach { svcs.put(JSONObject().put("id", it.id).put("label", it.label).put("mark", it.mark).put("color", it.color)) }
-        val info = JSONObject().put("battery", batteryOk()).put("unified", unified).put("settings", settingsJson())
+        val favorites = try { JSONArray(prefs.getString("favorites", "[]")) } catch (e: Exception) { JSONArray() }
+        val info = JSONObject().put("battery", batteryOk()).put("unified", unified).put("settings", settingsJson()).put("favorites", favorites)
             .put("version", try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }).put("anyNative", accounts.any { service(it.service).id == "whatsapp-native" })
         if (shellReady) shell.evaluateJavascript("hub.accounts($arr, $svcs, $info)", null)
     }
@@ -594,8 +606,11 @@ class MainActivity : Activity() {
         val acct = accounts.firstOrNull { it.id == account }
         if (acct != null && accounts.size > 1) n.put("title", "${n.optString("title")} · ${acct.name}")
         val title = n.optString("title")
-        val key = "$account|$title"
-        val t = threads.getOrPut(key) { Thread(key, nextNotification++, account, -1, title) }
+        // One notification per chat, never per name: two chats can show the same name ("Unknown
+        // number", two people called Ali), and Reply must go to the chat the message came from.
+        val key = "$account|" + n.optString("chat").ifEmpty { title }
+        val t = threads.getOrPut(key) { Thread(key, newNotificationId(), account, -1, title) }
+        t.title = title
         t.nid = n.optLong("nid", -1)
         t.lines.add(Triple(n.optString("body"), System.currentTimeMillis(), false))
         while (t.lines.size > 8) t.lines.removeAt(0)
@@ -1022,6 +1037,8 @@ class MainActivity : Activity() {
                 "readAll" -> for (l in loaded.values) if (l.handle != 0L) Native.send(l.handle, JSONObject().put("t", "native").put("a", "readall").toString())
                 "shareTo" -> shareTo(m.getInt("account"), m.getString("chat"))
                 "shareCancel" -> pendingShare = null
+                // Favourite chats (like Beeper), "account|chat" each, kept on this phone.
+                "favorites" -> prefs.edit().putString("favorites", (m.optJSONArray("list") ?: JSONArray()).toString()).apply()
                 "unified" -> { unified = m.optBoolean("on", true); prefs.edit().putString("s:unified", unified.toString()).apply(); pushAccounts() }
                 "battery" -> try {
                     @SuppressLint("BatteryLife")
@@ -1035,6 +1052,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** The first message notification number: above the background notification's (KeepAlive.ID). */
+        const val FIRST_NOTE = 500_000
+
         /** How the engine's whole-chat-list update to a chat page starts (gathered, see fromEngineThread). */
         const val CHATS_JS = "window.zdNative && zdNative.chats("
 

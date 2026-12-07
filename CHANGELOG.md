@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.1.0 (2026-12-07)
+
+Favorites, and phone notifications that stay with their own chat.
+
+### Favorites (like Beeper), on the phone and in the computer's inbox
+
+- Long-press a chat (right-click on a computer) and choose **Add to Favorites**: it gets a ★, and your
+  favourites sit in a row of round pictures at the top of the inbox, with their unread counts, one
+  tap away, whichever account they belong to. A **★ Favorites** filter shows only them (archived
+  favourites included). They're kept on each device; long-press one to remove it.
+
+### Phone: notifications that stay with their own chat
+
+- **Replies from a notification go to the right person**: the phone kept one notification per *name*,
+  so chats showing the same name (several "Unknown number"s, unnamed groups, two people called the
+  same) were merged into one notification, and Reply, Mark as read or a tap went to whichever of them
+  wrote last. Now each chat has its own notification, named by the chat.
+- **Old notifications can't open a different chat**: notification numbers no longer start again from
+  1 when DarkHub restarts (Android often closes apps in the background), so tapping an older
+  notification never opens a newer, unrelated chat.
+- **The phone's notification slots don't repeat either**: Android keeps a notification's Reply and tap
+  by its number, and those numbers also started again after a restart, so Reply on an older
+  notification still on screen could answer a newer chat. They now carry on from the last run.
+- Message info that arrives after you've moved to another chat is no longer shown over it.
+
 ## 3.0.5 (2026-12-07)
 
 Phone: sizes that fit every phone.

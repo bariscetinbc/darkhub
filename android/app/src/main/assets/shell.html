@@ -66,6 +66,16 @@ main { flex: 1; overflow-y: auto; padding: 0 0 12px; }
 .unread .last { color: var(--m-on-surface); }
 .badge { min-width: 20px; height: 20px; border-radius: 10px; background: var(--m-primary); color: var(--m-on-primary); font-size: 11px; font-weight: 500;
   display: flex; align-items: center; justify-content: center; padding: 0 6px; }
+/* Favourites (like Beeper): a row of round pictures above the chats, newest favourite last. */
+#favs { display: flex; gap: 4px; padding: 4px 12px 10px; overflow-x: auto; scrollbar-width: none; }
+#favs::-webkit-scrollbar { display: none; }
+.fav { flex: 0 0 72px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0; border-radius: 16px; cursor: pointer; min-width: 0; }
+.fav .av { flex: 0 0 56px; width: 56px; height: 56px; font-size: 20px; }
+.fav .nm { max-width: 68px; font-size: 12px; color: var(--m-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fav.unread .nm { color: var(--m-on-surface); font-weight: 600; }
+.fav .badge { position: absolute; top: -2px; right: -4px; border: 2px solid var(--m-surface); }
+.fav.sel { background: var(--m-secondary-container); }
+.star { color: #f5c542; margin-right: 2px; }
 .badge.m { background: var(--m-surface-highest); color: var(--m-on-surface-variant); }
 .sec { color: var(--m-primary); font-size: 14px; font-weight: 500; margin: 16px 16px 8px; }
 .empty { text-align: center; color: var(--m-on-surface-variant); padding: 48px 24px; line-height: 1.6; font-size: 14px; }
@@ -186,7 +196,36 @@ const colorFor = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.
 const initial = (n) => (String(n || "?").trim().charAt(0) || "?").toUpperCase();
 let selected = "";
 let accounts = [], services = [], chats = {}, tab = "inbox", filter = "all", needsLogin = {}, info = {}, share = null, sheetFor = null;
-const SPECIAL = ["all", "unread", "groups", "archived"];
+const SPECIAL = ["all", "favorites", "unread", "groups", "archived"];
+// Favourite chats, "account|chat" each, in the order they were added; kept by the app (phone or computer).
+let favs = [];
+const favKey = (a, c) => a.id + "|" + c.id;
+const isFav = (a, c) => favs.includes(favKey(a, c));
+function setFav(a, c, on) {
+  const k = favKey(a, c);
+  favs = favs.filter((x) => x !== k);
+  if (on) favs.push(k);
+  post({ t: "favorites", list: favs });
+  toast(on ? "Added to Favorites" : "Removed from Favorites");
+  render();
+}
+// The favourites that are still there (an account removed or a chat gone leaves no empty spot).
+function favChats() {
+  const out = [];
+  for (const k of favs) {
+    const bar = k.indexOf("|"), a = acct(+k.slice(0, bar)), id = k.slice(bar + 1);
+    const c = a && (chats[a.id] || []).find((x) => x.id === id);
+    if (c) out.push({ a, c });
+  }
+  return out;
+}
+function favStrip() {
+  const list = favChats();
+  if (!list.length) return "";
+  return `<div id="favs">` + list.map(({ a, c }) => `<div class="fav${c.unread || c.marked ? " unread" : ""}${selected === a.id + ":" + c.id ? " sel" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}" title="${esc(c.name)}">
+    <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" onerror="this.remove()">` : ""}${esc(initial(c.name))}${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : ""}</div>
+    <span class="nm">${esc(c.name)}</span></div>`).join("") + `</div>`;
+}
 
 function when(ts) {
   if (!ts) return "";
@@ -209,7 +248,8 @@ function inbox() {
     if (!SPECIAL.includes(filter) && String(a.id) !== filter) continue;
     if (a.native) {
       for (const c of chats[a.id] || []) {
-        if (filter === "archived" ? !c.archived : c.archived) continue;
+        if (filter === "archived" ? !c.archived : c.archived && !(filter === "favorites" && isFav(a, c))) continue;
+        if (filter === "favorites" && !isFav(a, c)) continue;
         if (filter === "unread" && !(c.unread || c.marked)) continue;
         if (filter === "groups" && !c.id.endsWith("@g.us")) continue;
         if (q && !c.name.toLowerCase().includes(q) && !(c.last || "").toLowerCase().includes(q)) continue;
@@ -217,7 +257,7 @@ function inbox() {
       }
     } else if (!share && (!q || a.name.toLowerCase().includes(q) || a.label.toLowerCase().includes(q))) {
       if (filter === "unread" && !a.unread) continue;
-      if (filter === "groups" || filter === "archived") continue;
+      if (filter === "groups" || filter === "archived" || filter === "favorites") continue;
       rows.push({ a, web: true, ts: a.unread ? Date.now() / 1000 : 0 });
     }
   }
@@ -231,16 +271,19 @@ function inbox() {
   // Android may pause DarkHub to save battery; allowing it keeps messages coming on time.
   const tip = info.anyNative && !info.battery && !share && localStorage.getItem("tip-battery") !== "no"
     ? `<div class="tip"><b>Get messages on time.</b> Android may pause DarkHub in the background to save battery. Let it keep running so new messages and notifications arrive.<div class="act"><button data-battery="1">Allow</button><button class="no" data-tipno="1">Not now</button></div></div>` : "";
-  if (!rows.length) return tip + waiting + `<div class="empty">${q ? "Nothing matches." : filter === "unread" ? "Nothing unread. 🎉" : "Your chats appear here once your accounts are linked."}</div>`;
+  // Favourites on top of All (not while searching), one tap away.
+  const top = filter === "all" && !q ? favStrip() : "";
+  if (!rows.length) return tip + waiting + top + `<div class="empty">${q ? "Nothing matches." : filter === "unread" ? "Nothing unread. 🎉"
+    : filter === "favorites" ? "No favourites yet. Long-press a chat (right-click on a computer) and choose Add to Favorites." : "Your chats appear here once your accounts are linked."}</div>`;
   // With more than one account, each chat says which one it belongs to (a setting, on by default).
   const tagged = accounts.length > 1 && (info.settings || {}).showAccount !== "false";
   const tag = (a) => tagged ? `<span class="tag" style="--c:${a.color}">${esc(a.name)}</span>` : "";
-  return tip + waiting + rows.slice(0, 400).map(({ a, c, web }) => web
+  return tip + waiting + top + rows.slice(0, 400).map(({ a, c, web }) => web
     ? `<div class="row${a.unread ? " unread" : ""}" data-open="${a.id}"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
        <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.unread ? "" : " · open"}</span>${a.unread ? `<span class="badge">${a.unread}</span>` : ""}</div></div></div>`
     : `<div class="row${c.unread || c.marked ? " unread" : ""}${selected === a.id + ":" + c.id ? " sel" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}">
        <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" onerror="this.remove()">` : ""}${esc(initial(c.name))}${netBadge(a)}</div>
-       <div class="meta"><div class="l1"><span class="name">${c.pinned ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
+       <div class="meta"><div class="l1"><span class="name">${isFav(a, c) ? '<span class="star">★</span>' : ""}${c.pinned ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
        <div class="l2">${tag(a)}<span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`).join("");
 }
 
@@ -326,7 +369,8 @@ function chipsHtml() {
     if (!a.native) { if (a.unread) unread++; continue; }
     for (const c of chats[a.id] || []) { if (c.archived) archived++; else { if (c.unread || c.marked) unread++; if (c.id.endsWith("@g.us")) groups++; } }
   }
-  const list = [["all", "All", ""], ["unread", unread ? `Unread ${unread}` : "Unread", ""], ...(groups ? [["groups", "Groups", ""]] : []),
+  const nf = favChats().length;
+  const list = [["all", "All", ""], ...(nf || filter === "favorites" ? [["favorites", `★ Favorites`, ""]] : []), ["unread", unread ? `Unread ${unread}` : "Unread", ""], ...(groups ? [["groups", "Groups", ""]] : []),
     ...accounts.map((a) => [String(a.id), a.name, a.color]), ...(archived ? [["archived", `Archived ${archived}`, ""]] : [])];
   return list.map(([v, t, c]) => `<button class="chip${filter === v ? " on" : ""}" data-f="${esc(v)}">${c ? `<i style="background:${c}"></i>` : ""}${esc(t)}</button>`).join("");
 }
@@ -350,7 +394,7 @@ function avatarsSoon() { clearTimeout(avTimer); avTimer = setTimeout(askAvatars,
 function askAvatars() {
   if (tab !== "inbox") return;
   const m = $("main"), box = m.getBoundingClientRect(), byAcct = {};
-  for (const row of m.querySelectorAll(".row[data-chat]")) {
+  for (const row of m.querySelectorAll(".row[data-chat], .fav[data-chat]")) {
     const r = row.getBoundingClientRect();
     if (r.bottom < box.top - 200 || r.top > box.bottom + 800) continue;
     if (row.querySelector(".av img")) continue;
@@ -391,6 +435,7 @@ function openSheet(a, c) {
   const mute = c.muted ? '<button data-act="unmute">🔔 Unmute</button>'
     : '<button data-act="mute" data-h="8">🔕 Mute for 8 hours</button><button data-act="mute" data-h="168">🔕 Mute for a week</button><button data-act="mute" data-h="0">🔕 Mute always</button>';
   $("sheetPanel").innerHTML = `<div class="h">${esc(c.name)}</div>`
+    + (isFav(a, c) ? '<button data-fav="0">☆ Remove from Favorites</button>' : '<button data-fav="1">★ Add to Favorites</button>')
     + (c.unread || c.marked ? '<button data-act="read">✓ Mark as read</button>' : '<button data-act="unread">● Mark as unread</button>')
     + (c.pinned ? '<button data-act="unpin">📌 Unpin</button>' : '<button data-act="pin">📌 Pin to the top</button>')
     + mute + (c.archived ? '<button data-act="unarchive">🗄️ Unarchive</button>' : '<button data-act="archive">🗄️ Archive</button>');
@@ -398,6 +443,8 @@ function openSheet(a, c) {
 }
 function closeSheet() { $("sheet").classList.remove("show"); sheetFor = null; }
 $("sheet").onclick = (e) => {
+  const f = e.target.closest("button[data-fav]");
+  if (f && sheetFor && sheetFor.c) { const { a, c } = sheetFor; closeSheet(); setFav(a, c, f.dataset.fav === "1"); return; }
   const b = e.target.closest("button[data-act]");
   if (b && sheetFor) {
     post({ t: "chat", account: sheetFor.a.id, chat: sheetFor.c.id, action: b.dataset.act, hours: +(b.dataset.h || 0) });
@@ -464,7 +511,7 @@ $("readAll").onclick = () => {
 let lpTimer = null, lpStart = null, lpFired = false;
 $("main").addEventListener("touchstart", (e) => {
   lpFired = false;
-  const row = e.target.closest(".row[data-chat]"); if (!row || share) return;
+  const row = e.target.closest(".row[data-chat], .fav[data-chat]"); if (!row || share) return;
   const t = e.touches[0]; lpStart = { x: t.clientX, y: t.clientY };
   clearTimeout(lpTimer);
   lpTimer = setTimeout(() => {
@@ -478,7 +525,7 @@ $("main").addEventListener("touchend", (e) => { clearTimeout(lpTimer); if (lpFir
 // Right-click (computers) does what a long-press does on a phone.
 $("main").addEventListener("contextmenu", (e) => {
   e.preventDefault();
-  const row = e.target.closest(".row[data-chat]"); if (!row || share || lpFired) return;
+  const row = e.target.closest(".row[data-chat], .fav[data-chat]"); if (!row || share || lpFired) return;
   const a = acct(+row.dataset.open), c = a && (chats[a.id] || []).find((x) => x.id === row.dataset.chat);
   if (c) openSheet(a, c);
 });
@@ -525,7 +572,7 @@ $("main").onclick = (e) => {
 };
 
 window.hub = {
-  accounts(list, svcs, more) { accounts = list; services = svcs; info = more || {}; if (!SPECIAL.includes(filter) && !acct(+filter)) filter = "all"; scheduleRender(); },
+  accounts(list, svcs, more) { accounts = list; services = svcs; info = more || {}; if (Array.isArray(info.favorites)) favs = info.favorites.map(String); if (!SPECIAL.includes(filter) && !acct(+filter)) filter = "all"; scheduleRender(); },
   share(what) { share = what; tab = "inbox"; filter = "all"; $("search").value = ""; render(); if (!accounts.some((a) => a.native)) toast("Add a WhatsApp account first to share to it."); },
   toast,
   // Unified chat: the open chat is highlighted in the list.

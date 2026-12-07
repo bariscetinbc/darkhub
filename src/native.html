@@ -4043,6 +4043,8 @@ window.zdNative = {
   },
   scheduled(list) { scheduledList = list || []; if ($("panelTitle").textContent === "Scheduled messages" && $("panel").classList.contains("show")) $("panelBody").innerHTML = scheduledHtml(); },
   info(d) {
+    // An answer for a chat you have since left is not shown over this one.
+    if (d.chat !== open) return;
     const row = (x) => `<div class="pitem"><div class="tx"><div class="a"><span>${esc(x.name)}</span><span>${when(x.ts) === hhmm(x.ts) ? "Today" : when(x.ts)}, ${hhmm(x.ts)}</span></div></div></div>`;
     const played = d.played || [], g = d.group && d.members > 0;
     // Sections like the phone's: who played, read and got it, and in a group how many still haven't.

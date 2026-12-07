@@ -80,7 +80,7 @@ pub extern "system" fn Java_app_darkhub_Native_start(mut env: JNIEnv, _class: JC
             Update::Js(js) => ("js", js),
             Update::Unread(n) => ("unread", n.to_string()),
             Update::NeedsLogin(b) => ("login", b.to_string()),
-            Update::Notify { nid, title, body } => ("notify", serde_json::json!({ "nid": nid, "title": title, "body": body }).to_string()),
+            Update::Notify { nid, chat, title, body } => ("notify", serde_json::json!({ "nid": nid, "chat": chat, "title": title, "body": body }).to_string()),
             Update::UnreadChats(v) => ("unreadchats", v.to_string()),
             Update::Chats(v) => ("chats", v.to_string()),
         };
