@@ -52,6 +52,14 @@ input, textarea { font: inherit; color: var(--text); }
 #side header { padding: 16px 18px 10px; display: flex; align-items: center; gap: 10px; }
 #side header h2 { font-size: 21px; font-weight: 700; flex: 1; }
 #offline { font-size: 12px; color: var(--warning); }
+/* This WhatsApp link is open on another device: say so, and offer to take it back. */
+#elsewhere { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 40; width: min(560px, calc(100vw - 24px));
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface, #1f2c34); color: var(--text, #e9edef);
+  border: 1px solid var(--warning, #f5c542); box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 14px; line-height: 1.4; }
+#elsewhere b { display: block; }
+#elsewhere span { flex: 1; min-width: 0; color: var(--secondary, #aebac1); }
+#elsewhere b { color: var(--text, #e9edef); }
+#elsewhere button { flex: 0 0 auto; min-height: 40px; padding: 8px 16px; border-radius: 20px; background: var(--accent, #00a884); color: var(--on, #fff); font-weight: 600; }
 #search { margin: 0 14px 10px; background: var(--surface); border: none; border-radius: 10px; padding: 9px 14px; outline: none; }
 #list { flex: 1; overflow-y: auto; padding: 2px 8px 10px; scrollbar-width: thin; scrollbar-color: var(--surface-active) transparent; }
 .chat { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 12px; cursor: pointer; transition: background-color .15s; }
@@ -104,6 +112,10 @@ input, textarea { font: inherit; color: var(--text); }
 #convo { position: relative; }
 #convo header .grow { flex: 1; min-width: 0; }
 #typing { font-size: 12.5px; color: var(--accent); min-height: 0; }
+/* Their online status: "online" or "last seen …", hidden while they're typing. */
+#seen { font-size: 12.5px; color: var(--secondary); min-height: 0; }
+#seen.on { color: var(--accent); }
+#typing:not(:empty) + #seen { display: none; }
 .body a { color: var(--accent); }
 .body code { font-family: ui-monospace, "DejaVu Sans Mono", monospace; background: rgba(0,0,0,.25); border-radius: 4px; padding: 0 4px; font-size: 13.5px; }
 /* A ```block``` of several lines: its own box with a Copy button. */
@@ -420,6 +432,7 @@ body.compact .msg.first { margin-top: 4px; }
 .hl { animation: hl 1.4s ease; }
 @keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
+<div id="elsewhere" class="hidden" role="alert"><span><b>In use on another device</b>This WhatsApp link is open in another DarkHub. WhatsApp lets a linked device connect from one place at a time; your chats here are read-only until you take it back.</span><button id="useHere">Use it here</button></div>
 
 <div id="link">
   <div class="card">
@@ -468,7 +481,7 @@ body.compact .msg.first { margin-top: 4px; }
       <p>Pick a chat on the left. Messages you send here go straight from this computer.</p>
     </div>
     <div id="convo" class="hidden">
-      <header><button class="iconbtn" id="backBtn" title="Back"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="av" id="cav" style="cursor:pointer" title="Chat details"></div><div class="grow" id="headInfo" style="cursor:pointer" title="Chat details"><div id="title"></div><div id="typing"></div><div id="timerTag"></div></div>
+      <header><button class="iconbtn" id="backBtn" title="Back"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="av" id="cav" style="cursor:pointer" title="Chat details"></div><div class="grow" id="headInfo" style="cursor:pointer" title="Chat details"><div id="title"></div><div id="typing"></div><div id="seen"></div><div id="timerTag"></div></div>
         <button class="iconbtn" id="findBtn" title="Search in this chat (Ctrl+F)"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         <button class="iconbtn" id="moreBtn" title="More"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg></button></header>
       <div id="find"><input id="findText" placeholder="Search in this chat"><span id="findCount"></span>
@@ -550,6 +563,8 @@ function copyText(t) {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, old); else old();
 }
 $("code").onclick = () => { const c = $("code").textContent.replace(/[^0-9A-Za-z]/g, ""); if (c.length >= 8) copyText(c); };
+// Take the link back from the other device (it then shows the same notice there).
+$("useHere").onclick = () => { $("elsewhere").classList.add("hidden"); post({ t: "native", a: "usehere" }); };
 $("toggle").onclick = () => {
   $("err").textContent = "";
   if (mode === "qr") { showMode("phone"); $("phone").focus(); }
@@ -714,7 +729,7 @@ $("list").addEventListener("contextmenu", (e) => {
 });
 $("listMore").onclick = (e) => {
   e.stopPropagation(); popFor = {};
-  showPop($("listMore"), `<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button><button data-menu="searchall">Search all messages…</button><button data-menu="starred">Starred messages</button><button data-menu="status">Status updates</button><button data-menu="scheduled">Scheduled messages</button><button data-menu="blueticks">Blue ticks…</button><button data-menu="privacy">${document.body.classList.contains("privacy") ? "Turn privacy blur off" : "Privacy blur"} (Ctrl+Shift+B)</button></div>`, true);
+  showPop($("listMore"), `<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button><button data-menu="searchall">Search all messages…</button><button data-menu="starred">Starred messages</button><button data-menu="status">Status updates</button><button data-menu="scheduled">Scheduled messages</button><button data-menu="blueticks">Blue ticks…</button><button data-menu="online">Online status…</button><button data-menu="privacy">${document.body.classList.contains("privacy") ? "Turn privacy blur off" : "Privacy blur"} (Ctrl+Shift+B)</button></div>`, true);
 };
 
 let msgs = {}, cache = {}, asked = new Set(), replyTo = null, editing = null, typingOff = null, lastTyping = 0;
@@ -725,7 +740,7 @@ function openChat(id) {
   const c = chats.find((x) => x.id === id);
   $("welcome").classList.add("hidden"); $("convo").classList.remove("hidden");
   document.body.classList.add("chat-open");
-  $("title").textContent = c ? c.name : id; $("typing").textContent = "";
+  $("title").textContent = c ? c.name : id; $("typing").textContent = ""; $("seen").textContent = "";
   setHeader(c, id);
   closePanel();
   if (id.endsWith("@g.us")) post({ t: "native", a: "groupinfo", chat: id });
@@ -3525,6 +3540,7 @@ pop.addEventListener("click", (e) => {
   if (act === "readall") post({ t: "native", a: "readall" });
   if (act === "privacy") togglePrivacy();
   if (act === "blueticks") showBlueTicks();
+  if (act === "online") showOnline();
   if ((act === "star" || act === "unstar") && m) post({ t: "native", a: "star", chat: open, id: m.id, on: act === "star" });
   if (act === "info" && m) post({ t: "native", a: "info", chat: open, id: m.id });
   if (act === "searchall") showSearchAll();
@@ -3798,6 +3814,27 @@ function rrAcctHtml() {
   if (acctReads === "unknown") return "Couldn't check WhatsApp's Read receipts setting (offline?). Open this again in a moment.";
   return "Checking WhatsApp's Read receipts setting…";
 }
+// Online status: whether others see you online (and typing) while DarkHub is open. Theirs shows either way.
+function onlineHtml() {
+  const hidden = prefs.online === "hidden";
+  return `<div class="psec">Show me as online</div><div style="padding:0 8px"><select id="onlineSel" class="rrsel">`
+    + `<option value="show" ${hidden ? "" : "selected"}>While DarkHub is open (WhatsApp's usual)</option>`
+    + `<option value="hide" ${hidden ? "selected" : ""}>Never: nobody sees me online or typing here</option></select></div>`
+    + `<div class="rrnote">${hidden
+      ? "DarkHub never tells WhatsApp you're here, so people don't see you online or typing from it, and your last seen isn't updated by it. Your phone still notifies you of new messages."
+      : "While DarkHub is connected (which can be all day), WhatsApp shows you online to people allowed to see it, and may stop notifying your phone because it thinks you're reading here."}</div>`
+    + `<div class="psec">Seeing theirs</div><div class="rrnote">A one-to-one chat shows "online" or "last seen …" under the name whenever the person shares it. `
+    + `WhatsApp only shares last seen with people who share theirs: keep <b>Last seen</b> on Everyone or My contacts in WhatsApp's privacy settings on your phone. Hiding yourself here doesn't change that setting.</div>`;
+}
+function showOnline() { openPanel("Online status", onlineHtml()); }
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "onlineSel") return;
+  const show = e.target.value === "show";
+  if (show) delete prefs.online; else prefs.online = "hidden";
+  post({ t: "native", a: "online", show });
+  $("panelBody").innerHTML = onlineHtml();
+  toast(show ? "People see you online while DarkHub is open." : "Hidden: nobody sees you online or typing from DarkHub.");
+});
 function showBlueTicks() { acctReads = ""; openPanel("Blue ticks", blueTicksHtml()); post({ t: "native", a: "readreceipts" }); }
 function showSearchAll() {
   const chips = ["from:me", "has:photo", "has:video", "has:voice", "has:file", "has:link", "has:poll", "is:starred"];
@@ -3908,7 +3945,9 @@ window.zdNative = {
   enterSends(on) { enterSends = !!on; $("text").enterKeyHint = touchUi && !enterSends ? "enter" : "send"; },
   prefs(p) { prefs = p || {}; document.body.classList.toggle("privacy", prefs["privacy"] === "1"); renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
   status(s) {
-    const linked = s.state === "ready";
+    // "elsewhere": still linked, just open on another device for now.
+    const linked = s.state === "ready" || s.state === "elsewhere";
+    $("elsewhere").classList.toggle("hidden", s.state !== "elsewhere");
     $("link").classList.toggle("gone", linked);
     if (s.state === "qr") {
       $("qr").innerHTML = s.svg || '<div class="spin"></div>';
@@ -4096,6 +4135,15 @@ window.zdNative = {
   recording(d) {
     recordingUi(!!d.on);
     if (d.error) toast(d.error);
+  },
+  presence(d) {
+    if (d.chat !== open) return;
+    const el = $("seen"), ts = d.last;
+    el.classList.toggle("on", !!d.online);
+    if (d.online) { el.textContent = "online"; return; }
+    if (!ts) { el.textContent = ""; return; }
+    const w = when(ts), day = w === hhmm(ts) ? "today" : w === "Yesterday" ? "yesterday" : w;
+    el.textContent = `last seen ${day} at ${hhmm(ts)}`;
   },
   typing(d) {
     if (d.chat !== open) return;

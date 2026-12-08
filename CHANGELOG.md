@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.2.0 (2026-12-08)
+
+Online status, and one WhatsApp link in one place at a time.
+
+### Online status: see theirs, hide yours
+
+- One-to-one chats show **online** or **last seen today at 14:02** under the name, whenever the person
+  shares it.
+- New **Online status…** (chat list menu): choose **Never** and DarkHub stops telling WhatsApp you're
+  there: nobody sees you online or typing from DarkHub, and it doesn't update your last seen. Before,
+  an always-connected DarkHub showed you online all day and could keep your phone from notifying you.
+  WhatsApp only shares last seen with people who share theirs, so keep Last seen on in your phone's
+  privacy settings; hiding yourself here doesn't touch it.
+
+### One link, one place at a time, and DarkHub says so
+
+- WhatsApp lets each linked device connect from one place at a time, so one link can't run on the
+  phone and the computer together (each would keep pushing the other off, and messages could fail
+  to decrypt). When another DarkHub takes this link over (a restored backup, say), DarkHub now shows
+  **In use on another device** with **Use it here**, keeps your chats readable, and no longer takes the
+  link back by itself after a restart. Before, it just went quiet.
+
 ## 3.1.1 (2026-12-08)
 
 Phone: Teams stays Teams after signing in.

@@ -96,6 +96,10 @@ pub enum Cmd {
     RecordStop { send: bool },
     PairPhone(String),
     UseQr,
+    /// The link is open on another device: take it back here.
+    UseHere,
+    /// Whether others see you online (and typing) while DarkHub is open.
+    ShowOnline(bool),
     Logout,
     /// Log out and stop: the account is being removed.
     Forget,
@@ -157,6 +161,8 @@ pub fn command(v: &serde_json::Value) -> Option<Cmd> {
             (_, Some("recordstop")) => Cmd::RecordStop { send: v["send"].as_bool().unwrap_or(false) },
             (_, Some("phone")) => Cmd::PairPhone(s("phone")),
             (_, Some("qr")) => Cmd::UseQr,
+            (_, Some("usehere")) => Cmd::UseHere,
+            (_, Some("online")) => Cmd::ShowOnline(v["show"].as_bool().unwrap_or(true)),
                         _ => return None,
     })
 }
@@ -375,6 +381,11 @@ impl Chat {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Store {
+    /// This link was taken over by another copy of it (a DarkHub on another device with the same
+    /// link): this one waits until you choose "Use it here", so the two never keep pushing each other
+    /// off (WhatsApp lets a linked device connect from one place at a time).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    elsewhere: bool,
     chats: HashMap<String, Chat>,
     /// The names people gave themselves in WhatsApp (push names), by address.
     names: HashMap<String, String>,
@@ -478,6 +489,11 @@ impl Store {
         self.links.insert(lid.clone(), pn.clone());
         self.links.insert(pn, lid);
         true
+    }
+
+    /// "Hide that I'm online" is on for this account.
+    fn hides_online(&self) -> bool {
+        self.prefs.get("online").map(|v| v == "hidden").unwrap_or(false)
     }
 
     /// Joins a person's chat under a hidden id into their chat under their phone number.
@@ -1121,6 +1137,8 @@ enum BotEv {
     /// The people blocked in WhatsApp.
     Blocked(Vec<String>),
     LoggedOut,
+    /// Another device connected with this same link (WhatsApp keeps only the newest connection).
+    Elsewhere,
     Disconnected,
     PairError(String),
     Message { chat: String, group: bool, push: String, msg: Msg },
@@ -1149,6 +1167,8 @@ enum BotEv {
     /// The chat was read on another of this account's devices.
     ReadElsewhere(String),
     Typing { chat: String, sender: String, on: bool },
+    /// Someone's online status: online now, or when they were last seen (0: not shared).
+    Presence { from: String, online: bool, last: i64 },
     /// Something this computer sent (a file), to add to the chat.
     Sent { chat: String, msg: Msg },
     /// A typed message went out: `tmp` is the page's id for it while it was sending.
@@ -1317,6 +1337,33 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
     let mut recording: Option<(String, crate::host::Recorder)> = None;
 
     loop {
+        // The link is in use on another device: chats stay readable here, nothing connects until
+        // you choose to use it here (which moves it from the other device to this one).
+        if store.elsewhere {
+            status = serde_json::json!({ "state": "elsewhere" });
+            js(&sink, "status", status.clone());
+            js(&sink, "chats", store.list_json());
+            loop {
+                match rx.recv().await {
+                    None | Some(Cmd::Shutdown) | Some(Cmd::Forget) => return,
+                    Some(Cmd::UseHere) => break,
+                    Some(Cmd::Ready) => {
+                        js(&sink, "prefs", serde_json::json!(store.prefs));
+                        js(&sink, "status", status.clone());
+                        js(&sink, "chats", store.list_json());
+                    }
+                    Some(Cmd::Open(chat)) => {
+                        let chat = store.canonical(&chat);
+                        js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat, 60), "more": false }));
+                    }
+                    Some(_) => js(&sink, "toast", serde_json::json!("This WhatsApp link is in use on another device. Tap “Use it here” first.")),
+                }
+            }
+            store.elsewhere = false;
+            store.save(&store_path);
+            status = serde_json::json!({ "state": "connecting" });
+            js(&sink, "status", status.clone());
+        }
         let (etx, mut erx) = unbounded_channel::<BotEv>();
         let backend = match SqliteStore::open(db_path.to_string_lossy().as_ref()).await {
             Ok(b) => b,
@@ -1418,6 +1465,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     EventKind::MuteUpdate,
                     EventKind::ArchiveUpdate,
                     EventKind::MarkChatAsReadUpdate,
+                    EventKind::Presence,
                 ],
                 move |event, _client| {
                     let ev = match &*event {
@@ -1474,6 +1522,11 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             archived: None,
                             read: Some(u.action.read.unwrap_or(true)),
                         }),
+                        Event::Presence(p) => Some(BotEv::Presence {
+                            from: p.from.to_string(),
+                            online: p.status == whatsapp_rust::PresenceStatus::Available,
+                            last: p.last_seen.map(|t| t.timestamp()).unwrap_or(0),
+                        }),
                         Event::ChatPresence(p) => Some(BotEv::Typing {
                             chat: p.source.chat.to_string(),
                             sender: p.source.sender.to_string(),
@@ -1486,6 +1539,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             Some(BotEv::Contact { jid: c.jid.to_string(), name, lid: a.lid_jid.clone(), pn: a.pn_jid.clone() })
                         }
                         Event::Disconnected(_) => Some(BotEv::Disconnected),
+                        Event::StreamReplaced(_) => Some(BotEv::Elsewhere),
                         Event::PairError(e) => Some(BotEv::PairError(format!("{e:?}"))),
                         Event::PairingCodeError(e) => Some(BotEv::PairError(format!("{e:?}"))),
                         _ => None,
@@ -1541,6 +1595,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                 }
             });
         }
+        // "Hide that I'm online": DarkHub never announces you as available (WhatsApp would otherwise
+        // show you online whenever it's connected, around the clock, and stop the phone's notifications).
+        let hidden = store.hides_online();
+        client.set_presence_policy(if hidden { whatsapp_rust::PresencePolicy::Manual } else { whatsapp_rust::PresencePolicy::Automatic });
         let mut handle = Some(bot.spawn());
         let mut restart = false;
         let mut wipe = false;
@@ -1562,6 +1620,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         let mut waiting_notes: Vec<(String, u64, String, Instant)> = Vec::new();
         // Receipts that came before their message: (chat, id, level, reader, at, since).
         let mut early_receipts: Vec<(String, String, u8, String, i64, Instant)> = Vec::new();
+        // People's online status (online now, last seen) and whose is being watched on this connection.
+        let mut seen: HashMap<String, (bool, i64)> = HashMap::new();
+        let mut watched: std::collections::HashSet<String> = std::collections::HashSet::new();
 
         loop {
             tokio::select! {
@@ -1598,10 +1659,21 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                             shown = PAGE;
                             js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat, shown), "more": store.has_more(&chat, shown) }));
+                            // Online / last seen, for one-to-one chats: what's known now, then live.
+                            js(&sink, "presence", presence_json(&chat, seen.get(&chat)));
+                            watch_presence(&client, &mut watched, &chat);
                             open = Some(chat);
                             list_dirty = true;
                             send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::ShowOnline(show) => {
+                            if show { store.prefs.remove("online"); } else { store.prefs.insert("online".into(), "hidden".into()); }
+                            dirty_since.get_or_insert_with(Instant::now);
+                            client.set_presence_policy(if show { whatsapp_rust::PresencePolicy::Automatic } else { whatsapp_rust::PresencePolicy::Manual });
+                            let c = client.clone();
+                            tokio::spawn(async move { let _ = if show { c.presence().set_available().await } else { c.presence().set_unavailable().await }; });
+                            js(&sink, "prefs", serde_json::json!(store.prefs));
                         }
                         Cmd::ChatAction { chat, action, hours } => {
                             let chat = store.canonical(&chat);
@@ -2089,6 +2161,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                         }
                         Cmd::Typing { chat, on } => {
+                            // "typing…" would show you're there: not sent while you're hidden.
+                            if store.hides_online() { continue }
                             let chat = store.canonical(&chat);
                             let Ok(jid) = chat.parse::<Jid>() else { continue };
                             let c = client.clone();
@@ -2172,6 +2246,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 break;
                             }
                         }
+                        // Already connected here.
+                        Cmd::UseHere => {}
                         Cmd::UseQr => {
                             phone = None;
                             restart = true;
@@ -2224,6 +2300,14 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         BotEv::Connected => {
                             blocklist_at = None;
+                            // Hidden: say "not here" once, so an earlier "online" doesn't linger.
+                            if store.hides_online() {
+                                let c = client.clone();
+                                tokio::spawn(async move { let _ = c.presence().set_unavailable().await; });
+                            }
+                            // Their online status for the chat that's open, watched again on the new connection.
+                            watched.clear();
+                            if let Some(o) = &open { watch_presence(&client, &mut watched, o); }
                             let mine: Vec<String> = [client.pn(), client.lid()].into_iter().flatten().map(|j| bare(&j.to_string())).collect();
                             if !mine.is_empty() && mine != store.me {
                                 store.me = mine;
@@ -2247,6 +2331,11 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 tokio::time::sleep(Duration::from_secs(20)).await;
                                 let _ = tx.send(BotEv::CheckContacts);
                             });
+                        }
+                        BotEv::Elsewhere => {
+                            store.elsewhere = true;
+                            restart = true;
+                            break;
                         }
                         BotEv::Disconnected => {
                             if status["state"] == "ready" {
@@ -2458,6 +2547,14 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 list_dirty = true;
                                 send_unread(&sink, &store);
                                 dirty_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        BotEv::Presence { from, online, last } => {
+                            let who = store.canonical(&from);
+                            let prev = seen.get(&who).map(|p| p.1).unwrap_or(0);
+                            seen.insert(who.clone(), (online, if last > 0 { last } else { prev }));
+                            if open.as_deref() == Some(who.as_str()) {
+                                js(&sink, "presence", presence_json(&who, seen.get(&who)));
                             }
                         }
                         BotEv::Typing { chat, sender, on } => {
@@ -2794,6 +2891,22 @@ fn fetch_group(client: &Arc<Client>, tx: &UnboundedSender<BotEv>, chat: String) 
             let _ = tx.send(BotEv::Group { chat, subject: meta.subject.clone(), desc: meta.description.clone(), members, ephemeral });
         }
     });
+}
+
+/// Asks WhatsApp for someone's online status (once per connection). Only people, not groups.
+fn watch_presence(client: &Arc<Client>, watched: &mut std::collections::HashSet<String>, chat: &str) {
+    if !(chat.ends_with("@s.whatsapp.net") || chat.ends_with("@lid")) || !watched.insert(chat.to_string()) {
+        return;
+    }
+    let Ok(jid) = chat.parse::<Jid>() else { return };
+    let c = client.clone();
+    tokio::spawn(async move { let _ = c.presence().subscribe(jid).await; });
+}
+
+/// The page's online line for a chat: `{chat, online, last}` (last 0: not shared, or not known yet).
+fn presence_json(chat: &str, p: Option<&(bool, i64)>) -> serde_json::Value {
+    let (online, last) = p.copied().unwrap_or((false, 0));
+    serde_json::json!({ "chat": chat, "online": online, "last": last })
 }
 
 /// Receipts that arrived before this message of yours: used now. Returns the message as stored.
@@ -3296,6 +3409,38 @@ mod tests {
         // Someone else's message is never ticked.
         store.add(p, false, Msg { id: "in".into(), from_me: false, ..Default::default() }, false);
         assert_eq!(store.apply_receipt(p, "in", 3, p, 5), None);
+    }
+
+    #[test]
+    fn hiding_online_status() {
+        use super::*;
+        assert!(matches!(command(&serde_json::json!({ "t": "native", "a": "online", "show": false })), Some(Cmd::ShowOnline(false))));
+        assert!(matches!(command(&serde_json::json!({ "t": "native", "a": "online", "show": true })), Some(Cmd::ShowOnline(true))));
+        let mut store = Store::default();
+        assert!(!store.hides_online());
+        store.prefs.insert("online".into(), "hidden".into());
+        assert!(store.hides_online());
+        // The page's line: last seen when known, nothing when not shared.
+        assert_eq!(presence_json("1@s.whatsapp.net", Some(&(false, 1700000000))), serde_json::json!({ "chat": "1@s.whatsapp.net", "online": false, "last": 1700000000 }));
+        assert_eq!(presence_json("1@s.whatsapp.net", None)["last"], 0);
+    }
+
+    #[test]
+    fn link_in_use_elsewhere_is_remembered() {
+        use super::*;
+        // "Use it here" from the page.
+        assert!(matches!(command(&serde_json::json!({ "t": "native", "a": "usehere" })), Some(Cmd::UseHere)));
+        // Kept across restarts (so this copy doesn't take the link back by itself), absent when false.
+        let dir = std::env::temp_dir().join(format!("darkhub-elsewhere-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("store.json");
+        let mut s = Store::default();
+        s.save(&path);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("elsewhere"));
+        s.elsewhere = true;
+        s.save(&path);
+        assert!(Store::load(&path).elsewhere);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
