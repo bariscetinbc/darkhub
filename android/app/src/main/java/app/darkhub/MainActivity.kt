@@ -43,6 +43,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
@@ -241,8 +242,12 @@ class MainActivity : Activity() {
         val owner = loaded.values.firstOrNull { it.view === parent } ?: return false
         val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
         val popup = makeWebView()
-        popup.settings.userAgentString = parent.settings.userAgentString
-        popup.webViewClient = WebClient(service(owner.account.service), popup = true)
+        val svc = service(owner.account.service)
+        // A computer-mode site's sign-in window is a computer too: with only the browser name copied,
+        // its hidden device hints still said "Android phone", and Teams then offered its phone app
+        // ("Download Microsoft Teams") after signing in.
+        if (svc.desktop) desktopMode(popup) else popup.settings.userAgentString = parent.settings.userAgentString
+        popup.webViewClient = WebClient(svc, popup = true)
         // Hidden until it shows a real page: sites also open empty windows to script in the background,
         // which mustn't cover the account with a black screen.
         popup.visibility = View.INVISIBLE
@@ -465,6 +470,13 @@ class MainActivity : Activity() {
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(view.settings, emptySet())
+        }
+        // What the page's own scripts can ask agrees with the computer's name: no touch screen, an
+        // ordinary PC processor (an ARM phone's says "Linux aarch64") and a laptop-sized screen, before
+        // any of the site's code runs.
+        // Touches still work; the site just lays itself out for a computer.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(view, COMPUTER_JS, setOf("*"))
         }
     }
 
@@ -1052,6 +1064,14 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** For computer-mode sites, run before their own scripts in every page and frame. */
+        const val COMPUTER_JS = "(() => { try { const n = Navigator.prototype;" +
+            " Object.defineProperty(n, 'maxTouchPoints', { get: () => 0, configurable: true });" +
+            " Object.defineProperty(n, 'platform', { get: () => 'Linux x86_64', configurable: true });" +
+            " const s = Screen.prototype, px = { width: 1366, height: 768, availWidth: 1366, availHeight: 728 };" +
+            " for (const k in px) Object.defineProperty(s, k, { get: () => px[k], configurable: true });" +
+            " } catch (e) {} })();"
+
         /** The first message notification number: above the background notification's (KeepAlive.ID). */
         const val FIRST_NOTE = 500_000
 

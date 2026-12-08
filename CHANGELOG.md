@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.1 (2026-12-08)
+
+Phone: Teams stays Teams after signing in.
+
+- **No more "Download Microsoft Teams" after signing in**: the sign-in windows Teams opens only took
+  over the computer's browser name, while their hidden device hints still said "Android phone", so
+  Teams offered its phone app. They now get the whole computer identity, like the account itself.
+- Computer-mode sites (Teams, Slack, Discord, Messenger, Google Chat) also see what a computer shows
+  to the page's own scripts: no touch screen, a PC processor and a laptop-sized screen. Touch still
+  works as before.
+
 ## 3.1.0 (2026-12-07)
 
 Favorites, and phone notifications that stay with their own chat.
