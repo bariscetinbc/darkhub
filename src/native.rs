@@ -34,6 +34,7 @@ pub enum Update {
     /// `chat`: which chat it's about, so a phone keeps one notification per chat (never per name:
     /// two chats can show the same name, like two "Unknown number"s).
     Notify {
+        #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // clicks open the chat on Linux
         nid: u64,
         #[allow(dead_code)] // read by the phone app only
         chat: String,
@@ -100,8 +101,14 @@ pub enum Cmd {
     UseHere,
     /// Whether others see you online (and typing) while DarkHub is open.
     ShowOnline(bool),
+    /// The phone's whole contact list for the page; `true` fetches it from the phone again first.
+    Contacts(bool),
+    /// Get every older message from the phone: one chat, or all chats when empty; or stop.
+    Backfill { chat: String, stop: bool },
+    #[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
     Logout,
     /// Log out and stop: the account is being removed.
+    #[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
     Forget,
     Shutdown,
 }
@@ -163,12 +170,16 @@ pub fn command(v: &serde_json::Value) -> Option<Cmd> {
             (_, Some("qr")) => Cmd::UseQr,
             (_, Some("usehere")) => Cmd::UseHere,
             (_, Some("online")) => Cmd::ShowOnline(v["show"].as_bool().unwrap_or(true)),
+            (_, Some("contacts")) => Cmd::Contacts(v["sync"].as_bool().unwrap_or(false)),
+            (_, Some("backfill")) => Cmd::Backfill { chat: s("chat"), stop: v["stop"].as_bool().unwrap_or(false) },
                         _ => return None,
     })
 }
 
-/// Messages kept per chat on this computer.
-const KEEP_PER_CHAT: usize = 2000;
+/// Messages kept per chat on this computer (enough for a chat's whole history from the phone).
+const KEEP_PER_CHAT: usize = 30_000;
+/// Older messages asked from the phone at a time (what WhatsApp's own apps ask for).
+const HISTORY_STEP: i32 = 50;
 /// Messages shown when a chat opens; "Show older messages" adds this many more from the phone's copy.
 const PAGE: usize = 150;
 
@@ -399,6 +410,10 @@ struct Store {
     /// The address book has been fetched once for this link.
     #[serde(default)]
     contacts_synced: bool,
+    /// The whole address book has been fetched again from the phone for this link (lists from
+    /// before could miss people).
+    #[serde(default)]
+    contacts_full: bool,
     /// This account's own addresses (phone number and hidden id).
     #[serde(default)]
     me: Vec<String>,
@@ -451,14 +466,7 @@ impl Store {
         let tmp = path.with_extension("tmp");
         let written = {
             use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&tmp)
-                .and_then(|mut f| f.write_all(text.as_bytes()))
+            create_private(&tmp).and_then(|mut f| f.write_all(text.as_bytes()))
         };
         if written.is_ok() {
             let _ = std::fs::rename(tmp, path);
@@ -619,7 +627,7 @@ impl Store {
         serde_json::Value::Array(
             chats
                 .iter()
-                .take(500)
+                .take(3000)
                 .map(|c| {
                     let last = c.messages.last();
                     serde_json::json!({
@@ -629,6 +637,29 @@ impl Store {
                         "pinned": c.pinned != 0, "muted": c.muted(), "archived": c.archived, "marked": c.marked_unread,
                         "ephemeral": c.ephemeral, "avatar": self.avatar_url(&c.id),
                     })
+                })
+                .collect(),
+        )
+    }
+
+    /// Everyone saved in the phone's contacts, by name: one entry per person.
+    fn contacts_json(&self) -> serde_json::Value {
+        let mut people: HashMap<String, String> = HashMap::new();
+        for (addr, name) in &self.contacts {
+            let id = self.canonical(addr);
+            if id == STATUS || self.is_me(&id) || self.hidden(&id) || name.trim().is_empty() {
+                continue;
+            }
+            people.entry(id).or_insert_with(|| name.trim().to_string());
+        }
+        let mut list: Vec<(String, String)> = people.into_iter().collect();
+        list.sort_by_cached_key(|(id, n)| (n.to_lowercase(), id.clone()));
+        serde_json::Value::Array(
+            list.into_iter()
+                .map(|(id, name)| {
+                    let phone = id.strip_suffix("@s.whatsapp.net").map(|n| format!("+{n}")).unwrap_or_default();
+                    let chat = self.chats.get(&id).is_some_and(|c| !c.messages.is_empty());
+                    serde_json::json!({ "id": id, "name": name, "phone": phone, "chat": chat, "avatar": self.avatar_url(&id) })
                 })
                 .collect(),
         )
@@ -1088,10 +1119,22 @@ async fn media_file(client: &Client, dir: &Path, m: &Msg) -> Result<PathBuf, Str
 
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension("part");
-    std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?.write_all(data)?;
+    create_private(&tmp)?.write_all(data)?;
     std::fs::rename(tmp, path)
+}
+
+/// A new (or emptied) file only the person can read. Windows keeps files in the person's own
+/// profile folder private already.
+fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(path)
 }
 
 /// Text for a message, or a short label for the kinds this view doesn't draw.
@@ -1142,12 +1185,15 @@ enum BotEv {
     Disconnected,
     PairError(String),
     Message { chat: String, group: bool, push: String, msg: Msg },
-    History { chats: Vec<Chat>, names: Vec<(String, String)>, links: Vec<(String, String)> },
+    /// Old messages from the phone; `counts` is how many each chat's part held (before anything
+    /// DarkHub can't show was left out), which tells when the phone has nothing older.
+    History { chats: Vec<Chat>, names: Vec<(String, String)>, links: Vec<(String, String)>, counts: Vec<(String, usize)> },
     /// A saved contact: address, name, and its hidden id / phone number when given.
     Contact { jid: String, name: String, lid: Option<String>, pn: Option<String> },
     Groups(Vec<(String, String)>),
     Links(Vec<(String, String)>),
-    ContactsSynced,
+    /// The address book was fetched again from the phone (false: it couldn't be).
+    ContactsSynced(bool),
     CheckContacts,
     /// A message's sender seen under both a hidden id and a phone number.
     SeenAs(String, String),
@@ -1182,8 +1228,10 @@ enum BotEv {
 fn history_from(hs: &wa::HistorySync) -> BotEv {
     let mut chats = Vec::new();
     let mut names: Vec<(String, String)> = Vec::new();
+    let mut counts = Vec::new();
     for conv in &hs.conversations {
         let id = conv.id.clone();
+        counts.push((id.clone(), conv.messages.len()));
         let group = id.ends_with("@g.us");
         let name = conv.name.clone().or_else(|| conv.display_name.clone()).unwrap_or_default();
         let mut chat = Chat {
@@ -1266,7 +1314,7 @@ fn history_from(hs: &wa::HistorySync) -> BotEv {
             links.push((conv.id.clone(), other.clone()));
         }
     }
-    BotEv::History { chats, names, links }
+    BotEv::History { chats, names, links, counts }
 }
 
 /// One native account's connection.
@@ -1312,6 +1360,7 @@ fn js(sink: &Sink, call: &str, arg: serde_json::Value) {
 async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<Cmd>) {
     let _ = std::fs::create_dir_all(&dir);
     // The link keys and messages are for this person only.
+    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
@@ -1356,6 +1405,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         let chat = store.canonical(&chat);
                         js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat, 60), "more": false }));
                     }
+                    Some(Cmd::Contacts(_)) => js(&sink, "contacts", serde_json::json!({ "list": store.contacts_json(), "syncing": false })),
                     Some(_) => js(&sink, "toast", serde_json::json!("This WhatsApp link is in use on another device. Tap “Use it here” first.")),
                 }
             }
@@ -1385,7 +1435,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         let t6 = etx.clone();
         let mut builder = Bot::builder()
             .with_backend(backend)
-            .with_device_props(whatsapp_rust::wacore::store::DevicePropsOverride::new().with_os(name.clone()))
+            .with_device_props(full_history_props(&name))
             .on_qr_code(move |code, _timeout| {
                 let _ = t.send(BotEv::Qr(code));
                 async {}
@@ -1623,6 +1673,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
         // People's online status (online now, last seen) and whose is being watched on this connection.
         let mut seen: HashMap<String, (bool, i64)> = HashMap::new();
         let mut watched: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // "Get all history from the phone", while it runs.
+        let mut backfill: Option<Backfill> = None;
+        // The contact list is being fetched from the phone again.
+        let mut contacts_syncing = false;
 
         loop {
             tokio::select! {
@@ -1666,6 +1720,37 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             list_dirty = true;
                             send_unread(&sink, &store);
                             dirty_since.get_or_insert_with(Instant::now);
+                        }
+                        Cmd::Contacts(sync) => {
+                            if sync && !contacts_syncing {
+                                contacts_syncing = true;
+                                sync_contacts(&client, &side);
+                            }
+                            js(&sink, "contacts", serde_json::json!({ "list": store.contacts_json(), "syncing": contacts_syncing }));
+                        }
+                        Cmd::Backfill { chat, stop } => {
+                            if stop {
+                                if let Some(b) = backfill.take() {
+                                    js(&sink, "toast", serde_json::json!(format!("Stopped. {} older messages came from your phone.", b.got)));
+                                }
+                                js(&sink, "backfill", serde_json::json!({ "active": false }));
+                                continue;
+                            }
+                            let mut queue: Vec<&Chat> = store.chats.values().filter(|c| c.id != STATUS && !store.hidden(&c.id) && !c.messages.is_empty() && (chat.is_empty() || c.id == store.canonical(&chat))).collect();
+                            // The newest chats first: those are the ones people scroll back in.
+                            queue.sort_by_key(|c| std::cmp::Reverse(c.ts));
+                            let queue: std::collections::VecDeque<String> = queue.into_iter().map(|c| c.id.clone()).collect();
+                            if queue.is_empty() {
+                                js(&sink, "toast", serde_json::json!("No chats to fill in yet."));
+                                continue;
+                            }
+                            backfill = Some(Backfill { total: queue.len(), queue, ..Default::default() });
+                            if status["state"] == "ready" {
+                                next_backfill(&mut backfill, &store, &client, &sink);
+                            } else {
+                                // The next tick after connecting starts it.
+                                js(&sink, "toast", serde_json::json!("Waiting for the connection: history starts coming as soon as DarkHub is connected (keep your phone online)."));
+                            }
                         }
                         Cmd::ShowOnline(show) => {
                             if show { store.prefs.remove("online"); } else { store.prefs.insert("online".into(), "hidden".into()); }
@@ -2354,7 +2439,9 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             restart = true;
                             break;
                         }
-                        BotEv::History { chats, names, links } => {
+                        BotEv::History { chats, names, links, counts } => {
+                            // Where the chat being filled in stands before these messages are added.
+                            let before = backfill.as_ref().and_then(|b| b.current.as_ref()).map(|(c, oldest, _)| (c.clone(), *oldest));
                             for (id, n) in names {
                                 store.names.insert(bare(&id), n);
                             }
@@ -2392,6 +2479,27 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 if let Some(e) = store.chats.get_mut(&id) { e.ts = e.ts.max(c.ts); }
                             }
                             store.merge_links();
+                            if let (Some((chat, oldest)), Some(b)) = (before, backfill.as_mut()) {
+                                let part = counts.iter().filter(|(id, _)| store.canonical(id) == chat).map(|(_, n)| *n).max();
+                                if let Some(n) = part {
+                                    let older = store.chats.get(&chat).map(|c| c.messages.partition_point(|m| m.ts < oldest)).unwrap_or(0);
+                                    b.got += older;
+                                    if older > 0 && n >= HISTORY_STEP as usize {
+                                        // More may be there: ask again from the new oldest message.
+                                        ask_older(&client, &store, &chat);
+                                        let first = store.chats.get(&chat).and_then(|c| c.messages.first()).map(|m| m.ts).unwrap_or(oldest);
+                                        b.current = Some((chat, first, Instant::now()));
+                                    } else {
+                                        // The phone has nothing older for this chat.
+                                        b.current = None;
+                                    }
+                                    if b.current.is_none() {
+                                        next_backfill(&mut backfill, &store, &client, &sink);
+                                    } else {
+                                        backfill_progress(&sink, &store, backfill.as_ref());
+                                    }
+                                }
+                            }
                             if let Some(o) = &open {
                                 js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o, shown), "more": store.has_more(o, shown), "keep": true }));
                             }
@@ -2448,23 +2556,22 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                         }
                         BotEv::CheckContacts => {
-                            if store.contacts.is_empty() && !store.contacts_synced {
-                                // Linked before DarkHub read contact names: fetch the address book once.
-                                let (c, tx) = (client.clone(), side.clone());
-                                tokio::spawn(async move {
-                                    let asked = c.resync_app_state([WAPatchName::CriticalUnblockLow], AppStateResyncMode::Snapshot);
-                                    if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(120), asked).await {
-                                        let _ = tx.send(BotEv::ContactsSynced);
-                                    }
-                                });
-                            } else if !store.contacts.is_empty() && !store.contacts_synced {
-                                store.contacts_synced = true;
-                                dirty_since.get_or_insert_with(Instant::now);
+                            // The whole address book, fetched once per link (the names that come by
+                            // themselves after linking can leave people out).
+                            if !store.contacts_full && !contacts_syncing {
+                                contacts_syncing = true;
+                                sync_contacts(&client, &side);
                             }
                         }
-                        BotEv::ContactsSynced => {
-                            store.contacts_synced = true;
-                            dirty_since.get_or_insert_with(Instant::now);
+                        BotEv::ContactsSynced(done) => {
+                            contacts_syncing = false;
+                            if done {
+                                store.contacts_synced = true;
+                                store.contacts_full = true;
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
+                            refresh_names = true;
+                            js(&sink, "contacts", serde_json::json!({ "list": store.contacts_json(), "syncing": false, "done": done }));
                         }
                         BotEv::Reaction { chat, target, sender, emoji } => {
                             let chat = store.canonical(&chat);
@@ -2781,6 +2888,26 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             });
                         }
                     }
+                    // Disconnected: the request in flight is lost; that chat is asked again once connected.
+                    if status["state"] != "ready"
+                        && let Some(b) = backfill.as_mut()
+                        && let Some((chat, _, _)) = b.current.take()
+                    {
+                        b.queue.push_front(chat);
+                    }
+                    if status["state"] == "ready" && let Some(b) = backfill.as_mut() {
+                        match &b.current {
+                            // Not asked yet (it was waiting for the connection).
+                            None => next_backfill(&mut backfill, &store, &client, &sink),
+                            // No answer: the phone has nothing for it (or is offline); on to the next.
+                            Some((_, _, at)) if at.elapsed() > Duration::from_secs(25) => {
+                                b.current = None;
+                                b.silent += 1;
+                                next_backfill(&mut backfill, &store, &client, &sink);
+                            }
+                            _ => {}
+                        }
+                    }
                     if refresh_names {
                         refresh_names = false;
                         list_dirty = true;
@@ -2894,6 +3021,89 @@ fn fetch_group(client: &Arc<Client>, tx: &UnboundedSender<BotEv>, chat: String) 
 }
 
 /// Asks WhatsApp for someone's online status (once per connection). Only people, not groups.
+/// "Get all history from the phone": chats asked one at a time, [`HISTORY_STEP`] older messages a
+/// request, until the phone has nothing older for each.
+#[derive(Default)]
+struct Backfill {
+    /// Chats still to do, newest first.
+    queue: std::collections::VecDeque<String>,
+    total: usize,
+    /// The chat being asked for, its oldest message's time when asked, and when it was asked.
+    current: Option<(String, i64, Instant)>,
+    /// Older messages that came in.
+    got: usize,
+    /// Requests the phone didn't answer.
+    silent: usize,
+}
+
+/// Device props for a new link: it asks the phone for its whole history (a year of
+/// every chat, like WhatsApp's own computer app; older still comes on request), not just the
+/// recent messages a browser gets.
+fn full_history_props(os: &str) -> whatsapp_rust::wacore::store::DevicePropsOverride {
+    let mut history = whatsapp_rust::wacore::store::device::default_history_sync_config();
+    history.full_sync_days_limit = Some(365);
+    history.on_demand_ready = Some(true);
+    history.complete_on_demand_ready = Some(true);
+    whatsapp_rust::wacore::store::DevicePropsOverride::new()
+        .with_os(os.to_string())
+        .with_platform_type(wa::device_props::PlatformType::UWP)
+        .with_require_full_sync(true)
+        .with_history_sync_config(history)
+}
+
+/// Fetch the whole address book from the phone again; [`BotEv::ContactsSynced`] says how it went.
+fn sync_contacts(client: &Arc<Client>, side: &UnboundedSender<BotEv>) {
+    let (c, tx) = (client.clone(), side.clone());
+    tokio::spawn(async move {
+        let asked = c.resync_app_state([WAPatchName::CriticalUnblockLow], AppStateResyncMode::Snapshot);
+        let done = matches!(tokio::time::timeout(Duration::from_secs(120), asked).await, Ok(Ok(r)) if r.all_synced());
+        let _ = tx.send(BotEv::ContactsSynced(done));
+    });
+}
+
+/// Ask the phone for the messages before a chat's oldest one here.
+fn ask_older(client: &Arc<Client>, store: &Store, chat: &str) {
+    let Ok(jid) = chat.parse::<Jid>() else { return };
+    let Some(first) = store.chats.get(chat).and_then(|c| c.messages.first()).cloned() else { return };
+    let c = client.clone();
+    tokio::spawn(async move {
+        let _ = c.fetch_message_history(&jid, &first.id, first.from_me, first.ts * 1000, HISTORY_STEP).await;
+    });
+}
+
+/// Start on the next chat of "Get all history", or finish.
+fn next_backfill(backfill: &mut Option<Backfill>, store: &Store, client: &Arc<Client>, sink: &Sink) {
+    let Some(b) = backfill.as_mut() else { return };
+    if b.current.is_some() {
+        return;
+    }
+    while let Some(chat) = b.queue.pop_front() {
+        let Some(first) = store.chats.get(&chat).and_then(|c| c.messages.first()).map(|m| m.ts) else { continue };
+        ask_older(client, store, &chat);
+        b.current = Some((chat, first, Instant::now()));
+        break;
+    }
+    if b.current.is_none() {
+        let text = if b.got == 0 && b.silent >= b.total {
+            "Your phone sent no older messages. Keep WhatsApp open on your phone with the internet on, then try again.".to_string()
+        } else {
+            format!("Done: {} older messages came from your phone.", b.got)
+        };
+        js(sink, "toast", serde_json::json!(text));
+        js(sink, "backfill", serde_json::json!({ "active": false }));
+        *backfill = None;
+        return;
+    }
+    backfill_progress(sink, store, backfill.as_ref());
+}
+
+fn backfill_progress(sink: &Sink, store: &Store, backfill: Option<&Backfill>) {
+    let Some(b) = backfill else { return };
+    let name = b.current.as_ref().map(|(c, _, _)| store.display_name(c)).unwrap_or_default();
+    let done = b.total - b.queue.len() - usize::from(b.current.is_some());
+    js(sink, "backfill", serde_json::json!({ "active": true, "chat": name, "done": done, "total": b.total, "got": b.got }));
+}
+
 fn watch_presence(client: &Arc<Client>, watched: &mut std::collections::HashSet<String>, chat: &str) {
     if !(chat.ends_with("@s.whatsapp.net") || chat.ends_with("@lid")) || !watched.insert(chat.to_string()) {
         return;
@@ -3497,6 +3707,32 @@ mod tests {
 
     fn msg(id: &str, ts: i64) -> Msg {
         Msg { id: id.into(), text: "hi".into(), ts, ..Default::default() }
+    }
+
+    #[test]
+    fn contact_list_has_each_person_once_by_name() {
+        let mut s = Store::default();
+        assert!(s.link("11122233344455@lid", "4915550001@s.whatsapp.net"));
+        // Saved under both addresses: still one person, under the phone number.
+        s.contacts.insert("11122233344455@lid".into(), "Maya Weber".into());
+        s.contacts.insert("4915550001@s.whatsapp.net".into(), "Maya Weber".into());
+        s.contacts.insert("4930000002@s.whatsapp.net".into(), "anna".into());
+        s.contacts.insert("4930000003@s.whatsapp.net".into(), "  ".into());
+        s.add("4930000002@s.whatsapp.net", false, msg("a", 1), false);
+        let list = s.contacts_json();
+        let list = list.as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0]["name"].as_str(), list[0]["chat"].as_bool()), (Some("anna"), Some(true)));
+        assert_eq!(list[1]["id"], "4915550001@s.whatsapp.net");
+        assert_eq!((list[1]["phone"].as_str(), list[1]["chat"].as_bool()), (Some("+4915550001"), Some(false)));
+    }
+
+    #[test]
+    fn new_links_ask_the_phone_for_all_history() {
+        let props = full_history_props("DarkHub");
+        assert_eq!(props.require_full_sync, Some(true));
+        assert_eq!(props.history_sync_config.as_ref().and_then(|h| h.full_sync_days_limit), Some(365));
+        assert!("{\"t\":\"native\",\"a\":\"backfill\",\"chat\":\"\"}".parse::<serde_json::Value>().ok().and_then(|v| command(&v)).is_some_and(|c| matches!(c, Cmd::Backfill { stop: false, .. })));
     }
 
     #[test]

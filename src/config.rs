@@ -123,7 +123,7 @@ pub const SERVICES: &[Service] = &[
     },
     Service {
         id: "whatsapp-native", label: "WhatsApp (native)", url: "", mark: "N", color: "#00a884",
-        blurb: "No browser: WhatsApp's own connection, right in this window. Light and fast (Linux).", placeholder: "WhatsApp",
+        blurb: "No browser: WhatsApp's own connection, right in this window. Light and fast. On Windows and macOS its chats open in the Inbox.", placeholder: "WhatsApp",
         add_verb: "Add and link", reset_label: "Log out and link again", sign_in: &[], login_re: "", login_sel: "",
         steps: &[
             ("Open WhatsApp on your phone", " and go to Settings → Linked devices → Link a device."),
@@ -523,6 +523,13 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// The saved settings, or None when there are none or they can't be read (never the defaults:
+    /// for changing one thing without touching the rest).
+    #[cfg(any(not(target_os = "linux"), inbox_check))]
+    pub fn load_saved() -> Option<Self> {
+        std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str::<Settings>(&s).ok())
+    }
+
     pub fn save(&self) {
         let path = Self::path();
         if let Some(parent) = path.parent() {
@@ -577,7 +584,7 @@ impl AccountStatus {
     pub fn path(id: u32) -> PathBuf {
         account_dir(id).join("status.json")
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(not(target_os = "linux"), inbox_check))]
     pub fn load(id: u32) -> Option<Self> {
         std::fs::read_to_string(Self::path(id))
             .ok()
@@ -752,6 +759,27 @@ pub fn instance_running(name: &str) -> bool {
 pub fn claim_instance(name: &str) {
     let _ = std::fs::create_dir_all(data_dir());
     let _ = std::fs::write(pid_file(name), std::process::id().to_string());
+}
+
+/// A window that says every few seconds that it's running (the Inbox): unlike a process id, this
+/// can't go stale when the computer shut down or the window crashed.
+#[cfg(any(not(target_os = "linux"), inbox_check))]
+pub fn heartbeat(name: &str) {
+    let _ = std::fs::create_dir_all(data_dir());
+    let _ = std::fs::write(data_dir().join(format!("{name}.alive")), now_secs().to_string());
+}
+
+#[cfg(any(not(target_os = "linux"), inbox_check))]
+pub fn heartbeat_fresh(name: &str) -> bool {
+    std::fs::read_to_string(data_dir().join(format!("{name}.alive")))
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .is_some_and(|t| now_secs().saturating_sub(t) <= 6)
+}
+
+#[cfg(any(not(target_os = "linux"), inbox_check))]
+pub fn heartbeat_stop(name: &str) {
+    let _ = std::fs::remove_file(data_dir().join(format!("{name}.alive")));
 }
 
 pub fn release_instance(name: &str) {

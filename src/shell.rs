@@ -8,6 +8,7 @@
 use crate::config::{self, Account, AccountStatus, CloseBehavior, DownloadBehavior, Settings, ThemeChoice};
 use crate::theme::{self, Palette, AVATARS};
 use crate::chromium;
+use crate::pages::{account_favorites, escape, hex, hub_page, merge_favorites, native_html, native_vars};
 use crate::native;
 use crate::tray::{SharedTray, Tray, TrayAction, Waker};
 use crate::web;
@@ -138,10 +139,6 @@ impl Page {
     }
 }
 
-fn hex(c: theme::Color32) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
-}
-
 fn initial(name: &str) -> String {
     name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into())
 }
@@ -153,10 +150,6 @@ fn palette_for(s: &Settings) -> Palette {
         c => c,
     };
     web::theme_palette_static(choice, s.accent)
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 /// The account bar, drawn as a small local page so it sits right beside WhatsApp.
@@ -434,28 +427,6 @@ setTimeout(() => pin.focus(), 100);
         win = hex(p.window), text = hex(p.text), sec = hex(p.secondary), out = hex(p.outline), panel = hex(p.panel),
         acc = hex(p.accent), on = hex(p.on_accent), danger = hex(p.danger)
     )
-}
-
-/// Colours of a native WhatsApp account's page, as CSS variables.
-fn native_vars(p: &Palette) -> serde_json::Value {
-    serde_json::json!({
-        "--window": hex(p.window), "--panel": hex(p.panel), "--surface": hex(p.surface),
-        "--surface-hover": hex(p.surface_hover), "--surface-active": hex(p.surface_active),
-        "--outline": hex(p.outline), "--text": hex(p.text), "--secondary": hex(p.secondary), "--dim": hex(p.dim),
-        "--accent": hex(p.accent), "--on": hex(p.on_accent), "--danger": hex(p.danger), "--warning": hex(p.warning),
-        "--chat": hex(p.chat), "--bubble-out": hex(p.bubble_out),
-    })
-}
-
-/// A native WhatsApp account's page: linking (QR code or phone code), chats and messages.
-fn native_html(pal: &Palette, acc: &Account) -> String {
-    let vars: String = native_vars(pal)
-        .as_object()
-        .map(|o| o.iter().map(|(k, v)| format!("{k}:{};", v.as_str().unwrap_or(""))).collect())
-        .unwrap_or_default();
-    include_str!("native.html")
-        .replacen("/*VARS*/", &vars, 1)
-        .replacen("<span id=\"acctName\">WhatsApp</span>", &format!("<span id=\"acctName\">{}</span>", escape(&acc.name)), 1)
 }
 
 fn demo_settings() -> (Settings, HashMap<u32, u32>) {
@@ -1606,10 +1577,24 @@ impl Shell {
                       e.src = URL.createObjectURL(b); document.body.appendChild(e); }, (err) => rep({via: "blob", tag, fetch: String(err)})); } })()"#);
             }
         }
+        // Favourites chosen in this account's own chat list: kept with everyone's, and the inbox shows them.
+        if v["t"] == "favorites" {
+            let chats: Vec<String> = v["chats"].as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            let list = merge_favorites(&self.settings.favorites, id, &chats);
+            if list != self.settings.favorites {
+                let mut new = self.settings.clone();
+                new.favorites = list;
+                self.apply_settings(new, true);
+                self.hub_accounts();
+            }
+            return;
+        }
         let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
         if v["t"] == "ready"
             && let Some(view) = self.views.get(&id)
         {
+            let favs = serde_json::json!(account_favorites(&self.settings.favorites, id));
+            let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.favorites && zdNative.favorites({favs})"));
             let _ = view.webview.evaluate_script(&format!(
                 "window.zdNative && (zdNative.density({}), zdNative.chatOnly && zdNative.chatOnly({}), zdNative.sounds && zdNative.sounds({}))",
                 serde_json::json!(self.settings.density),
@@ -2086,6 +2071,11 @@ impl Shell {
                     new.favorites = list;
                     self.apply_settings(new, true);
                     self.hub_accounts();
+                    // Each account's own chat list shows its favourites too.
+                    for (id, view) in self.views.iter().filter(|(_, v)| v.native.is_some()) {
+                        let favs = serde_json::json!(account_favorites(&self.settings.favorites, *id));
+                        let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.favorites && zdNative.favorites({favs})"));
+                    }
                 }
             }
             _ => {}
@@ -2876,28 +2866,6 @@ fn find_dictionaries() -> Vec<String> {
 
 /// The inbox page (shared with the phone app), in this window's colours. `pane`: the narrow
 /// unified chat list beside the open chat, instead of the full-page inbox.
-fn hub_page(p: &Palette, pane: bool) -> String {
-    let vars = format!(
-        ":root{{--bg:{};--panel:{};--surface:{};--hover:{};--active:{};--line:{};--text:{};--sec:{};--dim:{};--accent:{};--on:{};--danger:{}}}",
-        hex(p.window), hex(p.panel), hex(p.surface), hex(p.surface_hover), hex(p.surface_active), hex(p.outline),
-        hex(p.text), hex(p.secondary), hex(p.dim), hex(p.accent), hex(p.on_accent), hex(p.danger)
-    );
-    let desktop = r#"html,body{font-family:Inter,"Noto Sans",Ubuntu,sans-serif,"Noto Color Emoji"}nav{display:none!important}
-#app{max-width:860px;margin:0 auto}header{padding-top:22px}.row{cursor:pointer}.row:hover{background:var(--hover)}
-#sheet .panel{max-width:520px;margin:0 auto}main{padding-bottom:28px}.row.sel{background:var(--active)}"#;
-    let pane_css = if pane {
-        r#"html,body{background:var(--panel)}#app{max-width:none}header{padding:16px 14px 4px}header h1{font-size:20px}
-#search{margin:4px 12px 8px;height:40px;padding:0 14px 0 40px;font-size:14px;background-position:12px center;background-size:18px}#chips{padding:0 12px 8px}main{padding:0 6px 12px}
-.row{padding:8px;gap:10px}.av{flex-basis:44px;height:44px;font-size:17px}body{border-right:1px solid var(--line)}"#
-    } else {
-        ""
-    };
-    let bridge = format!(
-        "<script>window.hubBridge={{post:(s)=>window.ipc.postMessage('hub:'+s)}};window.zdDesktop=true;window.zdPane={pane};</script>"
-    );
-    include_str!("../android/app/src/main/assets/shell.html").replacen("</style>", &format!("{vars}{desktop}{pane_css}</style>{bridge}"), 1)
-}
-
 fn unified_html(p: &Palette) -> String {
     hub_page(p, true)
 }

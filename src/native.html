@@ -57,6 +57,17 @@ input, textarea { font: inherit; color: var(--text); }
   display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface, #1f2c34); color: var(--text, #e9edef);
   border: 1px solid var(--warning, #f5c542); box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 14px; line-height: 1.4; }
 #elsewhere b { display: block; }
+#backfill { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 39; width: min(560px, calc(100vw - 24px));
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--surface, #1f2c34); color: var(--secondary, #aebac1);
+  border: 1px solid var(--border, #2a3942); box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 13px; line-height: 1.4; }
+#backfill span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#backfill b { color: var(--text, #e9edef); }
+#backfill button { flex: 0 0 auto; min-height: 36px; padding: 6px 14px; border-radius: 18px; background: transparent; color: var(--accent, #00a884); border: 1px solid var(--accent, #00a884); font-weight: 600; }
+#ctQ { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border, #2a3942); background: var(--bg, #111b21); color: var(--text, #e9edef); font: inherit; }
+.ctbar { display: flex; gap: 8px; align-items: center; padding: 4px 8px 8px; color: var(--dim, #8696a0); font-size: 13px; }
+.ctbar span { flex: 1; }
+.ctbar button, .bfgo { min-height: 36px; padding: 6px 14px; border-radius: 18px; background: var(--accent, #00a884); color: var(--on, #fff); font-weight: 600; }
+.bfgo { margin: 4px 8px 12px; }
 #elsewhere span { flex: 1; min-width: 0; color: var(--secondary, #aebac1); }
 #elsewhere b { color: var(--text, #e9edef); }
 #elsewhere button { flex: 0 0 auto; min-height: 40px; padding: 8px 16px; border-radius: 20px; background: var(--accent, #00a884); color: var(--on, #fff); font-weight: 600; }
@@ -67,6 +78,17 @@ input, textarea { font: inherit; color: var(--text); }
 #list .chat { content-visibility: auto; contain-intrinsic-size: auto 66px; }
 .chat:hover { background: var(--surface-hover); }
 .chat.sel { background: var(--surface-active); }
+/* Favourites (like Beeper): round pictures above the chats, in the order they were added. */
+#favs { display: flex; gap: 2px; padding: 4px 2px 10px; overflow-x: auto; scrollbar-width: none; }
+#favs::-webkit-scrollbar { display: none; }
+.fav { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 0; border-radius: 14px; cursor: pointer; min-width: 0; position: relative; }
+.fav:hover { background: var(--surface-hover); }
+.fav.sel { background: var(--surface-active); }
+.fav .av { width: 52px; height: 52px; flex: 0 0 52px; font-size: 19px; }
+.fav .nm { max-width: 64px; font-size: 12px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fav.unread .nm { color: var(--text); font-weight: 600; }
+.fav .badge { position: absolute; top: 2px; right: 4px; border: 2px solid var(--panel); }
+.chat .star { color: #f5c542; margin-right: 3px; }
 .av { flex: 0 0 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   font-weight: 600; font-size: 18px; color: #fff; }
 .meta { flex: 1; min-width: 0; }
@@ -432,6 +454,7 @@ body.compact .msg.first { margin-top: 4px; }
 .hl { animation: hl 1.4s ease; }
 @keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
+<div id="backfill" class="hidden" role="status"><span id="bfText"></span><button id="bfStop">Stop</button></div>
 <div id="elsewhere" class="hidden" role="alert"><span><b>In use on another device</b>This WhatsApp link is open in another DarkHub. WhatsApp lets a linked device connect from one place at a time; your chats here are read-only until you take it back.</span><button id="useHere">Use it here</button></div>
 
 <div id="link">
@@ -565,6 +588,7 @@ function copyText(t) {
 $("code").onclick = () => { const c = $("code").textContent.replace(/[^0-9A-Za-z]/g, ""); if (c.length >= 8) copyText(c); };
 // Take the link back from the other device (it then shows the same notice there).
 $("useHere").onclick = () => { $("elsewhere").classList.add("hidden"); post({ t: "native", a: "usehere" }); };
+$("bfStop").onclick = () => post({ t: "native", a: "backfill", stop: true });
 $("toggle").onclick = () => {
   $("err").textContent = "";
   if (mode === "qr") { showMode("phone"); $("phone").focus(); }
@@ -600,9 +624,13 @@ function renderList() {
   }
   wantAvatars(shown.slice(0, 30));
   listShown = shown;
-  $("list").innerHTML = head + shown.map((c) => `<div class="chat${c.id === open ? " sel" : ""}${c.unread || c.marked ? " unread" : ""}" data-id="${esc(c.id)}">
+  // Favourites on top of All (not while searching or in the archive), one click away.
+  const favList = filter === "all" && !q && !inArchive ? favs.map((id) => chats.find((c) => c.id === id)).filter(Boolean) : [];
+  if (favList.length) wantAvatars(favList);
+  const strip = favList.length ? `<div id="favs">${favList.map((c) => `<div class="fav${c.id === open ? " sel" : ""}${c.unread || c.marked ? " unread" : ""}" data-id="${esc(c.id)}" title="${esc(c.name)}">${avatar(c)}<span class="nm">${esc(c.name.split(" ")[0] || c.name)}</span>${c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread}</span>` : ""}</div>`).join("")}</div>` : "";
+  $("list").innerHTML = head + strip + shown.map((c) => `<div class="chat${c.id === open ? " sel" : ""}${c.unread || c.marked ? " unread" : ""}" data-id="${esc(c.id)}">
     ${avatar(c)}
-    <div class="meta"><div class="row"><span class="name">${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
+    <div class="meta"><div class="row"><span class="name">${favs.includes(c.id) ? '<span class="star">★</span>' : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
     <div class="row"><span class="last">${draftOf(c.id) && c.id !== open ? `<span class="draft">Draft:</span> ${esc(draftOf(c.id))}` : (c.last_me ? "You: " : "") + esc(c.last || "")}</span><span class="icons">${(c.group ? !groupReads(c.id) : !readsOn(c.id)) ? `<span title="${c.group ? "No blue ticks in this group" : "No blue ticks for them: they see grey ticks when you read"}">🙈</span>` : ""}${reminderFor(c.id) ? `<span title="Reminder ${esc(whenAt(reminderFor(c.id).at))}">⏰</span>` : ""}${c.muted ? '<span title="Muted">🔕</span>' : ""}${c.pinned ? '<span title="Pinned">📌</span>' : ""}</span>${c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread}</span>` : c.marked ? `<span class="badge dot${c.muted ? " muted" : ""}" title="Marked as unread"></span>` : ""}</div></div></div>`).join("");
 }
 $("search").oninput = renderList;
@@ -700,8 +728,18 @@ $("list").addEventListener("scroll", () => {
 $("list").onclick = (e) => {
   const a = e.target.closest(".archrow");
   if (a) { inArchive = a.dataset.arch === "1"; renderList(); return; }
-  const el = e.target.closest(".chat"); if (el) openChat(el.dataset.id);
+  const el = e.target.closest(".chat, .fav"); if (el) openChat(el.dataset.id);
 };
+// Favourite chats of this account, kept by DarkHub with the other accounts' (the inbox shows them
+// all). Only where DarkHub keeps them (it says so by sending the list).
+let favs = [], favsOn = false;
+function setFav(id, on) {
+  favs = favs.filter((x) => x !== id);
+  if (on) favs.push(id);
+  post({ t: "favorites", chats: favs });
+  toast(on ? "Added to Favorites" : "Removed from Favorites");
+  renderList();
+}
 // The back arrow: on the phone it does what Android's Back does (with unified chat, back to the one
 // list); in a narrow window it closes the chat.
 $("backBtn").onclick = () => {
@@ -710,11 +748,12 @@ $("backBtn").onclick = () => {
 };
 // Right-click a chat: pin, mute, archive, mark as read or unread (synced with the phone).
 $("list").addEventListener("contextmenu", (e) => {
-  const el = e.target.closest(".chat"); if (!el) return;
+  const el = e.target.closest(".chat, .fav"); if (!el) return;
   e.preventDefault();
   const c = chats.find((x) => x.id === el.dataset.id); if (!c) return;
   popFor = { chat: c.id };
   let h = '<div class="menu">';
+  if (favsOn) h += favs.includes(c.id) ? '<button data-fav="0">☆ Remove from Favorites</button>' : '<button data-fav="1">★ Add to Favorites</button>';
   h += c.pinned ? '<button data-chat="unpin">Unpin</button>' : '<button data-chat="pin">Pin to the top</button>';
   h += c.muted ? '<button data-chat="unmute">Unmute</button>'
     : '<button data-chat="mute" data-hours="8">Mute for 8 hours</button><button data-chat="mute" data-hours="168">Mute for a week</button><button data-chat="mute" data-hours="0">Mute always</button>';
@@ -729,7 +768,7 @@ $("list").addEventListener("contextmenu", (e) => {
 });
 $("listMore").onclick = (e) => {
   e.stopPropagation(); popFor = {};
-  showPop($("listMore"), `<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button><button data-menu="searchall">Search all messages…</button><button data-menu="starred">Starred messages</button><button data-menu="status">Status updates</button><button data-menu="scheduled">Scheduled messages</button><button data-menu="blueticks">Blue ticks…</button><button data-menu="online">Online status…</button><button data-menu="privacy">${document.body.classList.contains("privacy") ? "Turn privacy blur off" : "Privacy blur"} (Ctrl+Shift+B)</button></div>`, true);
+  showPop($("listMore"), `<div class="menu"><button data-menu="readall">Mark all as read</button><button data-menu="archived">Archived chats</button><button data-menu="switch">Go to a chat… (Ctrl+K)</button><button data-menu="contacts">Contacts</button><button data-menu="history">Get all history from phone…</button><button data-menu="searchall">Search all messages…</button><button data-menu="starred">Starred messages</button><button data-menu="status">Status updates</button><button data-menu="scheduled">Scheduled messages</button><button data-menu="blueticks">Blue ticks…</button><button data-menu="online">Online status…</button><button data-menu="privacy">${document.body.classList.contains("privacy") ? "Turn privacy blur off" : "Privacy blur"} (Ctrl+Shift+B)</button></div>`, true);
 };
 
 let msgs = {}, cache = {}, asked = new Set(), replyTo = null, editing = null, typingOff = null, lastTyping = 0;
@@ -737,7 +776,7 @@ function openChat(id) {
   if (open && open !== id) { stopTyping(); saveDraft(); }
   closeFind();
   open = id; msgs = {}; cache = {}; asked = new Set(); wantPlay = new Set(); cancelBar(); closeViewer(); forgetBlobs();
-  const c = chats.find((x) => x.id === id);
+  const c = chats.find((x) => x.id === id) || contactList.find((x) => x.id === id);
   $("welcome").classList.add("hidden"); $("convo").classList.remove("hidden");
   document.body.classList.add("chat-open");
   $("title").textContent = c ? c.name : id; $("typing").textContent = ""; $("seen").textContent = "";
@@ -3508,6 +3547,7 @@ pop.addEventListener("click", (e) => {
   }
   if (b.dataset.sticker) { post({ t: "native", a: "sendsticker", chat: open, from: b.dataset.from, id: b.dataset.sticker }); sentSound(); closePop(); return; }
   if (b.dataset.remind && popFor.chat) { setReminder(popFor.chat, b.dataset.remind); closePop(); return; }
+  if (b.dataset.fav && popFor.chat) { const id = popFor.chat; closePop(); setFav(id, b.dataset.fav === "1"); return; }
   if (b.dataset.rr && popFor.chat) {
     const on = b.dataset.rr === "on", c = chats.find((x) => x.id === popFor.chat);
     setReads(popFor.chat, on, readDefault());
@@ -3549,13 +3589,16 @@ pop.addEventListener("click", (e) => {
   if (act === "scheduled") showScheduled();
   if (act === "archived") { inArchive = true; renderList(); }
   if (act === "switch") openSwitcher();
+  if (act === "contacts") showContacts();
+  if (act === "history") showHistory();
+  if (act === "fullhistory") post({ t: "native", a: "backfill", chat: open });
   if (act === "forward" && m) showForward(m);
   if (act === "export") post({ t: "native", a: "export", chat: open });
 });
 document.addEventListener("click", (e) => { if (!pop.contains(e.target)) closePop(); });
 $("moreBtn").onclick = (e) => {
   e.stopPropagation(); popFor = {};
-  showPop($("moreBtn"), `<div class="menu"><button data-menu="poll">Create poll…</button><button data-menu="quick">Quick replies…</button><button data-menu="older">Load older messages</button><button data-menu="export">Save chat as text file</button></div>`, true);
+  showPop($("moreBtn"), `<div class="menu"><button data-menu="poll">Create poll…</button><button data-menu="quick">Quick replies…</button><button data-menu="older">Load older messages</button><button data-menu="fullhistory">Get this chat's whole history</button><button data-menu="export">Save chat as text file</button></div>`, true);
 };
 
 $("msgs").addEventListener("click", (e) => {
@@ -3637,7 +3680,7 @@ function messageMenuAt(target, x, y) {
 }
 if (touchUi) {
   longPress($("msgs"), (t, x, y) => { if (!t.closest("a, video, audio")) messageMenuAt(t, x, y); });
-  longPress($("list"), (t, x, y) => { const el = t.closest(".chat"); if (el) el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: x, clientY: y })); });
+  longPress($("list"), (t, x, y) => { const el = t.closest(".chat, .fav"); if (el) el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: x, clientY: y })); });
   let sw = null;
   $("msgs").addEventListener("touchstart", (e) => {
     const b = e.target.closest(".msg"); sw = null;
@@ -3715,11 +3758,13 @@ function timerName(s) { const t = TIMERS.find((x) => x[0] === s); return t ? t[1
 
 // Ctrl+K: type a few letters of a chat's name and press Enter.
 let swAt = 0, swList = [];
-function openSwitcher() { $("switcher").classList.add("show"); $("swText").value = ""; swRender(); $("swText").focus(); }
+function openSwitcher() { if (!contactList.length) post({ t: "native", a: "contacts" }); $("switcher").classList.add("show"); $("swText").value = ""; swRender(); $("swText").focus(); }
 function closeSwitcher() { $("switcher").classList.remove("show"); }
 function swRender() {
   const q = $("swText").value.trim().toLowerCase();
-  swList = chats.filter((c) => !q || c.name.toLowerCase().includes(q)).sort((a, b) => {
+  const have = new Set(chats.map((c) => c.id));
+  const people = q ? contactList.filter((c) => !have.has(c.id) && (c.name.toLowerCase().includes(q) || c.phone.includes(q))).map((c) => ({ ...c, ts: 0 })) : [];
+  swList = chats.filter((c) => !q || c.name.toLowerCase().includes(q)).concat(people).sort((a, b) => {
     const as = a.name.toLowerCase().startsWith(q) ? 0 : 1, bs = b.name.toLowerCase().startsWith(q) ? 0 : 1;
     return as - bs || b.ts - a.ts;
   }).slice(0, 30);
@@ -3827,6 +3872,37 @@ function onlineHtml() {
     + `WhatsApp only shares last seen with people who share theirs: keep <b>Last seen</b> on Everyone or My contacts in WhatsApp's privacy settings on your phone. Hiding yourself here doesn't change that setting.</div>`;
 }
 function showOnline() { openPanel("Online status", onlineHtml()); }
+
+// Everyone saved in the phone's contacts: search, then tap to open (or start) the chat.
+let contactList = [], contactsSyncing = false;
+function contactsShown() { return $("panel").classList.contains("show") && $("panelTitle").textContent === "Contacts"; }
+function showContacts() {
+  openPanel("Contacts", `<div style="padding:0 8px 8px"><input id="ctQ" type="search" placeholder="Search name or number" autocomplete="off"></div><div class="ctbar"><span id="ctCount"></span><button data-ctsync>Reload from phone</button></div><div id="ctList"></div>`);
+  renderContacts();
+  post({ t: "native", a: "contacts" });
+  if (!touchUi) $("ctQ").focus();
+}
+function renderContacts() {
+  if (!contactsShown() || !$("ctList")) return;
+  const q = ($("ctQ").value || "").trim().toLowerCase();
+  const list = contactList.filter((c) => !q || c.name.toLowerCase().includes(q) || c.phone.replace(/\s/g, "").includes(q.replace(/\s/g, "")));
+  $("ctCount").textContent = contactsSyncing ? "Getting your contacts from the phone…" : `${contactList.length} contacts` + (q ? ` · ${list.length} found` : "");
+  $("ctList").innerHTML = list.length ? list.slice(0, 400).map((c) => `<div class="pitem" data-go="${esc(c.id)}">${avatar(c)}<div class="tx"><div class="a"><span>${esc(c.name)}</span></div><div class="b">${esc(c.phone || "")}${c.chat ? "" : (c.phone ? " · " : "") + "no messages yet"}</div></div></div>`).join("")
+    + (list.length > 400 ? `<div class="empty">Type a few letters to find the other ${list.length - 400}.</div>` : "")
+    : `<div class="empty">${contactsSyncing ? "Loading…" : q ? "No contact by that name or number." : "No contacts yet. Tap “Reload from phone” (your phone needs to be online)."}</div>`;
+  wantAvatars(list.slice(0, 60));
+}
+document.addEventListener("input", (e) => { if (e.target.id === "ctQ") renderContacts(); });
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-ctsync]")) { contactsSyncing = true; renderContacts(); post({ t: "native", a: "contacts", sync: true }); }
+  if (e.target.closest("[data-bfall]")) { closePanel(); post({ t: "native", a: "backfill", chat: "" }); }
+});
+function showHistory() {
+  openPanel("Get all history", `<div class="rrnote">DarkHub asks your phone for every older message, chat by chat, 50 at a time, until the phone has nothing older. `
+    + `It can take a long while with many chats; you can keep using DarkHub, and stop it any time.</div>`
+    + `<div class="rrnote">Keep WhatsApp open on your phone with the internet on while it runs. Your phone only sends what it still has: messages you deleted there, or that it never backed up, can't come.</div>`
+    + `<button class="bfgo" data-bfall>Start</button>`);
+}
 document.addEventListener("change", (e) => {
   if (e.target.id !== "onlineSel") return;
   const show = e.target.value === "show";
@@ -4135,6 +4211,19 @@ window.zdNative = {
   recording(d) {
     recordingUi(!!d.on);
     if (d.error) toast(d.error);
+  },
+  // This account's favourite chats, from DarkHub (also after they change in the inbox).
+  favorites(list) { favsOn = true; favs = (list || []).map(String); renderList(); },
+  contacts(d) {
+    contactList = d.list || [];
+    contactsSyncing = !!d.syncing;
+    if (d.done === false && contactsShown()) toast("Couldn't get your contacts from the phone just now. Check it's online and try again.");
+    renderContacts();
+    if ($("switcher").classList.contains("show")) swRender();
+  },
+  backfill(d) {
+    $("backfill").classList.toggle("hidden", !d.active);
+    if (d.active) $("bfText").innerHTML = `Getting history: <b>${esc(d.chat || "")}</b> · chat ${Math.min(d.done + 1, d.total)} of ${d.total} · ${d.got} older messages`;
   },
   presence(d) {
     if (d.chat !== open) return;

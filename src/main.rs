@@ -12,16 +12,18 @@
 //! darkhub --screenshot out.png  save a picture of the window and exit
 //! darkhub --settings [page]     the settings window (Windows and macOS)
 //! darkhub --webview <id>        one account's window (Windows and macOS)
+//! darkhub --inbox [--select <id>]  the inbox with every account's chats (Windows and macOS)
 
 mod config;
 #[cfg(not(target_os = "linux"))]
 mod icons;
 #[cfg(target_os = "linux")]
 mod chromium;
-#[cfg(target_os = "linux")]
 mod host;
-#[cfg(target_os = "linux")]
+#[cfg(any(not(target_os = "linux"), inbox_check))]
+mod inbox;
 mod native;
+mod pages;
 #[cfg(target_os = "linux")]
 mod shell;
 mod theme;
@@ -46,6 +48,9 @@ struct Args {
     settings_page: Option<String>,
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     webview: Option<u32>,
+    /// The inbox window (Windows and macOS): every account's chats in one list.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    inbox: bool,
 }
 
 fn parse_args() -> Args {
@@ -71,6 +76,7 @@ fn parse_args() -> Args {
                 i += 1;
             }
             "--hidden" | "--background" => a.hidden = true,
+            "--inbox" => a.inbox = true,
             "--settings" => {
                 let next = args.get(i + 1).filter(|s| !s.starts_with("--")).cloned();
                 if next.is_some() {
@@ -119,6 +125,16 @@ fn main() {
     let a = parse_args();
     if a.webview.is_none() {
         config::migrate_from_old_name();
+    }
+    if a.inbox {
+        if config::heartbeat_fresh("inbox") {
+            config::send_instance("inbox", &format!("show {}", a.select.unwrap_or(0)));
+            return;
+        }
+        if let Err(e) = inbox::run(a.select) {
+            fail(format!("couldn't open the inbox: {e}"));
+        }
+        return;
     }
     if let Some(id) = a.webview {
         if let Err(e) = web::run(id) {

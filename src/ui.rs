@@ -63,6 +63,8 @@ struct EditDialog {
     enabled: bool,
     user_agent: String,
     custom_mode: String,
+    /// Native WhatsApp (in the Inbox) instead of WhatsApp Web; chosen when adding.
+    native: bool,
 }
 
 struct FileEditor {
@@ -168,6 +170,10 @@ impl ZapApp {
         if self.demo {
             return self.status.get(&id).map(|s| s.pid != 0).unwrap_or(false);
         }
+        // Native accounts are open in the Inbox while it's running (its process id could be stale).
+        if self.settings.account(id).is_some_and(|a| a.is_native()) {
+            return config::heartbeat_fresh("inbox") && self.status.get(&id).is_some_and(|s| s.pid != 0);
+        }
         self.status.get(&id).map(|s| s.pid != 0 && pid_alive(s.pid)).unwrap_or(false)
     }
 
@@ -185,13 +191,13 @@ impl ZapApp {
             return;
         }
         let Some(acc) = self.settings.account(id) else { return };
-        if acc.is_native() {
-            self.toast("Native WhatsApp works in the Linux version for now. Add a regular WhatsApp account here.".to_string());
-            return;
-        }
         if !acc.enabled {
             let msg = format!("{} is turned off. Turn it on in its settings first.", acc.name);
             self.toast(msg);
+            return;
+        }
+        if acc.is_native() {
+            self.open_inbox(id);
             return;
         }
         self.settings.save();
@@ -203,6 +209,31 @@ impl ZapApp {
                 self.children.insert(id, child);
             }
             Err(e) => self.toast(format!("Couldn't open WhatsApp: {e}")),
+        }
+    }
+
+    /// The Inbox: every native WhatsApp account's chats in one list, favourites on top
+    /// (`id`: the account to show, 0 for the last one).
+    fn open_inbox(&mut self, id: u32) {
+        if self.demo {
+            return;
+        }
+        if config::heartbeat_fresh("inbox") {
+            config::send_instance("inbox", &format!("show {id}"));
+            return;
+        }
+        self.settings.save();
+        self.saved = self.settings.clone();
+        let started = std::env::current_exe().and_then(|exe| {
+            let mut c = std::process::Command::new(exe);
+            c.arg("--inbox");
+            if id != 0 {
+                c.arg("--select").arg(id.to_string());
+            }
+            c.spawn()
+        });
+        if let Err(e) = started {
+            self.toast(format!("Couldn't open the Inbox: {e}"));
         }
     }
 
@@ -323,6 +354,14 @@ impl ZapApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
+        // Favourites are chosen in the Inbox (its own process): take them from the saved settings,
+        // so saving here never undoes them.
+        if let Some(favorites) = Settings::load_saved().map(|s| s.favorites)
+            && favorites != self.saved.favorites
+        {
+            self.settings.favorites = favorites.clone();
+            self.saved.favorites = favorites;
+        }
         // Save settings when they changed.
         if self.settings != self.saved {
             let reopen = needs_reopen(&self.saved, &self.settings);
@@ -405,6 +444,7 @@ impl ZapApp {
             enabled: true,
             user_agent: "Default".into(),
             custom_mode: "inherit".into(),
+            native: false,
         });
     }
 
@@ -418,6 +458,7 @@ impl ZapApp {
                 enabled: a.enabled,
                 user_agent: a.user_agent.clone(),
                 custom_mode: a.custom_mode.clone(),
+                native: a.is_native(),
             });
         }
     }
@@ -845,6 +886,18 @@ impl ZapApp {
                     if resp.on_hover_text("Settings").clicked() {
                         self.view = if on { View::Account } else { View::Settings(Page::Appearance) };
                     }
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(68.0, 44.0), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().circle_filled(rect.center(), 19.0, pal.surface_active);
+                    }
+                    icons::paint(ui.painter(), rect.center(), Icon::Users, pal.secondary, 22.0);
+                    if resp.on_hover_text("Inbox: all native WhatsApp chats in one list, favourites on top").clicked() {
+                        if self.settings.accounts.iter().any(|a| a.enabled && a.is_native()) {
+                            self.open_inbox(0);
+                        } else {
+                            self.toast("Add a WhatsApp (native) account first: + in the bar on the left.".into());
+                        }
+                    }
                 });
             });
     }
@@ -1170,7 +1223,8 @@ impl ZapApp {
                                 if pill_button(ui, pal, "  Show chats  ", true).clicked() {
                                     config::send_command(acc.id, "show");
                                 }
-                                if pill_button(ui, pal, "  Unload  ", false).clicked() {
+                                // The Inbox keeps native accounts connected while it's open.
+                                if !acc.is_native() && pill_button(ui, pal, "  Unload  ", false).clicked() {
                                     self.close_account(acc.id);
                                 }
                             });
@@ -1819,6 +1873,9 @@ impl ZapApp {
                     }
                 });
                 ui.add_space(4.0);
+                if ed.id.is_none() {
+                    switch_row(ui, pal, "Native WhatsApp", "WhatsApp's own connection, no browser. Its chats open in the Inbox with your other native accounts, favourites on top.", &mut ed.native);
+                }
                 switch_row(ui, pal, "Turned on", "Off keeps the account but won't open it.", &mut ed.enabled);
                 switch_row(ui, pal, "Notifications", "Desktop notifications for this account.", &mut ed.notifications);
                 row(ui, pal, "Browser identity", "Change only if WhatsApp refuses to load.", |ui| {
@@ -1866,7 +1923,7 @@ impl ZapApp {
                             notifications: ed.notifications,
                             user_agent: ed.user_agent,
                             custom_mode: ed.custom_mode,
-                            service: "whatsapp".into(),
+                            service: if ed.native { config::NATIVE_SERVICE.into() } else { "whatsapp".into() },
                             engine: String::new(),
                             sound: String::new(),
                         });

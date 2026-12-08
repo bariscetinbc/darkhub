@@ -1,5 +1,33 @@
 # Changelog
 
+## 3.2.5 (2026-12-08)
+
+Favorites and the unified Inbox on Windows and macOS, your whole contact list, and all your message history from the phone.
+
+### Favorites and the unified inbox on every computer
+
+- **Windows and macOS** get the **Inbox**: every native WhatsApp account's chats in one list beside the
+  open chat, with **Favorites** on top like Beeper (right-click a chat → Add to Favorites), the same as
+  on Linux and the phone. Open it with the new Inbox button above Settings, or by opening a native
+  WhatsApp account. Native WhatsApp accounts can now be added there (the **Native WhatsApp** switch
+  when adding an account). Voice messages can't be recorded there yet.
+- **Each account's own chat list** (Linux, and the phone's chat page) shows its favorites on top too,
+  with ★ beside their names; adding or removing one there updates the unified inbox, and the other way
+  round.
+
+### Your whole contact list and message history from the phone
+
+- New **Contacts** (chat list menu): everyone saved in your phone's contacts who uses WhatsApp,
+  searchable by name or number; tap one to open the chat, or start one. **Reload from phone** fetches
+  the list again, and every existing link fetches the whole address book once by itself.
+  **Go to a chat… (Ctrl+K)** finds contacts you haven't written to yet as well.
+- New **Get all history from phone…** (chat list menu) and **Get this chat's whole history** (chat
+  menu): DarkHub asks your phone for every older message, chat by chat, until the phone has nothing
+  older, with a progress bar you can stop. Keep WhatsApp open on the phone while it runs.
+- Devices linked from now on ask the phone for a full year of every chat at once (like WhatsApp's
+  own computer app), instead of just recent messages; anything older comes with the above.
+- DarkHub now keeps up to 30,000 messages per chat (was 2,000) and lists up to 3,000 chats (was 500).
+
 ## 3.2.0 (2026-12-08)
 
 Online status, and one WhatsApp link in one place at a time.
