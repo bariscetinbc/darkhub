@@ -12,8 +12,8 @@ android {
         applicationId = "app.darkhub"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "3.2.5"
+        versionCode = 26
+        versionName = "3.3.0"
     }
 
     // One APK per processor: phones get only the arm64 engine (half the download); x86_64 is for emulators.
@@ -57,6 +57,8 @@ android {
 dependencies {
     // Newer browser-engine settings: the computer's device hints for Teams and other "computer mode" sites.
     implementation("androidx.webkit:webkit:1.12.1")
+    // Hands single files to other apps safely (FileProvider).
+    implementation("androidx.core:core:1.13.1")
 }
 
 // The chat page is the desktop app's own (src/native.html), so both look and work alike.

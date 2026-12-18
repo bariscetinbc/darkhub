@@ -1,5 +1,67 @@
 # Changelog
 
+## 3.3.0 (2026-12-18)
+
+A red and black icon, an Android app made for Android, All chats that shows every chat, and many error and security fixes.
+
+### A new icon
+
+- **Red and black**, the same on Linux, Windows, macOS and Android: in menus, windows, the task bar, the tray,
+  notifications and on the phone's home screen.
+- DarkHub.exe and the windows on Windows had no icon of their own; they do now. Notifications on the computer
+  show DarkHub's icon instead of a general one, and the tray's unread dot is white so it stands out.
+
+### All chats
+
+The Inbox and the list beside the chat, on every device.
+
+- **Every chat is there**: the list stopped at 400 chats; now it goes on as you scroll. Chats your phone
+  lists but whose messages never came over (even unread ones) were left out; they show too, with
+  "No messages on this device yet".
+- **Clicks always count**: a message arriving at the moment you clicked a chat could swallow the click.
+  The list now waits while you press, and only the chats that changed are drawn again, so pictures
+  don't flicker and the list stays where it is.
+- **Coming back keeps your place**: after opening a chat, All chats is as you left it (place, filter,
+  search) instead of starting over. Adding a favorite no longer reloads it either.
+- **Steady scrolling**: chats further down were given too much room until they came into view, so the list
+  and its scrollbar jumped while scrolling.
+- The filter buttons are no longer squashed when the list is long, and choosing one starts at its top.
+- A chat opened from the list while its account is still starting now opens once it's ready.
+
+### Made for Android
+
+The phone app no longer looks like the computer's page on a small screen. The computer's look is unchanged.
+
+- **Chats, Accounts and Settings** at the bottom; a round button starts a new chat (or adds an account),
+  and the search bar is the inbox's top bar.
+- **Android's own icons** instead of emoji in menus, sheets and buttons; nothing to tap is smaller than
+  48 dp; long menus, forms and the emoji panel come up from the bottom; settings are grouped cards.
+- The message box holds emoji and attach, with one round button that records or sends.
+- An account's own chat list, contacts, details, search and linking are full pages with a back arrow.
+- An icon that follows the phone's shape and theme, and DarkHub's own notification icon.
+
+### Errors fixed
+
+- **Contacts, starred messages, status, scheduled messages, blue ticks, online status and history** opened
+  from the chat list stayed hidden unless a chat was open. They show now, on every device.
+- Android: memory that grew with every update from WhatsApp until the phone closed DarkHub; a crash when Android
+  closes the process that draws pages; a crash at start when the accounts list was damaged; recording and opening files after
+  the app was closed and opened again.
+- Android: a reply typed in a notification while DarkHub wasn't running disappeared. The notification
+  now says it wasn't sent and keeps your words.
+- Removing an account and adding another right away could delete the new one's data.
+
+### Security
+
+- Pages that show your messages only run DarkHub's own script and load nothing from the internet.
+- Android: other apps can't have DarkHub's own files sent to a chat; files open one at a time through
+  Android's safe file sharing; websites can't open files on the phone, and ask before using the
+  microphone or camera; removing a web account also signs it out; nothing goes into phone-to-phone copies.
+- Computer: files that can run programs don't open with a click on a message (Save still works); a website
+  in the Chromium view only gets what Settings allows; settings and backups are readable only by
+  you; a backup with links to other places in it is refused; messages can't put links into notifications.
+- Three known weaknesses in a library DarkHub reads data with (serde_json) are closed by updating it.
+
 ## 3.2.5 (2026-12-08)
 
 Favorites and the unified Inbox on Windows and macOS, your whole contact list, and all your message history from the phone.

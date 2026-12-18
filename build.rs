@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Windows: puts the icon into DarkHub.exe.
 //! Linux: DarkHub finds Chromium's library (libcef.so, copied next to the program by the `cef`
 //! crate) in its own folder, and that copy is stripped of debugging data (1.5 GB → about 300 MB).
 
@@ -6,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    windows_icon();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }
@@ -38,6 +40,21 @@ fn main() {
         }
     }
 }
+
+/// Windows: the icon Explorer, the Start menu and the task bar show for DarkHub.exe is part of the file.
+#[cfg(windows)]
+fn windows_icon() {
+    println!("cargo:rerun-if-changed=assets/icon.ico");
+    winresource::WindowsResource::new()
+        .set_icon("assets/icon.ico")
+        .set("ProductName", "DarkHub")
+        .set("FileDescription", "DarkHub")
+        .compile()
+        .expect("DarkHub.exe needs its icon");
+}
+
+#[cfg(not(windows))]
+fn windows_icon() {}
 
 /// Chromium's runtime files, linked (or copied) from `from` into `to` when missing or changed.
 fn place_runtime(from: &Path, to: &Path) {

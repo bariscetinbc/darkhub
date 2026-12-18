@@ -355,8 +355,12 @@ pub(crate) fn notify(settings: &Settings, account_name: &str, title: &str, body:
         format!("{account_name}: new message")
     };
     let body = if settings.notify_preview { body.to_string() } else { "New message".into() };
+    // Linux desktops read a notification's text as simple HTML: a message must not be able to draw
+    // links or pictures in it.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let mut n = notify_rust::Notification::new();
-    n.appname(config::APP_NAME).summary(&summary).body(&body).icon("chat");
+    n.appname(config::APP_NAME).summary(&summary).body(&body).icon(&crate::appicon::file());
     if settings.notify_sound && sound != "none" {
         n.sound_name(if sound.is_empty() { "message-new-instant" } else { sound });
     }
@@ -425,6 +429,7 @@ pub fn run(id: u32) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let window = WindowBuilder::new()
+        .with_window_icon(crate::appicon::window_icon())
         .with_title(format!("{} — {}", account.name, config::APP_NAME))
         .with_inner_size(LogicalSize::new(1180.0, 800.0))
         .with_min_inner_size(LogicalSize::new(520.0, 480.0))

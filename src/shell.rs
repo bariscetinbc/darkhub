@@ -15,7 +15,7 @@ use crate::web;
 use gtk::cairo;
 use gtk::prelude::*;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
@@ -483,8 +483,14 @@ struct Shell {
     locked: bool,
     /// Last time the window had the focus (for locking after being away).
     last_active: Instant,
-    /// The "All unread" page is showing.
+    /// The inbox page (All chats) is showing.
     in_inbox: bool,
+    /// The spare page holds the inbox in the current colours: coming back to it shows it as it was
+    /// left (place in the list, filter, search) instead of loading it again.
+    inbox_loaded: bool,
+    /// Native accounts whose page has started, and chats to open in pages that haven't yet.
+    native_ready: HashSet<u32>,
+    pending_chat: HashMap<u32, String>,
     /// Native accounts' chat lists, for the unified inbox.
     native_chats: HashMap<u32, serde_json::Value>,
     /// Unified chat: the chat list of every account, left of the open chat.
@@ -803,6 +809,9 @@ impl Shell {
         if old.bar_size != s.bar_size {
             self.apply_bar_size();
         }
+        if old.theme != s.theme || old.accent != s.accent || flip {
+            self.inbox_loaded = false;
+        }
         if old.unified != s.unified || (s.unified && (old.theme != s.theme || old.accent != s.accent || flip)) {
             if s.unified {
                 let _ = self.unified.load_html(&hub_page(&self.pal, true));
@@ -836,6 +845,8 @@ impl Shell {
                 t.stop();
             }
         self.show_selected();
+        // Accounts renamed, recoloured, added or turned off show in the list beside the chat too.
+        self.hub_accounts();
         self.push_settings_state();
     }
 
@@ -1120,6 +1131,7 @@ impl Shell {
         self.apply_settings(new, true);
         if !self.demo {
             let dir = config::account_dir(id);
+            config::mark_removed(id);
             std::thread::spawn(move || {
                 // A native account first says goodbye to WhatsApp.
                 std::thread::sleep(Duration::from_secs(if native { 10 } else { 2 }));
@@ -1356,10 +1368,7 @@ impl Shell {
                 let (acc, chat) = rest.split_once(':').unwrap_or((rest, ""));
                 if let Ok(acc) = acc.parse::<u32>() {
                     self.select(acc);
-                    if !chat.is_empty()
-                        && let Some(v) = self.views.get(&acc) {
-                            let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
-                        }
+                    self.open_native_chat(acc, chat);
                 }
             }
             return;
@@ -1602,8 +1611,15 @@ impl Shell {
                 self.settings.chat_sounds
             ));
         }
-        let Some(cmd) = native::command(&v) else { return };
-        session.send(cmd);
+        if let Some(cmd) = native::command(&v) {
+            session.send(cmd);
+        }
+        if v["t"] == "ready" {
+            self.native_ready.insert(id);
+            if let Some(chat) = self.pending_chat.remove(&id) {
+                self.open_native_chat(id, &chat);
+            }
+        }
     }
 
     /// Sample chats for pictures of the window (`--screenshot`).
@@ -1677,6 +1693,7 @@ impl Shell {
     }
 
     fn unload_account(&mut self, id: u32) {
+        self.native_ready.remove(&id);
         if let Some(v) = self.views.remove(&id) {
             self.stack.remove(&v.container);
             let mut st = v.status.clone();
@@ -1697,12 +1714,19 @@ impl Shell {
         self.rail_box.set_visible(!self.locked);
         self.unified_box.set_visible(self.settings.unified && !self.locked && !self.in_settings);
         if self.locked {
+            self.inbox_loaded = false;
             let _ = self.empty.load_html(&lock_html(&self.pal));
             self.stack.set_visible_child_name("empty");
             return;
         }
         if self.in_inbox && !self.in_settings {
-            let _ = self.empty.load_html(&self.inbox_html());
+            if self.inbox_loaded {
+                self.hub_push();
+            } else {
+                // It asks for the accounts and chats once it's there ("ready").
+                self.inbox_loaded = true;
+                let _ = self.empty.load_html(&self.inbox_html());
+            }
             self.stack.set_visible_child_name("empty");
             self.render_rail();
             return;
@@ -1722,6 +1746,7 @@ impl Shell {
                 None => ("No account".to_string(), "Add an account in Settings.".to_string()),
             };
             let html = placeholder_html(&self.pal, acc.as_ref(), &title, &text);
+            self.inbox_loaded = false;
             let _ = self.empty.load_html(&html);
             self.stack.set_visible_child_name("empty");
         }
@@ -1950,6 +1975,8 @@ impl Shell {
             self.locked = false;
             self.last_active = Instant::now();
             self.show_selected();
+            // What arrived while locked.
+            self.hub_push();
         } else {
             let _ = self.empty.evaluate_script("window.zdWrong && zdWrong()");
         }
@@ -1990,7 +2017,7 @@ impl Shell {
             .map(|a| {
                 let (bg, _) = AVATARS[a.color % AVATARS.len()];
                 let label = a.service_label();
-                let mark: String = label.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+                let mark: String = label.split_whitespace().filter_map(|w| w.chars().next().filter(|c| c.is_alphanumeric())).take(2).collect();
                 serde_json::json!({ "id": a.id, "name": a.name, "service": a.service, "label": label, "mark": mark,
                     "color": hex(bg), "native": a.is_native(), "unread": self.unread(a.id) })
             })
@@ -2004,6 +2031,27 @@ impl Shell {
         // Profile pictures come from the account's own media folder (the zdi:// scheme of this page).
         let list = list.to_string().replace("zdm://media/", &format!("zdi://a{id}/"));
         self.hub_eval(&format!("window.hub && hub.chats({id}, {list})"));
+    }
+
+    /// Everything the inbox pages show: accounts, links and every account's chats.
+    fn hub_push(&self) {
+        self.hub_accounts();
+        self.hub_login();
+        for id in self.native_chats.keys() {
+            self.hub_chats(*id);
+        }
+    }
+
+    /// Opens a chat in a native account's page; a page that's still starting opens it when it's ready.
+    fn open_native_chat(&mut self, id: u32, chat: &str) {
+        if chat.is_empty() {
+            return;
+        }
+        if !self.native_ready.contains(&id) {
+            self.pending_chat.insert(id, chat.to_string());
+        } else if let Some(v) = self.views.get(&id) {
+            let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
+        }
     }
 
     fn hub_login(&self) {
@@ -2021,19 +2069,20 @@ impl Shell {
         let chat = v["chat"].as_str().unwrap_or("").to_string();
         match v["t"].as_str().unwrap_or("") {
             "ready" => {
-                self.hub_accounts();
-                self.hub_login();
-                let ids: Vec<u32> = self.native_chats.keys().copied().collect();
-                for id in ids {
-                    self.hub_chats(id);
+                self.hub_push();
+                // Development check (DARKHUB_DEMO_INBOX=back): scroll, open a chat and come back; the
+                // list must be where it was, and this must run only once.
+                if cfg!(debug_assertions) && self.demo && v["pane"] == false && std::env::var_os("DARKHUB_DEMO_INBOX").is_some_and(|v| v == "back") {
+                    eprintln!("inbox page started");
+                    let _ = self.empty.evaluate_script("setTimeout(() => { const m = document.getElementById('main'); m.scrollTop = 3000; setTimeout(() => m.querySelectorAll('.row[data-chat]')[45].click(), 200); }, 250)");
+                    let _ = self.rail.evaluate_script("setTimeout(() => window.ipc.postMessage(JSON.stringify({ t: 'inbox' })), 1000)");
                 }
             }
             "open" => {
                 self.select(acc);
-                if !chat.is_empty()
-                    && let Some(view) = self.views.get(&acc)
-                {
-                    let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
+                self.open_native_chat(acc, &chat);
+                if cfg!(debug_assertions) && self.demo {
+                    eprintln!("opened a chat of account {acc}, inbox showing: {}", self.in_inbox);
                 }
                 if self.settings.unified {
                     let _ = self.unified.evaluate_script(&format!("window.hub && hub.selected({acc}, {})", serde_json::json!(chat)));
@@ -2239,7 +2288,7 @@ impl Shell {
 
     fn take_screenshot(&mut self) {
         use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
-        let chat = if self.in_settings { self.settings_view.webview() } else { match self.views.get(&self.settings.selected) {
+        let chat = if self.in_settings { self.settings_view.webview() } else if self.in_inbox { self.empty.webview() } else { match self.views.get(&self.settings.selected) {
             Some(v) => v.webview.webkit().unwrap_or_else(|| self.empty.webview()),
             None => self.empty.webview(),
         } };
@@ -2395,6 +2444,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     });
     let (w, h) = if demo { shot_size.unwrap_or((1280.0, 820.0)) } else { (settings.window_width.clamp(560.0, 7680.0), settings.window_height.clamp(460.0, 4320.0)) };
     let window = WindowBuilder::new()
+        .with_window_icon(crate::appicon::window_icon())
         .with_title(config::APP_NAME)
         .with_inner_size(LogicalSize::new(w, h))
         .with_maximized(!demo && settings.window_maximized)
@@ -2455,6 +2505,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     let empty = WebViewBuilder::new()
         .with_background_color((bg.r(), bg.g(), bg.b(), 255))
         .with_html(placeholder_html(&pal, None, "", ""))
+        .with_navigation_handler(own_page)
         // The lock screen and the unified inbox are drawn here too.
         .with_ipc_handler(move |req| {
             let _ = p_empty.send_event(Ev::Menu(0, format!("page:{}", req.body())));
@@ -2468,6 +2519,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     let unified = WebViewBuilder::new()
         .with_background_color((bg.r(), bg.g(), bg.b(), 255))
         .with_html(unified_html(&pal))
+        .with_navigation_handler(own_page)
         .with_ipc_handler(move |req| {
             let _ = p_uni.send_event(Ev::Menu(0, format!("page:{}", req.body())));
         })
@@ -2482,6 +2534,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     let settings_view = WebViewBuilder::new()
         .with_background_color((bg.r(), bg.g(), bg.b(), 255))
         .with_html(include_str!("settings.html"))
+        .with_navigation_handler(own_page)
         .with_ipc_handler(move |req| {
             let _ = p_set.send_event(Ev::Settings(req.body().clone()));
         })
@@ -2525,6 +2578,9 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
         locked: false,
         last_active: Instant::now(),
         in_inbox: false,
+        inbox_loaded: false,
+        native_ready: HashSet::new(),
+        pending_chat: HashMap::new(),
         native_chats: HashMap::new(),
         unified,
         unified_box: unified_box.clone(),
@@ -2536,6 +2592,23 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     }
     if shell.settings.lock_on_start && !shell.settings.lock_hash.is_empty() && !demo {
         shell.lock();
+    }
+    // Development check: a picture of the inbox with sample chats (DARKHUB_DEMO_INBOX=1), or of the
+    // list beside the chat (with DARKHUB_DEMO_UNIFIED=1).
+    if cfg!(debug_assertions) && demo && (std::env::var_os("DARKHUB_DEMO_INBOX").is_some() || shell.settings.unified) {
+        let now = config::now_secs() as i64;
+        let names = ["Maya", "Weekend hike", "Jonas", "Lena Fischer", "Book club", "Omar", "Grandma", "Football Tuesday", "Priya", "Landlord"];
+        let last = ["See you at seven?", "I'll bring the map", "Thanks!", "", "Chapter 4 by Friday", "On my way", "Call me when you can", "Who has the ball?", "Photo", "The plumber comes at 9"];
+        let chats: Vec<serde_json::Value> = (0..600usize).map(|i| serde_json::json!({
+            "id": format!("{i}@{}", if [1, 4, 7].contains(&(i % 10)) { "g.us" } else { "s.whatsapp.net" }),
+            "name": if i < 10 { names[i].to_string() } else { format!("{} {}", names[i % 10], i / 10 + 1) },
+            "ts": now - 120 - (i as i64) * 5400, "unread": if i % 7 == 0 { i % 4 + 1 } else { 0 }, "last": last[i % 10], "empty": last[i % 10].is_empty(),
+            "last_me": i % 3 == 1, "pinned": i == 0, "muted": i % 10 == 7,
+        })).collect();
+        shell.native_chats.insert(6, serde_json::Value::Array(chats));
+        shell.settings.favorites = vec!["6|0@s.whatsapp.net".into(), "6|4@g.us".into(), "6|6@s.whatsapp.net".into()];
+        shell.in_inbox = std::env::var_os("DARKHUB_DEMO_INBOX").is_some();
+        shell.show_selected();
     }
     // Development check: a picture of a settings page (DARKHUB_DEMO_SETTINGS=network).
     if let Some(page) = std::env::var("DARKHUB_DEMO_SETTINGS").ok().filter(|_| cfg!(debug_assertions) && demo) {
@@ -2846,6 +2919,11 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     });
 }
 
+/// DarkHub's own pages (the inbox, the lock screen, settings) never go to an address.
+fn own_page(url: String) -> bool {
+    url.starts_with("about:")
+}
+
 fn find_dictionaries() -> Vec<String> {
     let mut out = Vec::new();
     for dir in ["/usr/share/hunspell", "/usr/share/myspell", "/usr/share/myspell/dicts"] {
@@ -2887,11 +2965,14 @@ fn inbox_media(uri: &str) -> wry::http::Response<std::borrow::Cow<'static, [u8]>
 /// Packs an account's native WhatsApp folder into `file`, locked with `password` when there is one.
 fn save_backup(dir: &std::path::Path, file: &str, password: &str) -> Result<(), String> {
     let tmp = dir.join("backup.tmp.tar.gz");
+    // Made first with the person's eyes only: tar then fills the same file.
+    config::write_private(&tmp, b"").map_err(|e| format!("The backup didn't work: {e}"))?;
     let packed = std::process::Command::new("tar").arg("-czf").arg(&tmp).arg("-C").arg(dir).arg("native").status().map(|s| s.success()).unwrap_or(false);
     let result = if !packed {
         Err("The backup didn't work.".to_string())
     } else if password.is_empty() {
-        std::fs::copy(&tmp, file).map(|_| ()).map_err(|e| format!("The backup couldn't be saved: {e}"))
+        // Not locked with a password: at least other users of this computer can't read it.
+        std::fs::read(&tmp).and_then(|plain| config::write_private(std::path::Path::new(file), &plain)).map_err(|e| format!("The backup couldn't be saved: {e}"))
     } else {
         std::fs::read(&tmp)
             .map_err(|e| e.to_string())
@@ -2900,6 +2981,24 @@ fn save_backup(dir: &std::path::Path, file: &str, password: &str) -> Result<(), 
     };
     let _ = std::fs::remove_file(&tmp);
     result
+}
+
+/// Whether a folder holds only ordinary files and folders. A backup someone else made could hold a
+/// link to another place on this computer, which DarkHub would then read or write as if it were its own.
+fn only_plain_files(dir: &std::path::Path) -> bool {
+    let plain = |p: &std::path::Path| std::fs::symlink_metadata(p).map(|m| m.file_type()).ok();
+    if !plain(dir).is_some_and(|t| t.is_dir()) {
+        return false;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    rd.into_iter().all(|e| {
+        let Ok(e) = e else { return false };
+        match plain(&e.path()) {
+            Some(t) if t.is_dir() => only_plain_files(&e.path()),
+            Some(t) => t.is_file(),
+            None => false,
+        }
+    })
 }
 
 /// Restores an account's native WhatsApp folder from `file`. It's unpacked beside the current
@@ -2911,16 +3010,16 @@ fn restore_backup(dir: &std::path::Path, file: &str, password: &str) -> Result<(
         if password.is_empty() {
             return Err("This backup is locked with a password: type it in, then choose the file again.".into());
         }
-        std::fs::write(&tmp, crate::vault::open(password, &data)?).map_err(|e| e.to_string())?;
+        config::write_private(&tmp, &crate::vault::open(password, &data)?).map_err(|e| e.to_string())?;
     } else {
-        std::fs::write(&tmp, &data).map_err(|e| e.to_string())?;
+        config::write_private(&tmp, &data).map_err(|e| e.to_string())?;
     }
     let staging = dir.join("restore.tmp");
     let _ = std::fs::remove_dir_all(&staging);
     let _ = std::fs::create_dir_all(&staging);
     let unpacked = std::process::Command::new("tar").arg("-xzf").arg(&tmp).arg("-C").arg(&staging).arg("native").status().map(|s| s.success()).unwrap_or(false);
     let _ = std::fs::remove_file(&tmp);
-    if !unpacked || !staging.join("native").is_dir() {
+    if !unpacked || !only_plain_files(&staging.join("native")) {
         let _ = std::fs::remove_dir_all(&staging);
         return Err("That file couldn't be restored (it must be a DarkHub native WhatsApp backup). Nothing was changed.".into());
     }
@@ -2969,6 +3068,17 @@ mod backup_tests {
         super::restore_backup(&dir, plain.to_str().unwrap(), "").unwrap();
         std::fs::write(dir.join("junk"), b"not a backup").unwrap();
         assert!(super::restore_backup(&dir, dir.join("junk").to_str().unwrap(), "").is_err());
+        // A backup with a link to another place on the computer inside.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777, 0o600);
+            let evil = dir.join("evil");
+            std::fs::create_dir_all(evil.join("native")).unwrap();
+            std::os::unix::fs::symlink("/etc/passwd", evil.join("native/store.json")).unwrap();
+            super::save_backup(&evil, evil.join("e.tar.gz").to_str().unwrap(), "").unwrap();
+            assert!(super::restore_backup(&dir, evil.join("e.tar.gz").to_str().unwrap(), "").is_err());
+        }
         assert_eq!(std::fs::read(dir.join("native/store.json")).unwrap(), b"original");
         let _ = std::fs::remove_dir_all(&dir);
     }

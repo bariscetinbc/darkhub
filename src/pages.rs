@@ -10,6 +10,15 @@ pub fn hex(c: theme::Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
 }
 
+/// Gives a page's own scripts the random number its Content-Security-Policy asks for, new each time:
+/// text that came in a message can't know it, so it can never run.
+fn with_nonce(html: String) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    // The standard library's hash keys are random (from the system), which is all this needs.
+    let part = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+    html.replace("__NONCE__", &format!("{:016x}{:016x}", part(), part()))
+}
+
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -31,7 +40,7 @@ pub fn native_html(pal: &Palette, acc: &Account) -> String {
         .as_object()
         .map(|o| o.iter().map(|(k, v)| format!("{k}:{};", v.as_str().unwrap_or(""))).collect())
         .unwrap_or_default();
-    include_str!("native.html")
+    with_nonce(include_str!("native.html").to_string())
         .replacen("/*VARS*/", &vars, 1)
         .replacen("<span id=\"acctName\">WhatsApp</span>", &format!("<span id=\"acctName\">{}</span>", escape(&acc.name)), 1)
 }
@@ -54,9 +63,9 @@ pub fn hub_page(p: &Palette, pane: bool) -> String {
         ""
     };
     let bridge = format!(
-        "<script>window.hubBridge={{post:(s)=>window.ipc.postMessage('hub:'+s)}};window.zdDesktop=true;window.zdPane={pane};</script>"
+        "<script nonce=\"__NONCE__\">window.hubBridge={{post:(s)=>window.ipc.postMessage('hub:'+s)}};window.zdDesktop=true;window.zdPane={pane};</script>"
     );
-    include_str!("../android/app/src/main/assets/shell.html").replacen("</style>", &format!("{vars}{desktop}{pane_css}</style>{bridge}"), 1)
+    with_nonce(include_str!("../android/app/src/main/assets/shell.html").replacen("</style>", &format!("{vars}{desktop}{pane_css}</style>{bridge}"), 1))
 }
 
 /// One account's favourite chats, out of everyone's ("account|chat", in the order they were added).

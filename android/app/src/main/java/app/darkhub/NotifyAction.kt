@@ -15,7 +15,8 @@ class NotifyAction : BroadcastReceiver() {
         when (intent.action) {
             REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("reply")?.toString() ?: return
-                app?.replyFromNotification(key, text) ?: MainActivity.dropThread(context, intent.getIntExtra("note", 0))
+                val note = intent.getIntExtra("note", 0)
+                app?.replyFromNotification(key, text, note) ?: MainActivity.notSent(context, note, text)
             }
             READ -> app?.readFromNotification(key) ?: MainActivity.dropThread(context, intent.getIntExtra("note", 0))
             CLEAR -> app?.forgetThread(key)

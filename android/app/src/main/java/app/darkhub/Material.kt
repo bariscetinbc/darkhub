@@ -59,24 +59,177 @@ class Material(context: Context, wallpaper: Boolean = true) {
             "--secondary:${get("on-surface-variant")};--dim:${get("outline")};--accent:${get("primary")};--on:${get("on-primary")};" +
             "--danger:${get("error")};--warning:#f5c542;--chat:#000000;--bubble-out:${get("primary-container")};"
 
-    /** Material 3 shapes and type for the chat page on a phone (the computer keeps its own). */
+    /**
+     * The chat page on Android (it's shared with the computer, which keeps its own look): Material 3
+     * bars, search, chips, lists, sheets and message box, with nothing to tap smaller than 48 dp.
+     */
     fun chatCss(): String = """
-html, body { font-family: Roboto, "Google Sans", "Noto Sans", sans-serif, "Noto Color Emoji"; }
-#convo > header, #side > header { min-height: 64px; background: #000; border-bottom: none; }
-#side > header h2 { font-size: 22px; font-weight: 400; }
-#title { font-size: 16px; font-weight: 500; letter-spacing: .15px; }
-#composer { background: ${get("surface-container")}; padding: 12px; gap: 8px; }
-#text { background: ${get("surface-high")}; border-radius: 28px; min-height: 48px; padding: 13px 20px; font-size: 16px; }
-#send, #mic { width: 48px; height: 48px; border-radius: 16px; }
-.msg { border-radius: 18px; padding: 8px 12px 7px; }
-.msg.me { color: ${get("on-primary-container")}; }
-.chat { border-radius: 0; padding: 12px 16px; }
+html, body { font-family: Roboto, "Google Sans", "Noto Sans", sans-serif, "Noto Color Emoji"; background: ${get("surface")}; }
+html { color-scheme: dark; }
+* { -webkit-tap-highlight-color: transparent; }
+*::-webkit-scrollbar { display: none; }
+button, .chat, .fav, .pitem, .archrow { -webkit-user-select: none; user-select: none; }
+.iconbtn, #side header .iconbtn { width: 48px; height: 48px; font-size: 24px; color: ${get("on-surface-variant")}; }
+.iconbtn svg { width: 24px; height: 24px; }
+.iconbtn:hover, .chat:hover, .fav:hover, .pitem:hover, .archrow:hover, .link-btn:hover { background: none; }
+.iconbtn:active, .chat:active, .fav:active, .pitem:active, .archrow:active, .link-btn:active, #pop .menu button:active, #pop .emo button:active {
+  background: color-mix(in srgb, ${get("on-surface")} 12%, transparent); }
+/* Top app bars */
+#convo > header, #side > header, #panel > header { min-height: 64px; padding: 8px 4px; gap: 4px; background: ${get("surface")}; border-bottom: none; }
+#side > header h2, #panel > header b { font-size: 22px; line-height: 28px; font-weight: 400; padding-left: 4px; }
+#panel > header #panelX { order: -1; }
+#panel { width: 100%; background: ${get("surface")}; border: none; box-shadow: none; }
+#convo > header .av { margin-right: 8px; }
+#convo > header .grow { padding-right: 4px; }
+#backBtn { margin: 0; }
+#title { font-size: 16px; line-height: 22px; font-weight: 500; letter-spacing: .15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#typing, #seen, #timerTag { font-size: 12px; line-height: 16px; letter-spacing: .4px; }
+#timerTag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#find { background: ${get("surface")}; border: none; padding: 0 4px 8px 16px; gap: 0; }
+#find input { height: 48px; border-radius: 24px; padding: 0 20px; background: ${get("surface-high")}; font-size: 16px; }
+#findCount { padding: 0 4px 0 8px; font-size: 12px; white-space: nowrap; }
+/* The account's chat list, like the inbox */
+#side, #main { background: ${get("surface")}; }
+#search { margin: 0 16px 8px; height: 56px; border-radius: 28px; padding: 0 24px; font-size: 16px; background: ${get("surface-high")}; }
+#search::placeholder, #text::placeholder { color: ${get("on-surface-variant")}; }
+#filters { gap: 8px; padding: 4px 16px 8px; }
+#filters button { position: relative; height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid ${get("outline-variant")}; background: none; font-size: 14px; font-weight: 500; color: ${get("on-surface-variant")}; overflow: visible; }
+#filters button::after { content: ""; position: absolute; inset: -8px 0; }
+#filters button.on { background: ${get("secondary-container")}; color: ${get("on-secondary-container")}; border-color: transparent; font-weight: 500; }
+#list { padding: 0 0 16px; }
+.chat { border-radius: 0; padding: 12px 16px; gap: 16px; min-height: 72px; }
 .chat.sel { background: ${get("secondary-container")}; }
-.badge { background: ${get("primary")}; color: ${get("on-primary")}; }
-#pop { border-radius: 16px; background: ${get("surface-container")}; border: none; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
-#pop .menu button { height: 48px; padding: 0 16px; font-size: 15px; border-radius: 0; }
-#toast { background: ${get("inverse-surface")}; color: ${get("inverse-on-surface")}; border-radius: 4px; }
-.day { background: ${get("surface-container")}; border-radius: 8px; }
-.card { border-radius: 28px; background: ${get("surface-low")}; border: none; }
+.av { flex-basis: 48px; height: 48px; font-weight: 500; }
+.name { font-size: 16px; line-height: 24px; font-weight: 400; letter-spacing: .5px; }
+.unread .name { font-weight: 600; }
+.unread .last { color: ${get("on-surface")}; }
+.last { line-height: 20px; margin-top: 0; letter-spacing: .25px; }
+.time { font-size: 11px; font-weight: 500; letter-spacing: .5px; color: ${get("on-surface-variant")}; }
+.row { align-items: center; }
+.chat .icons { font-size: 16px; align-items: center; color: ${get("on-surface-variant")}; }
+.chat .star { display: inline-flex; vertical-align: -2px; font-size: 16px; }
+.badge { background: ${get("primary")}; color: ${get("on-primary")}; min-width: 20px; height: 20px; border-radius: 10px; font-size: 11px; font-weight: 500; margin-top: 0; }
+.badge.muted { background: ${get("surface-highest")}; color: ${get("on-surface-variant")}; }
+.archrow { border-radius: 0; min-height: 56px; padding: 0 16px; gap: 16px; color: ${get("on-surface")}; font-weight: 400; font-size: 16px; }
+.archrow .ico { width: 24px; height: 24px; margin: 0 12px; color: ${get("on-surface-variant")}; }
+/* The open chat */
+#msgs { padding: 8px 12px 12px; }
+.msg { border-radius: 20px; padding: 8px 12px 7px; background: ${get("surface-high")}; font-size: 16px; }
+.msg.me { color: ${get("on-primary-container")}; background: ${get("primary-container")}; }
+.msg.me .t, .msg.me .quote { color: color-mix(in srgb, ${get("on-primary-container")} 75%, transparent); }
+.msg .t .ico { font-size: 12px; vertical-align: -1px; }
+.msg.deleted .body .ico { font-size: 16px; vertical-align: -3px; }
+.msg .quote { border-radius: 12px; padding: 8px 12px; }
+.day { background: ${get("surface-container")}; border-radius: 8px; font-weight: 500; letter-spacing: .4px; }
+.reacts { gap: 6px; }
+.reacts span { position: relative; min-height: 28px; display: inline-flex; align-items: center; border-radius: 14px; padding: 0 10px; background: ${get("surface-highest")}; }
+.reacts span::after { content: ""; position: absolute; inset: -10px -3px; }
+.filecard, .card2 { border-radius: 12px; padding: 12px; }
+.filecard { padding-bottom: 4px; }
+.filecard .ic { color: ${get("primary")}; line-height: 0; }
+.filecard { gap: 4px 12px; }
+.filecard .fn { flex: 1 1 calc(100% - 60px); }
+.filecard button, .card2 button, .card2 a.btn2, .media-err button { min-height: 48px; min-width: 48px; padding: 0 12px; font-size: 14px; font-weight: 500; border-radius: 24px; display: inline-flex; align-items: center; justify-content: center; }
+.filecard button { flex: 0 0 auto; }
+.card2 .h .ico, .card2 .q .ico { font-size: 20px; vertical-align: -4px; color: ${get("primary")}; }
+.poll .opt { min-height: 48px; margin: 0; gap: 12px; }
+.poll .opt input { width: 20px; height: 20px; }
+.aud .pbtn { width: 48px; height: 48px; font-size: 26px; background: ${get("primary")}; color: ${get("on-primary")}; }
+.vid .play { font-size: 34px; }
+#older { min-height: 48px; padding: 0 24px; font-size: 14px; font-weight: 500; }
+#down { width: 48px; height: 48px; border-radius: 16px; background: ${get("surface-highest")}; }
+/* The message box: one rounded field with emoji and attach inside, and a round button beside it */
+#bar { background: ${get("surface")}; padding: 8px 4px 0 12px; gap: 0; }
+#bar .q { border-radius: 12px; padding: 8px 12px; background: ${get("surface-container")}; }
+#composer { background: ${get("surface")}; padding: 8px; gap: 8px; align-items: flex-end; }
+#pill { display: flex; flex: 1; min-width: 0; align-items: flex-end; background: ${get("surface-high")}; border-radius: 28px; padding: 4px; }
+#composer.rec #pill { display: none; }
+#attach { order: 3; }
+#text { background: none; border-radius: 0; padding: 12px 4px; min-height: 48px; font-size: 16px; line-height: 24px; }
+#send, #mic { width: 56px; height: 56px; border-radius: 50%; background: ${get("primary")}; color: ${get("on-primary")}; }
+#recbar { height: 56px; padding: 0 4px 0 20px; border-radius: 28px; background: ${get("surface-high")}; }
+/* Menus and bottom sheets */
+#pop { border-radius: 16px; background: ${get("surface-container")}; border: none; box-shadow: 0 4px 12px rgba(0,0,0,.5); padding: 8px 0; min-width: 200px; max-width: calc(100vw - 16px); }
+#pop .menu button { min-height: 48px; padding: 0 20px; font-size: 16px; letter-spacing: .25px; border-radius: 0; }
+#pop .quick { justify-content: space-between; gap: 0; padding: 0 8px 8px; margin-bottom: 8px; border-color: ${get("outline-variant")}; }
+#pop .quick button { width: 48px; height: 48px; border-radius: 50%; font-size: 26px; }
+#pop.sheet { left: 0; right: 0; bottom: 0; width: 100%; max-width: 640px; margin: 0 auto; max-height: 80%; overflow-y: auto; border-radius: 28px 28px 0 0; background: ${get("surface-low")};
+  padding: 0 0 16px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.5); animation: upsheet .25s cubic-bezier(.2,0,0,1); }
+@keyframes upsheet { from { transform: translateY(100%); } }
+#pop.sheet::before { content: ""; display: block; width: 32px; height: 4px; border-radius: 2px; background: ${get("on-surface-variant")}; opacity: .4; margin: 16px auto; }
+#pop.sheet .menu button { min-height: 56px; padding: 0 24px; }
+#pop .mh { padding: 0 24px 12px; font-size: 16px; font-weight: 500; color: ${get("on-surface-variant")}; }
+#pop.sheet .fwd, #pop.sheet .qrm { width: auto; padding: 0 24px 8px; }
+#pop.sheet input:not([type=checkbox]), #pop.sheet textarea { min-height: 56px; padding: 0 16px; border: 1px solid ${get("outline")}; border-radius: 8px; background: none; font-size: 16px; margin-bottom: 8px; }
+#pop.sheet textarea { padding: 14px 16px; }
+#pop.sheet .fwd label { min-height: 56px; gap: 16px; font-size: 16px; }
+#pop.sheet .fwd .opts { max-height: 44vh; }
+#pop .primary, #pop .qrm .go, .primary { min-height: 48px; border-radius: 24px; font-size: 14px; font-weight: 500; letter-spacing: .1px; background: ${get("primary")}; color: ${get("on-primary")}; }
+#pop .qrm .go { padding: 0 24px; }
+#pop .qri button { min-width: 48px; min-height: 48px; margin: -8px; }
+/* The emoji panel, in the keyboard's place */
+#pop.sheet:has(.ehead) { height: 400px; display: flex; flex-direction: column; overflow: hidden; }
+#pop.keys, #pop.sheet.keys { height: 340px; max-width: none; box-shadow: none; border-radius: 0; background: ${get("surface-container")}; padding: 8px 0 0; }
+#pop.keys::before { display: none; }
+body.emopen #convo { padding-bottom: 340px; }
+#pop .ehead { padding: 0 12px; gap: 4px; }
+#pop.sheet .ehead .esearch { min-height: 48px; height: 48px; border: none; border-radius: 24px; padding: 0 20px; background: ${get("surface-highest")}; margin: 0; }
+#pop .etone { width: 48px; height: 48px; border-radius: 50%; font-size: 24px; }
+#pop .etones { padding: 4px 12px; border: none; }
+#pop .etones button { width: 48px; height: 48px; }
+#pop .tabs { padding: 4px 8px; display: flex; gap: 0; overflow-x: auto; border: none; margin: 0; flex: 0 0 auto; }
+#pop .tabs button { flex: 1 0 40px; width: 40px; height: 48px; font-size: 20px; border-radius: 24px; opacity: .6; }
+#pop .tabs button.on { opacity: 1; background: ${get("secondary-container")}; }
+#pop .emo { flex: 1; max-height: none; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 0; padding: 0 8px 12px; align-content: start; }
+#pop .emo button { width: 100%; height: 48px; font-size: 28px; border-radius: 50%; }
+#pop .emo.stk { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); }
+/* Lists in the full-screen pages: contacts, starred, details… */
+#panelBody { padding: 0 0 24px; }
+.pitem { padding: 8px 16px; gap: 16px; min-height: 72px; border-radius: 0; align-items: center; }
+.pitem .av { flex: 0 0 48px; height: 48px; font-size: 18px; }
+.pitem .tx .a { font-size: 16px; line-height: 24px; color: ${get("on-surface")}; }
+.pitem .tx .a span + span { font-size: 11px; color: ${get("on-surface-variant")}; }
+.pitem .tx .b { color: ${get("on-surface-variant")}; margin: 0; line-height: 20px; }
+.psec { margin: 20px 16px 8px; font-size: 14px; font-weight: 500; overflow: visible; }
+.rrnote { margin: 8px 16px; font-size: 14px; line-height: 20px; color: ${get("on-surface-variant")}; }
+#rrAcct { margin: 8px 16px; padding: 16px; border-radius: 12px; }
+#panel select, #panel input { min-height: 56px; font-size: 16px; padding-left: 16px; border-radius: 12px; border: none; background-color: ${get("surface-high")}; }
+#panelBody > select, #panelBody > div > select, .rrsel { margin: 0 16px; width: calc(100% - 32px); }
+#panelBody > input { margin: 0 16px 8px !important; width: calc(100% - 32px) !important; }
+#ctQ, #saq { min-height: 56px !important; border: none !important; border-radius: 28px !important; padding: 0 24px !important; font-size: 16px; background: ${get("surface-high")} !important; }
+#sachips { padding: 4px 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+#sachips button { position: relative; min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 14px; border: 1px solid ${get("outline-variant")}; background: none; }
+#sachips button::after { content: ""; position: absolute; inset: -4px 0; }
+.sahelp { padding: 8px 16px; }
+#panelBody > div:has(> #ctQ) { padding: 0 16px 8px !important; }
+.ctbar { padding: 0 8px 8px 16px; }
+.ctbar button { background: none; color: ${get("primary")}; min-height: 48px; font-weight: 500; }
+.bfgo, #backfill button, #elsewhere button, .rrbtn { min-height: 48px; border-radius: 24px; font-weight: 500; }
+.bfgo { margin: 8px 16px; padding: 0 24px; }
+.rrbtn { padding: 0 16px; }
+/* Linking */
+#link { display: block; overflow-y: auto; padding: 72px 24px 32px; background: ${get("surface")}; }
+#linkBack { position: absolute; top: 8px; left: 4px; }
+.card { display: block; background: none; border: none; border-radius: 0; padding: 0; max-width: 520px; margin: 0 auto; }
+.card h1 { font-size: 28px; line-height: 36px; font-weight: 400; }
+.card .sub { font-size: 16px; color: ${get("on-surface-variant")}; margin-bottom: 16px; }
+.card li { font-size: 16px; min-height: 48px; margin: 4px 0; gap: 16px; align-items: center; color: ${get("on-surface-variant")}; }
+.card li b { color: ${get("on-surface")}; font-weight: 500; }
+.card li::before { flex: 0 0 32px; height: 32px; background: ${get("secondary-container")}; color: ${get("on-secondary-container")}; font-weight: 500; }
+#err:empty { display: none; }
+.qrbox { align-items: stretch; margin-top: 24px; gap: 8px; }
+#qr { margin: 0 auto; }
+#phoneForm { width: 100%; gap: 0; }
+#phoneForm input { height: 56px; border-radius: 4px 4px 0 0; border: none; border-bottom: 1px solid ${get("outline")}; background: ${get("surface-highest")}; padding: 0 16px; font-size: 16px; }
+#phoneForm input:focus { border-bottom: 2px solid ${get("primary")}; }
+.phint { font-size: 12px; line-height: 16px; letter-spacing: .4px; color: ${get("on-surface-variant")}; padding: 4px 16px 24px; }
+#code { width: 100%; background: ${get("surface-high")}; border-radius: 28px; font-size: 32px; }
+.note { max-width: none; font-size: 14px; line-height: 20px; color: ${get("on-surface-variant")}; }
+.link-btn { min-height: 48px; border-radius: 24px; font-size: 14px; font-weight: 500; color: ${get("primary")}; }
+/* Snackbar, above the message box */
+#toast { left: 16px; right: 16px; bottom: 84px; transform: translateY(16px); padding: 14px 16px; background: ${get("inverse-surface")}; color: ${get("inverse-on-surface")}; border-radius: 4px; font-size: 14px; line-height: 20px; z-index: 45; }
+#toast.show { transform: none; }
+/* Full-screen pictures */
+#viewer .top button { min-width: 48px; min-height: 48px; }
 """
 }

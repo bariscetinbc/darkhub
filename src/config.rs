@@ -496,6 +496,51 @@ pub fn account_dir(id: u32) -> PathBuf {
     data_dir().join("accounts").join(id.to_string())
 }
 
+fn free_id(highest: u32, taken: impl Fn(u32) -> bool) -> u32 {
+    (highest + 1..).find(|id| !taken(*id)).unwrap_or(highest + 1)
+}
+
+/// Marks a removed account's folder, so its files still go if DarkHub closes before they're deleted.
+pub fn mark_removed(id: u32) {
+    let _ = std::fs::write(account_dir(id).join(REMOVED), b"");
+}
+
+const REMOVED: &str = ".removed";
+
+/// Finishes deletions an earlier run didn't get to (never a folder an account still uses).
+pub fn finish_removals(settings: &Settings) {
+    let Ok(rd) = std::fs::read_dir(data_dir().join("accounts")) else { return };
+    for e in rd.flatten() {
+        let id = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok());
+        if let Some(id) = id
+            && settings.account(id).is_none()
+            && e.path().join(REMOVED).is_file()
+        {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// Writes a file only the person can read (Windows keeps the profile folder private already).
+pub fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(path)?;
+    // A file that was there before keeps its old permissions otherwise.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    f.write_all(data)
+}
+
 /// Custom CSS/JS folder: `kind` is "css" or "js"; `account` None means global.
 pub fn custom_dir(kind: &str, account: Option<u32>) -> PathBuf {
     let base = config_dir().join("custom");
@@ -517,10 +562,12 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::path())
-            .ok()
-            .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
-            .unwrap_or_default()
+        let Ok(text) = std::fs::read_to_string(Self::path()) else { return Self::default() };
+        serde_json::from_str::<Settings>(&text).unwrap_or_else(|_| {
+            // A damaged file is kept aside, so the next save doesn't wipe the accounts in it for good.
+            let _ = std::fs::copy(Self::path(), Self::path().with_extension("json.damaged"));
+            Self::default()
+        })
     }
 
     /// The saved settings, or None when there are none or they can't be read (never the defaults:
@@ -537,7 +584,8 @@ impl Settings {
         }
         if let Ok(text) = serde_json::to_string_pretty(self) {
             let tmp = path.with_extension("json.tmp");
-            if std::fs::write(&tmp, text).is_ok() {
+            // Only the person can read it: it may hold a proxy's password.
+            if write_private(&tmp, text.as_bytes()).is_ok() {
                 let _ = std::fs::rename(tmp, path);
             }
         }
@@ -547,8 +595,10 @@ impl Settings {
         self.accounts.iter().find(|a| a.id == id)
     }
 
+    /// A number no account has, nor one just removed whose files are still going: a new account
+    /// must never land in a folder that's about to be deleted.
     pub fn next_account_id(&self) -> u32 {
-        self.accounts.iter().map(|a| a.id).max().unwrap_or(0) + 1
+        free_id(self.accounts.iter().map(|a| a.id).max().unwrap_or(0), |id| account_dir(id).exists())
     }
 
     pub fn download_folder(&self) -> PathBuf {
@@ -637,8 +687,9 @@ pub fn apply_autostart(enabled: bool, hidden: bool) {
     if enabled {
         let exe = program_path();
         let args = if hidden { " --hidden" } else { "" };
+        let icon = crate::appicon::file();
         let entry = format!(
-            "[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=WhatsApp Web, darker\nExec=\"{exe}\"{args}\nIcon=chat\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+            "[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=WhatsApp Web, darker\nExec=\"{exe}\"{args}\nIcon={icon}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
         );
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(file, entry);
@@ -708,6 +759,13 @@ fn quiet_at(on: bool, from: &str, to: &str, now: u32) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn new_accounts_never_reuse_a_folder() {
+        use super::free_id;
+        assert_eq!(free_id(0, |_| false), 1);
+        assert_eq!(free_id(2, |id| id == 3 || id == 4), 5);
+    }
+
+    #[test]
     fn quiet_hours() {
         use super::quiet_at;
         assert!(quiet_at(true, "22:00", "07:00", 23 * 60));
@@ -727,7 +785,12 @@ pub fn open_external(target: &str) {
     let cmd = "open";
     #[cfg(target_os = "windows")]
     let cmd = "explorer";
-    let _ = std::process::Command::new(cmd).arg(target).spawn();
+    if let Ok(mut child) = std::process::Command::new(cmd).arg(target).spawn() {
+        // Waited for, so finished openers don't pile up as dead processes.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 // ---------- the main window and the settings window talk through small files ----------

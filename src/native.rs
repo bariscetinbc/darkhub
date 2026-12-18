@@ -620,8 +620,16 @@ impl Store {
         id.ends_with("@newsletter") || self.is_blocked(id)
     }
 
+    /// A chat the phone has in its list: it holds messages, or the phone gave it a name, a date, unread
+    /// messages or a pin even if none of its messages came over. What's left are people DarkHub only
+    /// knows the address of.
+    fn listed(&self, c: &Chat) -> bool {
+        c.id != STATUS && !self.hidden(&c.id)
+            && (!c.messages.is_empty() || !c.name.trim().is_empty() || c.ts > 0 || c.unread > 0 || c.marked_unread || c.pinned != 0)
+    }
+
     fn list_json(&self) -> serde_json::Value {
-        let mut chats: Vec<&Chat> = self.chats.values().filter(|c| c.id != STATUS && !self.hidden(&c.id) && (!c.messages.is_empty() || !c.name.is_empty())).collect();
+        let mut chats: Vec<&Chat> = self.chats.values().filter(|c| self.listed(c)).collect();
         // Pinned chats first (most recently pinned on top), then the newest.
         chats.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.ts.cmp(&a.ts)));
         serde_json::Value::Array(
@@ -633,7 +641,7 @@ impl Store {
                     serde_json::json!({
                         "id": c.id, "name": self.display_name(&c.id), "group": c.group, "ts": c.ts, "unread": c.unread,
                         "last": last.map(|m| { let mut l = m.clone(); l.text = self.render_text(m); label(&l) }).unwrap_or_default(),
-                        "last_me": last.map(|m| m.from_me).unwrap_or(false),
+                        "last_me": last.map(|m| m.from_me).unwrap_or(false), "empty": last.is_none(),
                         "pinned": c.pinned != 0, "muted": c.muted(), "archived": c.archived, "marked": c.marked_unread,
                         "ephemeral": c.ephemeral, "avatar": self.avatar_url(&c.id),
                     })
@@ -1102,6 +1110,18 @@ fn safe_name(name: &str) -> String {
     let n: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
     let n = n.trim().trim_start_matches('.').to_string();
     if n.is_empty() { "file".into() } else { n.chars().take(120).collect() }
+}
+
+/// Files that can start a program when opened (on any system DarkHub runs on).
+fn runs_code(name: &str) -> bool {
+    const KINDS: &[&str] = &[
+        "exe", "msi", "msix", "appx", "bat", "cmd", "com", "scr", "pif", "cpl", "msc", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh",
+        "hta", "lnk", "url", "reg", "inf", "scf", "chm", "jar", "jnlp", "iso", "img", "vhd", "vhdx", "app", "command", "dmg", "pkg", "workflow", "terminal",
+        "scpt", "webloc", "desktop", "sh", "bash", "zsh", "run", "appimage", "deb", "rpm", "flatpakref", "py", "pyw", "rb", "pl", "apk", "xapk", "aab",
+        "docm", "xlsm", "pptm", "xll", "library-ms", "search-ms", "settingcontent-ms",
+    ];
+    let name = name.trim_end_matches([' ', '.']);
+    name.rsplit_once('.').is_some_and(|(_, e)| KINDS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// The message's file in this account's media folder, downloaded the first time.
@@ -2168,6 +2188,10 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                             Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't save it: {e}"))),
                                         }
                                     }
+                                    // A file that could run a program never starts from one click on a message.
+                                    Ok(path) if runs_code(&path.to_string_lossy()) || runs_code(&m.file) => js(&sink, "toast", serde_json::json!(
+                                        "This kind of file can run a program, so DarkHub doesn't open it. If you trust who sent it, choose Save and open it yourself."
+                                    )),
                                     Ok(path) => crate::host::open_external(&path.display().to_string()),
                                     Err(e) => js(&sink, "toast", serde_json::json!(e)),
                                 }
@@ -3495,6 +3519,16 @@ pub fn qr_svg(code: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn files_that_run_programs_are_recognised() {
+        for n in ["invoice.pdf.exe", "a.EXE", "x.lnk ", "setup.msi.", "run.sh", "macro.docm", "/media/ab.desktop"] {
+            assert!(super::runs_code(n), "{n}");
+        }
+        for n in ["Menu.pdf", "photo.jpg", "notes.txt", "exe", "", "report.docx", "song.mp3"] {
+            assert!(!super::runs_code(n), "{n}");
+        }
+    }
+
+    #[test]
     fn blocked_people_and_channels_stay_out_of_the_list() {
         use super::*;
         let mut store = Store::default();
@@ -3509,6 +3543,22 @@ mod tests {
         let ids: Vec<String> = store.list_json().as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec!["111@s.whatsapp.net".to_string()]);
         assert_eq!(store.unread_total(), 1);
+    }
+
+    #[test]
+    fn every_chat_the_phone_lists_is_listed() {
+        let mut s = Store::default();
+        let chat = |id: &str| Chat { id: id.into(), ..Default::default() };
+        // Dated or unread, though none of their messages came over; and an address nobody wrote to.
+        s.chats.insert("1@s.whatsapp.net".into(), Chat { ts: 50, ..chat("1@s.whatsapp.net") });
+        s.chats.insert("2@s.whatsapp.net".into(), Chat { unread: 1, ..chat("2@s.whatsapp.net") });
+        s.chats.insert("3@s.whatsapp.net".into(), chat("3@s.whatsapp.net"));
+        s.chats.insert("4@s.whatsapp.net".into(), Chat { ts: 60, ..chat("4@s.whatsapp.net") });
+        s.blocked.push("4@s.whatsapp.net".into());
+        let list = s.list_json();
+        let ids: Vec<&str> = list.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, vec!["1@s.whatsapp.net", "2@s.whatsapp.net"]);
+        assert_eq!(list[0]["empty"], true);
     }
 
     #[test]

@@ -14,6 +14,7 @@
 //! darkhub --webview <id>        one account's window (Windows and macOS)
 //! darkhub --inbox [--select <id>]  the inbox with every account's chats (Windows and macOS)
 
+mod appicon;
 mod config;
 #[cfg(not(target_os = "linux"))]
 mod icons;
@@ -112,6 +113,7 @@ fn main() {
         std::process::exit(code);
     }
     config::migrate_from_old_name();
+    config::finish_removals(&config::Settings::load());
     let a = parse_args();
     let start_hidden = a.screenshot.is_none() && (a.hidden || config::Settings::load().start_hidden);
     if let Err(e) = shell::run(a.select, a.screenshot, start_hidden) {
@@ -125,6 +127,9 @@ fn main() {
     let a = parse_args();
     if a.webview.is_none() {
         config::migrate_from_old_name();
+    }
+    if a.webview.is_none() && !a.inbox {
+        config::finish_removals(&config::Settings::load());
     }
     if a.inbox {
         if config::heartbeat_fresh("inbox") {
@@ -151,6 +156,9 @@ fn main() {
         .with_app_id(config::APP_ID)
         .with_inner_size([1180.0, 760.0])
         .with_min_inner_size([760.0, 520.0]);
+    if let Some(rgba) = appicon::rgba(256) {
+        viewport = viewport.with_icon(eframe::egui::IconData { rgba, width: 256, height: 256 });
+    }
     if a.screenshot.is_some() {
         viewport = viewport.with_active(false);
         #[cfg(target_os = "windows")]

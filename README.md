@@ -110,6 +110,8 @@ Built with [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/ta
 [egui/eframe](https://github.com/emilk/egui), [ksni](https://github.com/iovxw/ksni) and
 [notify-rust](https://github.com/hoodie/notify-rust).
 
+The icons in the Android app are based on Google's [Material icons](https://github.com/google/material-design-icons) (Apache-2.0).
+
 ## License
 
 DarkHub is free software: you can redistribute it and/or modify it under the terms of the

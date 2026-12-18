@@ -100,6 +100,7 @@ pub fn run(select: Option<u32>) -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
+        .with_window_icon(crate::appicon::window_icon())
         .with_title(format!("Inbox — {}", config::APP_NAME))
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
         .with_min_inner_size(LogicalSize::new(760.0, 520.0))
@@ -262,7 +263,7 @@ impl Inbox {
             .map(|a| {
                 let (bg, _) = AVATARS[a.color % AVATARS.len()];
                 let label = a.service_label();
-                let mark: String = label.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+                let mark: String = label.split_whitespace().filter_map(|w| w.chars().next().filter(|c| c.is_alphanumeric())).take(2).collect();
                 let unread = self.accounts.get(&a.id).map(|x| x.unread).unwrap_or_else(|| AccountStatus::load(a.id).map(|s| s.unread).unwrap_or(0));
                 serde_json::json!({ "id": a.id, "name": a.name, "service": a.service, "label": label, "mark": mark,
                     "color": hex(bg), "native": a.is_native(), "unread": unread })

@@ -1,6 +1,9 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Only this page's own script runs (its random number is filled in each time the page is made), and
+     nothing loads from the internet: whatever a chat's name holds, it stays text. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline'; img-src data: zdi: https://darkhub.local http://zdi.localhost https://zdi.localhost; base-uri 'none'; form-action 'none'">
 <title>DarkHub</title>
 <style>
 :root { --bg:#000; --panel:#0a0d0f; --surface:#151b20; --hover:#1b242b; --active:#22303a; --line:#141c22;
@@ -38,9 +41,9 @@ header h1 b { color: var(--m-primary); font-weight: 500; }
   background-repeat: no-repeat; background-position: 18px center; }
 #search::placeholder { color: var(--m-on-surface-variant); }
 /* Filter chips */
-#chips { display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; }
+#chips { flex: 0 0 auto; display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; }
 #chips::-webkit-scrollbar { display: none; }
-.chip { flex: 0 0 auto; min-height: height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--m-outline-variant); color: var(--m-on-surface-variant);
+.chip { flex: 0 0 auto; min-height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--m-outline-variant); color: var(--m-on-surface-variant);
   font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; transition: background-color .2s var(--m-ease), border-color .2s; }
 .chip.on { background: var(--m-secondary-container); color: var(--m-on-secondary-container); border-color: transparent; padding-left: 8px; }
 .chip.on::before { content: ""; width: 18px; height: 18px; flex: 0 0 18px;
@@ -51,7 +54,8 @@ main { flex: 1; overflow-y: auto; padding: 0 0 12px; }
 .row { display: flex; align-items: center; gap: 16px; padding: 12px 16px; min-height: 72px; }
 .row.sel { background: var(--m-secondary-container); }
 /* Rows below the screen aren't laid out or drawn until scrolled to. */
-#main .row { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+/* The size is the content's, without the padding: 48 + 2 × 12 = the 72px a row really has. */
+#main .row { content-visibility: auto; contain-intrinsic-size: auto 48px; }
 .av { position: relative; flex: 0 0 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 18px; color: #fff; }
 .av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .net { position: absolute; right: -4px; bottom: -4px; min-width: 20px; height: 20px; border-radius: 10px; border: 2px solid var(--m-surface); color: #fff;
@@ -81,7 +85,7 @@ main { flex: 1; overflow-y: auto; padding: 0 0 12px; }
 .empty { text-align: center; color: var(--m-on-surface-variant); padding: 48px 24px; line-height: 1.6; font-size: 14px; }
 .empty b { color: var(--m-on-surface); font-size: 22px; font-weight: 400; display: block; margin-bottom: 8px; }
 /* Filled button */
-.primary { background: var(--m-primary); color: var(--m-on-primary); border-radius: 20px; min-height: height: 40px; padding: 0 24px; font-weight: 500; margin-top: 20px; }
+.primary { background: var(--m-primary); color: var(--m-on-primary); border-radius: 20px; min-height: 40px; padding: 0 24px; font-weight: 500; margin-top: 20px; }
 /* Navigation bar with its pill-shaped active indicator */
 nav { display: flex; background: var(--m-surface-container); padding: 12px 0 calc(16px + env(safe-area-inset-bottom)); }
 nav button { flex: 1; color: var(--m-on-surface-variant); font-size: 12px; font-weight: 500; letter-spacing: .5px; display: flex; flex-direction: column; align-items: center; gap: 4px; overflow: visible; }
@@ -92,7 +96,7 @@ nav button.on { color: var(--m-on-surface); font-weight: 600; }
 nav button.on svg { background: var(--m-secondary-container); color: var(--m-on-secondary-container); }
 nav button:active svg { background: color-mix(in srgb, var(--m-on-surface) 12%, transparent); }
 .acct .ctl { display: flex; gap: 4px; }
-.acct .ctl button { color: var(--m-primary); padding: 0 12px; min-height: height: 40px; border-radius: 20px; font-size: 14px; font-weight: 500; }
+.acct .ctl button { color: var(--m-primary); padding: 0 12px; min-height: 40px; border-radius: 20px; font-size: 14px; font-weight: 500; }
 .acct .ctl button.d { color: var(--m-error); }
 /* Account details may take two lines, so small phones don't cut them off. */
 .acct .last { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -110,16 +114,16 @@ nav button:active svg { background: color-mix(in srgb, var(--m-on-surface) 12%, 
 @keyframes up { from { transform: translateY(100%); } }
 @keyframes fade { from { background: transparent; } }
 #sheet .h { padding: 12px 24px 8px; font-size: 16px; font-weight: 500; color: var(--m-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#sheet button { display: block; width: 100%; text-align: left; min-height: height: 56px; padding: 0 24px; font-size: 16px; letter-spacing: .5px; }
+#sheet button { display: block; width: 100%; text-align: left; min-height: 56px; padding: 0 24px; font-size: 16px; letter-spacing: .5px; }
 #sharebar { margin: 0 16px 10px; padding: 12px 16px; background: var(--m-primary-container); color: var(--m-on-primary-container); border-radius: 12px; display: flex; gap: 10px; align-items: center; }
 #sharebar[hidden] { display: none; }
 #sharebar span { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sharebar button { color: var(--m-primary); font-weight: 500; min-height: height: 36px; padding: 0 12px; border-radius: 18px; }
+#sharebar button { color: var(--m-primary); font-weight: 500; min-height: 36px; padding: 0 12px; border-radius: 18px; }
 /* Filled cards */
 .tip { margin: 4px 16px 12px; padding: 16px; background: var(--m-surface-highest); border-radius: 12px; font-size: 14px; color: var(--m-on-surface-variant); line-height: 20px; }
 .tip b { color: var(--m-on-surface); font-weight: 500; }
 .tip .act { display: flex; gap: 8px; margin: 12px -12px -8px; justify-content: flex-end; }
-.tip .act button { color: var(--m-primary); font-weight: 500; min-height: height: 40px; padding: 0 12px; border-radius: 20px; }
+.tip .act button { color: var(--m-primary); font-weight: 500; min-height: 40px; padding: 0 12px; border-radius: 20px; }
 .tip .act button.no { color: var(--m-on-surface-variant); }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input { -webkit-user-select: text; user-select: text; }
@@ -169,28 +173,122 @@ input { -webkit-user-select: text; user-select: text; }
 #sheet .acts button { width: auto; height: 40px; padding: 0 24px; border-radius: 20px; display: inline-flex; align-items: center; margin: 0; }
 #sheet button.d { color: var(--m-error); }
 .acct .av { color: #fff; }
+/* ---------- The phone's own layout (the computer keeps the one above) ---------- */
+html:not(.phone) .ponly { display: none !important; }
+.ico { width: 24px; height: 24px; fill: currentColor; flex: 0 0 auto; }
+html.phone .ponly { display: flex; }
+html.phone main::-webkit-scrollbar { display: none; }
+html.phone header { padding: 8px 16px; gap: 4px; }
+html.phone header.sub { padding-left: 4px; }
+.phone #app[data-tab="inbox"] header { display: none; }
+.ibtn { flex: 0 0 48px; width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: var(--m-on-surface-variant); }
+.ibtn:active { background: color-mix(in srgb, var(--m-on-surface) 12%, transparent); }
+/* The search bar is the inbox's top bar, with Mark all as read inside it */
+.sbar { display: flex; align-items: center; margin: 8px 16px; height: 56px; flex: 0 0 auto; border-radius: 28px; background: var(--m-surface-high); padding: 0 4px 0 16px; gap: 4px; }
+.sbar > .ico { color: var(--m-on-surface-variant); }
+.sbar #search { flex: 1; min-width: 0; margin: 0; height: 56px; padding: 0 8px 0 12px; background: none; border-radius: 0; }
+.phone .chip { position: relative; overflow: visible; }
+.phone .chip::after { inset: -8px 0; opacity: 0 !important; }
+.phone .chip:active { background: color-mix(in srgb, var(--m-on-surface) 12%, transparent); }
+.phone #main { padding-bottom: 16px; }
+.phone #app.hasfab #main { padding-bottom: 96px; }
+.row .ico.s { width: 16px; height: 16px; color: var(--m-on-surface-variant); }
+.row .star .ico { width: 16px; height: 16px; vertical-align: -2px; }
+.phone #sharebar { margin-top: 8px; border-radius: 16px; padding: 4px 4px 4px 16px; }
+.phone #sharebar button { min-height: 48px; border-radius: 24px; color: inherit; }
+/* Floating button: New chat, or Add account */
+#fab { position: fixed; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); height: 56px; min-width: 56px; padding: 0 16px; border-radius: 16px; align-items: center; gap: 12px;
+  background: var(--m-primary-container); color: var(--m-on-primary-container); font-size: 14px; font-weight: 500; box-shadow: 0 3px 8px rgba(0,0,0,.5); z-index: 5; overflow: hidden; }
+html.phone #fab[hidden] { display: none; }
+#fab:active { filter: brightness(1.15); }
+#fab span:empty { display: none; }
+.phone #app.hasfab ~ #toast { bottom: calc(164px + env(safe-area-inset-bottom)); }
+nav .nb { position: absolute; top: -2px; left: calc(50% + 4px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--m-error); color: #601410; font-size: 11px; line-height: 16px; letter-spacing: 0; font-weight: 500; }
+nav .nb:empty { display: none; }
+/* Settings and accounts: grouped cards */
+.phone .sec { margin: 24px 24px 8px; }
+.phone .sec:first-child { margin-top: 8px; }
+.phone .set, .phone .row.acct, .phone .svc { margin: 0 16px 2px; border-radius: 4px; background: var(--m-surface-container); padding: 12px 16px; }
+.phone .sec + .set, .phone .sec + .row, .phone .sec + .svc, .phone .svc:first-child, .phone .row.acct:first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.phone .set:has(+ .sec), .phone .set:has(+ .note), .phone .row:has(+ .note), .phone .svc:has(+ .note) { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.phone .row.acct { padding-right: 4px; }
+.phone .note { padding: 16px 24px 24px; }
+.phone .set.col { gap: 12px; padding-bottom: 16px; }
+.phone .seg button { min-height: 48px; border-radius: 0; }
+.phone .seg { border-radius: 24px; }
+.phone .tip { margin-bottom: 8px; border-radius: 16px; }
+.phone .tip .act button { min-height: 48px; border-radius: 24px; }
+.phone .primary { min-height: 48px; border-radius: 24px; }
+/* Sheets: an icon before each choice */
+.phone #sheet button { display: flex; align-items: center; gap: 16px; }
+.phone #sheet button .ico { color: var(--m-on-surface-variant); }
+.phone #sheet button.d .ico { color: inherit; }
+.phone #sheet button .meta { text-align: left; }
+.phone #sheet button .av { flex: 0 0 40px; width: 40px; height: 40px; font-size: 16px; }
+.phone #sheet .swatches { gap: 8px 4px; padding: 8px 16px; }
+.phone #sheet .swatches .sw { width: 48px; height: 48px; min-height: 48px; border: 6px solid var(--m-surface-low); background-clip: padding-box; box-shadow: none; }
+.phone #sheet .swatches .sw.on { box-shadow: 0 0 0 2px var(--m-on-surface) inset; }
+.phone #sheet .acts button { min-height: 48px; border-radius: 24px; justify-content: center; }
+.phone .row.swiping::before { display: flex; content: attr(data-lbl); }
+.phone .empty { padding-top: 96px; font-size: 16px; line-height: 24px; }
+.phone .empty b { font-size: 28px; line-height: 36px; margin-bottom: 12px; }
 @media (min-width: 640px) { #toast { left: 50%; right: auto; width: 560px; margin-left: -280px; } }
 </style></head><body>
 <div id="app">
-  <header><h1>Dark<b>Hub</b></h1><button id="readAll" title="Mark all as read"><svg viewBox="0 0 24 24"><path d="M2 12.5l4.5 4.5L15 8.5M10 16l1 1 9.5-9.5"/></svg></button></header>
+  <header><button id="hback" class="ibtn ponly" title="Back"></button><h1>Dark<b>Hub</b></h1><button id="readAll" title="Mark all as read"><svg viewBox="0 0 24 24"><path d="M2 12.5l4.5 4.5L15 8.5M10 16l1 1 9.5-9.5"/></svg></button></header>
   <div id="sharebar" hidden><span id="shareWhat"></span><button id="shareX">Cancel</button></div>
   <input id="search" placeholder="Search all chats">
   <div id="chips"></div>
   <main id="main"></main>
   <nav>
-    <button id="tabInbox" class="on"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg>Inbox</button>
+    <button id="tabInbox" class="on"><svg viewBox="0 0 24 24"><path d="M4 4h16v12.500H8L4 20.500z"/></svg><span class="nb" id="navUnread"></span>Chats</button>
     <button id="tabAccounts"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></svg>Accounts</button>
-    <button id="tabAdd"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Add</button>
     <button id="tabSettings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
   </nav>
 </div>
+<button id="fab" class="ponly" hidden></button>
 <div id="sheet"><div class="panel" id="sheetPanel"></div></div>
 <div id="toast"></div>
-<script>
+<script nonce="__NONCE__">
 (() => {
 const $ = (id) => document.getElementById(id);
 const post = (o) => { try { hubBridge.post(JSON.stringify(o)); } catch (e) {} };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// The phone's layout: Material icons and its own bars. The computer shows this page its own way.
+const phone = !window.zdDesktop;
+if (phone) document.documentElement.classList.add("phone");
+const ICONS = {
+  search: "M15.500 14h-.8l-.3-.3a6.500 6.500 0 1 0-.7.7l.3.3v.8l5 5 1.500-1.500zm-6 0a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9z",
+  back: "M20 11H7.800l5.600-5.600L12 4l-8 8 8 8 1.400-1.400L7.800 13H20z",
+  close: "M19 6.400 17.600 5 12 10.600 6.400 5 5 6.400 10.600 12 5 17.600 6.400 19 12 13.400 17.600 19 19 17.600 13.400 12z",
+  add: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
+  chat: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4z",
+  edit: "M3 17.300V21h3.700l11-11L14 6.200zM20.700 7a1 1 0 0 0 0-1.400l-2.300-2.300a1 1 0 0 0-1.400 0l-1.900 1.900L18.800 9z",
+  star: "M12 17.300 18.200 21l-1.600-7L22 9.200l-7.200-.6L12 2 9.200 8.600 2 9.200 7.500 14l-1.700 7z",
+  unstar: "M22 9.200l-7.200-.6L12 2 9.200 8.600 2 9.200 7.500 14l-1.700 7 6.200-3.700 6.200 3.700-1.600-7zM12 15.400l-3.800 2.300 1-4.300-3.300-2.900 4.400-.4L12 6.100l1.700 4 4.400.4-3.300 2.900 1 4.300z",
+  read: "M18 7l-1.400-1.400-6.300 6.300 1.400 1.400zm4.200-1.400L11.700 16.200 7.500 12l-1.400 1.400 5.600 5.600 12-12zM.4 13.400 6 19l1.400-1.400L1.800 12z",
+  unread: "M22 7v9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h10.100A5 5 0 0 0 22 7zM16 3a3 3 0 1 0 6 0 3 3 0 0 0-6 0z",
+  pin: "M16 9V4h1a1 1 0 1 0 0-2H7a1 1 0 1 0 0 2h1v5c0 1.700-1.300 3-3 3v2h6v7l1 1 1-1v-7h6v-2c-1.700 0-3-1.300-3-3z",
+  mute: "M20 18.700 7.800 6.100 5.300 3.500 4 4.800l2.800 2.800C6.300 8.600 6 9.700 6 11v5l-2 2v1h13.700l2 2 1.300-1.300zM12 22a2 2 0 0 0 2-2h-4c0 1.100.9 2 2 2zm6-7.300V11c0-3.100-1.600-5.600-4.500-6.300V4a1.500 1.500 0 0 0-3 0v.7l-1.400.5z",
+  bell: "M12 22a2 2 0 0 0 2-2h-4c0 1.100.9 2 2 2zm6-6v-5c0-3.100-1.600-5.600-4.500-6.300V4a1.500 1.500 0 0 0-3 0v.7C7.600 5.400 6 7.900 6 11v5l-2 2v1h16v-1z",
+  archive: "M20.500 5.200l-1.400-1.700c-.2-.3-.6-.5-1.100-.5H6c-.5 0-.9.2-1.200.6L3.500 5.200c-.3.4-.5.800-.5 1.300V19c0 1.100.9 2 2 2h14c1.100 0 2-.9 2-2V6.500c0-.5-.2-.9-.5-1.300zM12 17.500 6.500 12H10v-2h4v2h3.500zM5.100 5l.8-1h12l1 1z",
+  logout: "M17 7l-1.400 1.400 2.600 2.600H8v2h10.200l-2.600 2.600L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14c0 1.100.9 2 2 2h8v-2H4z",
+  trash: "M6 19c0 1.100.9 2 2 2h8c1.100 0 2-.9 2-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z",
+};
+const svg = (n, c) => `<svg class="ico${c ? " " + c : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
+// `I(icon, symbol)`: the icon on the phone, the symbol on the computer.
+const I = (n, symbol, c) => phone ? svg(n, c) : symbol;
+if (phone) {
+  const bar = document.createElement("div");
+  bar.className = "sbar"; bar.id = "sbar"; bar.innerHTML = svg("search");
+  $("search").before(bar);
+  bar.append($("search"), Object.assign(document.createElement("button"), { id: "clearQ", className: "ibtn", title: "Clear", innerHTML: svg("close") }), $("readAll"));
+  $("clearQ").onclick = () => { $("search").value = ""; fromTop(); $("search").focus(); };
+  $("hback").innerHTML = svg("back");
+  $("hback").onclick = () => window.hub.back();
+}
+// A picture that's gone leaves the initial behind it.
+document.addEventListener("error", (e) => { if (e.target.tagName === "IMG") e.target.remove(); }, true);
 const COLORS = ["#00a884", "#53bdeb", "#ff8a65", "#a78bfa", "#f472b6", "#fbbf24", "#34d399", "#60a5fa", "#f87171"];
 const colorFor = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const initial = (n) => (String(n || "?").trim().charAt(0) || "?").toUpperCase();
@@ -223,7 +321,7 @@ function favStrip() {
   const list = favChats();
   if (!list.length) return "";
   return `<div id="favs">` + list.map(({ a, c }) => `<div class="fav${c.unread || c.marked ? " unread" : ""}${selected === a.id + ":" + c.id ? " sel" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}" title="${esc(c.name)}">
-    <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" onerror="this.remove()">` : ""}${esc(initial(c.name))}${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : ""}</div>
+    <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ""}${esc(initial(c.name))}${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : ""}</div>
     <span class="nm">${esc(c.name)}</span></div>`).join("") + `</div>`;
 }
 
@@ -240,8 +338,30 @@ function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add(
 const acct = (id) => accounts.find((a) => a.id === id);
 const netBadge = (a) => `<span class="net" style="background:${a.color}">${esc(a.mark)}</span>`;
 
+// Draws a list by touching only the entries that changed (`parts`: one element's HTML each). Pictures
+// don't load again, the list doesn't jump, and an entry being clicked isn't replaced under the pointer.
+const tpl = document.createElement("template");
+function patchList(box, parts) {
+  if (!box._parts) box.textContent = "";
+  const had = new Map();
+  for (const p of box._parts || []) { const l = had.get(p[0]); if (l) l.push(p[1]); else had.set(p[0], [p[1]]); }
+  const next = parts.filter(Boolean).map((h) => {
+    const l = had.get(h);
+    if (l && l.length) return [h, l.shift()];
+    tpl.innerHTML = h;
+    return [h, tpl.content.firstElementChild];
+  });
+  for (const l of had.values()) for (const n of l) n.remove();
+  let at = box.firstChild;
+  for (const [, n] of next) { if (n === at) at = at.nextSibling; else box.insertBefore(n, at); }
+  box._parts = next;
+}
 // The unified inbox: every native account's chats in one list, newest first, plus web accounts.
+// `room`: how many rows are drawn; scrolling towards the end draws more.
+const PAGE = 200;
+let room = PAGE, more = false;
 function inbox() {
+  more = false;
   const q = $("search").value.trim().toLowerCase();
   let rows = [];
   for (const a of accounts) {
@@ -263,36 +383,37 @@ function inbox() {
   }
   rows.sort((x, y) => (y.c && y.c.pinned ? 1 : 0) - (x.c && x.c.pinned ? 1 : 0) || y.ts - x.ts);
   if (!accounts.length) {
-    return `<div class="empty"><b>Welcome to DarkHub</b>All your chats in one dark inbox, right on your phone: no server in between.<br><button class="primary" data-go="add">Add your first account</button></div>`;
+    return [`<div class="empty"><b>Welcome to DarkHub</b>All your chats in one dark inbox, right on your ${window.zdDesktop ? "computer" : "phone"}: no server in between.<br><button class="primary" data-go="add">Add your first account</button></div>`];
   }
   const waiting = accounts.filter((a) => a.native && needsLogin[a.id]).map((a) => `<div class="row" data-open="${a.id}">
     <div class="av" style="background:${a.color}">${esc(initial(a.name))}${netBadge(a)}</div>
-    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">Link it: open it and get an 8-character code for WhatsApp</span></div></div></div>`).join("");
+    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">Link it: open it and get an 8-character code for WhatsApp</span></div></div></div>`);
   // Android may pause DarkHub to save battery; allowing it keeps messages coming on time.
   const tip = info.anyNative && !info.battery && !share && localStorage.getItem("tip-battery") !== "no"
     ? `<div class="tip"><b>Get messages on time.</b> Android may pause DarkHub in the background to save battery. Let it keep running so new messages and notifications arrive.<div class="act"><button data-battery="1">Allow</button><button class="no" data-tipno="1">Not now</button></div></div>` : "";
   // Favourites on top of All (not while searching), one tap away.
   const top = filter === "all" && !q ? favStrip() : "";
-  if (!rows.length) return tip + waiting + top + `<div class="empty">${q ? "Nothing matches." : filter === "unread" ? "Nothing unread. 🎉"
-    : filter === "favorites" ? "No favourites yet. Long-press a chat (right-click on a computer) and choose Add to Favorites." : "Your chats appear here once your accounts are linked."}</div>`;
+  if (!rows.length) return [tip, ...waiting, top, `<div class="empty">${q ? "Nothing matches." : filter === "unread" ? "Nothing unread." + (phone ? "" : " 🎉")
+    : filter === "favorites" ? `No favourites yet. ${phone ? "Long-press" : "Right-click"} a chat and choose Add to Favorites.` : filter === "archived" ? "No archived chats." : "Your chats appear here once your accounts are linked."}</div>`];
   // With more than one account, each chat says which one it belongs to (a setting, on by default).
   const tagged = accounts.length > 1 && (info.settings || {}).showAccount !== "false";
   const tag = (a) => tagged ? `<span class="tag" style="--c:${a.color}">${esc(a.name)}</span>` : "";
-  return tip + waiting + top + rows.slice(0, 400).map(({ a, c, web }) => web
+  more = rows.length > room;
+  return [tip, ...waiting, top, ...rows.slice(0, room).map(({ a, c, web }) => web
     ? `<div class="row${a.unread ? " unread" : ""}" data-open="${a.id}"><div class="av" style="background:${a.color}">${esc(a.mark)}</div>
        <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.unread ? "" : " · open"}</span>${a.unread ? `<span class="badge">${a.unread}</span>` : ""}</div></div></div>`
     : `<div class="row${c.unread || c.marked ? " unread" : ""}${selected === a.id + ":" + c.id ? " sel" : ""}" data-open="${a.id}" data-chat="${esc(c.id)}">
-       <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" onerror="this.remove()">` : ""}${esc(initial(c.name))}${netBadge(a)}</div>
-       <div class="meta"><div class="l1"><span class="name">${isFav(a, c) ? '<span class="star">★</span>' : ""}${c.pinned ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
-       <div class="l2">${tag(a)}<span class="last">${c.last_me ? "You: " : ""}${esc(c.last || "")}</span>${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`).join("");
+       <div class="av" style="background:${colorFor(c.id)}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ""}${esc(initial(c.name))}${netBadge(a)}</div>
+       <div class="meta"><div class="l1"><span class="name">${isFav(a, c) ? `<span class="star">${I("star", "★")}</span>` : ""}${c.pinned && !phone ? "📌 " : ""}${esc(c.name)}</span><span class="time">${when(c.ts)}</span></div>
+       <div class="l2">${tag(a)}<span class="last">${c.last_me ? "You: " : ""}${esc(c.last || (c.empty ? "No messages on this device yet" : ""))}</span>${phone && c.muted ? svg("mute", "s") : ""}${phone && c.pinned ? svg("pin", "s") : ""}${c.unread ? `<span class="badge${c.muted ? " m" : ""}">${c.unread}</span>` : c.marked ? '<span class="badge" style="min-width:12px;height:12px;padding:0"></span>' : ""}</div></div></div>`)];
 }
 
 function accountsPage() {
   if (!accounts.length) return `<div class="empty">No accounts yet.<br><button class="primary" data-go="add">Add an account</button></div>`;
-  return `<div class="sec">Your accounts</div>` + accounts.map((a) => `<div class="row acct"><div class="av" style="background:${a.color}">${esc(initial(a.name))}${netBadge(a)}</div>
-    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.native ? " · on this phone" : " · web"}${a.notify === false ? " · notifications off" : ""}</span></div></div>
-    <div class="ctl"><button data-edit="${a.id}">Edit</button><button data-open="${a.id}" data-acct="1">Open</button></div></div>`).join("")
-    + `<p class="note">Give each account a nickname and a colour (Edit): in the inbox every chat shows which account it's from. Native WhatsApp talks to WhatsApp straight from this phone; the other networks are their own web apps inside DarkHub.</p>`;
+  return accounts.map((a) => `<div class="row acct" data-open="${a.id}" data-acct="1"><div class="av" style="background:${a.color}">${esc(initial(a.name))}${netBadge(a)}</div>
+    <div class="meta"><div class="l1"><span class="name">${esc(a.name)}</span></div><div class="l2"><span class="last">${esc(a.label)}${a.native ? (needsLogin[a.id] ? " · not linked yet" : " · on this phone") : " · web"}${a.notify === false ? " · notifications off" : ""}</span></div></div>
+    <button class="ibtn" data-edit="${a.id}" title="Edit ${esc(a.name)}">${svg("edit")}</button></div>`).join("")
+    + `<p class="note">Tap an account to open it, or the pencil to give it a nickname and a colour: in the inbox every chat shows which account it's from.</p>`;
 }
 
 // One account's nickname, colour and notifications, in the bottom sheet.
@@ -303,9 +424,9 @@ function openAcctSheet(a) {
   $("sheetPanel").innerHTML = `<div class="h">Edit ${esc(a.label)} account</div>
     <div class="field"><label for="nick">Nickname</label><input id="nick" maxlength="40" value="${esc(a.name)}" placeholder="Work, Personal…"></div>
     <div class="swatches"><button class="sw${cur ? "" : " on"}" data-sw="" title="The network's colour" style="background:${a.color === cur || !cur ? a.color : "#555"}"></button>${SWATCHES.map((c) => `<button class="sw${c === cur ? " on" : ""}" data-sw="${c}" style="background:${c}"></button>`).join("")}</div>
-    <button data-acct="notify">🔔 Notifications: ${a.notify === false ? "off" : "on"}</button>
-    ${a.native ? '<button data-acct="logout">↩ Log out (link again later)</button>' : ""}
-    <button data-acct="remove" class="d">🗑 Remove this account</button>
+    <button data-acct="notify">${svg("bell")}<span class="meta">Notifications</span><span class="switch${a.notify === false ? "" : " on"}"></span></button>
+    ${a.native ? `<button data-acct="logout">${svg("logout")}Log out (link again later)</button>` : ""}
+    <button data-acct="remove" class="d">${svg("trash")}<span class="meta">Remove this account</span></button>
     <div class="acts"><button data-acct="cancel">Cancel</button><button data-acct="save" class="primary">Save</button></div>`;
   $("sheet").classList.add("show");
 }
@@ -317,11 +438,11 @@ $("sheet").addEventListener("click", (e) => {
   const a = sheetFor.edit;
   if (b.dataset.sw !== undefined) { sheetFor.color = b.dataset.sw; $("sheetPanel").querySelectorAll(".sw").forEach((x) => x.classList.toggle("on", x === b)); return; }
   const act = b.dataset.acct;
-  if (act === "notify") { sheetFor.notify = !sheetFor.notify; b.textContent = "🔔 Notifications: " + (sheetFor.notify ? "on" : "off"); return; }
+  if (act === "notify") { sheetFor.notify = !sheetFor.notify; b.querySelector(".switch").classList.toggle("on", sheetFor.notify); return; }
   if (act === "logout") { post({ t: "logout", account: a.id }); toast("Logged out: open the account to link it again."); closeSheet(); return; }
   if (act === "remove") {
     if (b.dataset.sure) { post({ t: "remove", account: a.id }); closeSheet(); }
-    else { b.dataset.sure = "1"; b.textContent = "Tap again to remove " + a.name + " and its chats from this phone"; }
+    else { b.dataset.sure = "1"; b.querySelector(".meta").textContent = "Tap again to remove " + a.name + " and its chats from this phone"; }
     return;
   }
   if (act === "cancel") { closeSheet(); return; }
@@ -353,12 +474,12 @@ function settingsPage() {
     + `<div class="sec">Background</div>`
     + row('data-battery="1"', "Keep running in the background", info.battery ? "On: Android lets DarkHub keep its connections, so messages arrive on time." : "Limited: Android may pause DarkHub, which delays messages. Tap to allow.")
     + `<div class="sec">Accounts</div>`
-    + row('data-go="accounts"', "Nicknames, colours and notifications", "Per account, in the Accounts tab: tap Edit.")
+    + row('data-go="accounts"', "Nicknames, colours and notifications", "Per account, in Accounts: tap the pencil.")
     + `<p class="note">DarkHub ${esc(info.version || "")}: your chats stay on your devices, with no server of ours in between.</p>`;
 }
 
 function addPage() {
-  return `<div class="sec">Add an account</div>` + services.map((s) => `<div class="svc" data-add="${s.id}"><div class="dot" style="background:${s.color}">${esc(s.mark)}</div>
+  return services.map((s) => `<div class="svc" data-add="${s.id}"><div class="dot" style="background:${s.color}">${esc(s.mark)}</div>
     <div><b>${esc(s.label)}</b><small>${s.id === "whatsapp-native" ? "Native: no browser, link with an 8-character code" : "Its web app, inside DarkHub"}</small></div></div>`).join("")
     + `<p class="note">DarkHub keeps everything on your phone. Nothing goes through a server of ours.</p>`;
 }
@@ -370,20 +491,54 @@ function chipsHtml() {
     for (const c of chats[a.id] || []) { if (c.archived) archived++; else { if (c.unread || c.marked) unread++; if (c.id.endsWith("@g.us")) groups++; } }
   }
   const nf = favChats().length;
-  const list = [["all", "All", ""], ...(nf || filter === "favorites" ? [["favorites", `★ Favorites`, ""]] : []), ["unread", unread ? `Unread ${unread}` : "Unread", ""], ...(groups ? [["groups", "Groups", ""]] : []),
+  const list = [["all", "All", ""], ...(nf || filter === "favorites" ? [["favorites", phone ? "Favorites" : "★ Favorites", ""]] : []), ["unread", unread ? `Unread ${unread}` : "Unread", ""], ...(groups ? [["groups", "Groups", ""]] : []),
     ...accounts.map((a) => [String(a.id), a.name, a.color]), ...(archived ? [["archived", `Archived ${archived}`, ""]] : [])];
   return list.map(([v, t, c]) => `<button class="chip${filter === v ? " on" : ""}" data-f="${esc(v)}">${c ? `<i style="background:${c}"></i>` : ""}${esc(t)}</button>`).join("");
 }
 
+// The phone's bars: a title on every page but the inbox (its search bar is the top bar), the round
+// button that fits the page, and how many chats are unread.
+function phoneBars() {
+  $("app").dataset.tab = tab;
+  document.querySelector("header h1").textContent = { accounts: "Accounts", settings: "Settings", add: "Add an account" }[tab] || "Chats";
+  document.querySelector("header").classList.toggle("sub", tab === "add");
+  $("hback").style.display = tab === "add" ? "" : "none";
+  $("sbar").style.display = tab === "inbox" ? "" : "none";
+  const typed = !!$("search").value;
+  $("clearQ").style.display = typed ? "" : "none";
+  const what = share ? "" : tab === "inbox" && !typed && linked().length ? "chat" : tab === "accounts" && accounts.length ? "add" : "";
+  const fab = $("fab");
+  if (fab.dataset.what !== what) {
+    fab.dataset.what = what; fab.hidden = !what;
+    fab.title = what === "chat" ? "New chat" : "Add account";
+    fab.innerHTML = what ? svg(what) + `<span>${what === "add" ? "Add account" : ""}</span>` : "";
+    $("app").classList.toggle("hasfab", !!what);
+  }
+  let n = 0;
+  for (const a of accounts) { if (!a.native) n += a.unread ? 1 : 0; else for (const c of chats[a.id] || []) if (c.unread && !c.archived && !c.muted) n++; }
+  $("navUnread").textContent = n > 99 ? "99+" : n || "";
+}
+// WhatsApp accounts that are linked, so a chat can start from them.
+const linked = () => accounts.filter((a) => a.native && !needsLogin[a.id]);
+$("fab").onclick = () => {
+  if ($("fab").dataset.what === "add") { go("add"); return; }
+  const list = linked();
+  if (list.length === 1) { post({ t: "newchat", account: list[0].id }); return; }
+  sheetFor = { pick: true };
+  $("sheetPanel").innerHTML = `<div class="h">New chat from</div>` + list.map((a) => `<button data-from="${a.id}"><span class="av" style="background:${a.color}">${esc(initial(a.name))}</span>${esc(a.name)}</button>`).join("");
+  $("sheet").classList.add("show");
+};
 function render() {
   $("sharebar").hidden = !share;
   if (share) $("shareWhat").textContent = "Send to a chat: " + (share.files.length ? (share.files.length > 1 ? `${share.files.length} files` : share.files[0]) : share.text);
-  $("chips").style.display = tab === "inbox" ? "" : "none";
-  $("readAll").style.display = tab === "inbox" ? "" : "none";
+  if (phone) phoneBars();
+  $("chips").style.display = tab === "inbox" && (!phone || accounts.length) ? "" : "none";
+  $("readAll").style.display = tab === "inbox" && !(phone && $("search").value) ? "" : "none";
   $("search").style.display = tab === "inbox" ? "" : "none";
   $("chips").innerHTML = chipsHtml();
-  $("main").innerHTML = tab === "inbox" ? inbox() : tab === "accounts" ? accountsPage() : tab === "settings" ? settingsPage() : addPage();
-  for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabAdd", "add"], ["tabSettings", "settings"]]) $(id).classList.toggle("on", tab === t);
+  if (tab === "inbox") patchList($("main"), inbox());
+  else { $("main")._parts = null; $("main").innerHTML = tab === "accounts" ? accountsPage() : tab === "settings" ? settingsPage() : addPage(); }
+  for (const [id, t] of [["tabInbox", "inbox"], ["tabAccounts", "accounts"], ["tabSettings", "settings"]]) $(id).classList.toggle("on", tab === t || t === "accounts" && tab === "add");
   if (tab === "inbox") avatarsSoon();
 }
 // Profile pictures: the chats on screen (and just below) are asked for, once each; the WhatsApp
@@ -405,10 +560,26 @@ function askAvatars() {
   }
   for (const [a, ids] of Object.entries(byAcct)) post({ t: "avatars", account: +a, ids: ids.slice(0, 60) });
 }
-$("main").addEventListener("scroll", avatarsSoon, { passive: true });
+$("main").addEventListener("scroll", () => {
+  avatarsSoon();
+  const m = $("main");
+  if (tab === "inbox" && more && m.scrollHeight - m.scrollTop - m.clientHeight < 1500) { more = false; room += PAGE; scheduleRender(); }
+}, { passive: true });
+// Back to the top with the first rows only: another filter or search starts at its newest chat.
+function fromTop() { room = PAGE; render(); $("main").scrollTop = 0; }
+// While a chat is being pressed the list waits, so a message arriving at that moment can't move or
+// replace the chat under the pointer (the click would go nowhere, or to another chat).
+let pressed = 0, late = false;
+$("main").addEventListener("pointerdown", () => {
+  clearTimeout(pressed); pressed = setTimeout(release, 1500);
+}, { passive: true });
+function release() { clearTimeout(pressed); pressed = 0; if (late) { late = false; scheduleRender(); } }
+// After the click that follows the release.
+for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => { if (pressed) setTimeout(release, 80); }, { passive: true });
 // Updates arriving close together are drawn once, on the next frame.
 let renderQueued = false;
 function scheduleRender() {
+  if (pressed) { late = true; return; }
   if (renderQueued) return;
   renderQueued = true;
   requestAnimationFrame(() => { renderQueued = false; render(); });
@@ -416,7 +587,8 @@ function scheduleRender() {
 function go(t) {
   // On the computer, accounts are added and managed in Settings.
   if (window.zdDesktop && t !== "inbox") { post({ t: "add" }); return; }
-  tab = t; render(); $("main").scrollTop = 0;
+  if (document.activeElement) document.activeElement.blur();
+  tab = t; fromTop();
   try { sessionStorage.setItem("tab", t); } catch (_) {}
 }
 // The page is drawn again when colours change: it stays on the tab you were on.
@@ -424,27 +596,35 @@ try { const t = sessionStorage.getItem("tab"); if (t && !window.zdDesktop) tab =
 if (window.zdDesktop) document.querySelector("header h1").textContent = window.zdPane ? "Chats" : "Inbox";
 $("tabInbox").onclick = () => go("inbox");
 $("tabAccounts").onclick = () => go("accounts");
-$("tabAdd").onclick = () => go("add");
 $("tabSettings").onclick = () => go("settings");
-$("search").oninput = scheduleRender;
-$("chips").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; render(); } };
+$("search").oninput = fromTop;
+$("chips").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; fromTop(); } };
 $("shareX").onclick = () => { share = null; post({ t: "shareCancel" }); render(); };
 // Long-press a chat: mark read or unread, pin, mute, archive — synced with the phone it belongs to.
+const MUTE = [["8", "for 8 hours"], ["168", "for a week"], ["0", "always"]];
 function openSheet(a, c) {
   sheetFor = { a, c };
-  const mute = c.muted ? '<button data-act="unmute">🔔 Unmute</button>'
-    : '<button data-act="mute" data-h="8">🔕 Mute for 8 hours</button><button data-act="mute" data-h="168">🔕 Mute for a week</button><button data-act="mute" data-h="0">🔕 Mute always</button>';
+  const mute = c.muted ? `<button data-act="unmute">${I("bell", "🔔 ")}Unmute</button>`
+    // The phone asks for how long next; the computer has room for all three.
+    : phone ? `<button data-sub="mute">${svg("mute")}Mute…</button>`
+    : MUTE.map(([h, t]) => `<button data-act="mute" data-h="${h}">🔕 Mute ${t}</button>`).join("");
   $("sheetPanel").innerHTML = `<div class="h">${esc(c.name)}</div>`
-    + (isFav(a, c) ? '<button data-fav="0">☆ Remove from Favorites</button>' : '<button data-fav="1">★ Add to Favorites</button>')
-    + (c.unread || c.marked ? '<button data-act="read">✓ Mark as read</button>' : '<button data-act="unread">● Mark as unread</button>')
-    + (c.pinned ? '<button data-act="unpin">📌 Unpin</button>' : '<button data-act="pin">📌 Pin to the top</button>')
-    + mute + (c.archived ? '<button data-act="unarchive">🗄️ Unarchive</button>' : '<button data-act="archive">🗄️ Archive</button>');
+    + (isFav(a, c) ? `<button data-fav="0">${I("unstar", "☆ ")}Remove from Favorites</button>` : `<button data-fav="1">${I("star", "★ ")}Add to Favorites</button>`)
+    + (c.unread || c.marked ? `<button data-act="read">${I("read", "✓ ")}Mark as read</button>` : `<button data-act="unread">${I("unread", "● ")}Mark as unread</button>`)
+    + (c.pinned ? `<button data-act="unpin">${I("pin", "📌 ")}Unpin</button>` : `<button data-act="pin">${I("pin", "📌 ")}Pin to the top</button>`)
+    + mute + (c.archived ? `<button data-act="unarchive">${I("archive", "🗄️ ")}Unarchive</button>` : `<button data-act="archive">${I("archive", "🗄️ ")}Archive</button>`);
   $("sheet").classList.add("show");
 }
 function closeSheet() { $("sheet").classList.remove("show"); sheetFor = null; }
 $("sheet").onclick = (e) => {
   const f = e.target.closest("button[data-fav]");
   if (f && sheetFor && sheetFor.c) { const { a, c } = sheetFor; closeSheet(); setFav(a, c, f.dataset.fav === "1"); return; }
+  const from = e.target.closest("button[data-from]");
+  if (from) { closeSheet(); post({ t: "newchat", account: +from.dataset.from }); return; }
+  if (e.target.closest("button[data-sub]")) {
+    $("sheetPanel").innerHTML = `<div class="h">Mute ${esc(sheetFor.c.name)}</div>` + MUTE.map(([h, t]) => `<button data-act="mute" data-h="${h}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("");
+    return;
+  }
   const b = e.target.closest("button[data-act]");
   if (b && sheetFor) {
     post({ t: "chat", account: sheetFor.a.id, chat: sheetFor.c.id, action: b.dataset.act, hours: +(b.dataset.h || 0) });
@@ -473,7 +653,7 @@ $("main").addEventListener("touchmove", (e) => {
   const r = swipe.row, right = dx > 0, unread = swipe.chat && (swipe.chat.unread || swipe.chat.marked);
   r.classList.add("swiping"); r.classList.remove("settle");
   r.dataset.dir = right ? "right" : "left";
-  r.dataset.lbl = right ? (unread ? "✓ Read" : "● Unread") : (swipe.chat && swipe.chat.archived ? "🗄️ Unarchive" : "🗄️ Archive");
+  r.dataset.lbl = right ? (unread ? "Read" : "Unread") : (swipe.chat && swipe.chat.archived ? "Unarchive" : "Archive");
   r.style.setProperty("--dx", dx + "px");
   r.style.setProperty("--swipe", Math.abs(dx) > 90 ? (right ? "var(--m-primary-container)" : "#7a5a1c") : "var(--m-surface-high)");
 }, { passive: true });
@@ -517,7 +697,7 @@ $("main").addEventListener("touchstart", (e) => {
   lpTimer = setTimeout(() => {
     const a = acct(+row.dataset.open), c = a && (chats[a.id] || []).find((x) => x.id === row.dataset.chat);
     if (!c) return;
-    lpFired = true; if (navigator.vibrate) navigator.vibrate(12); openSheet(a, c);
+    lpFired = true; post({ t: "haptic" }); openSheet(a, c);
   }, 480);
 }, { passive: true });
 $("main").addEventListener("touchmove", (e) => { const t = e.touches[0]; if (lpStart && Math.hypot(t.clientX - lpStart.x, t.clientY - lpStart.y) > 10) clearTimeout(lpTimer); }, { passive: true });
@@ -580,10 +760,10 @@ window.hub = {
   chats(id, list) { chats[id] = list; if (tab === "inbox") scheduleRender(); },
   login(id, needed) { needsLogin[id] = needed; if (tab === "inbox") scheduleRender(); },
   removed(id) { delete chats[id]; delete needsLogin[id]; render(); },
-  back() { if ($("sheet").classList.contains("show")) { closeSheet(); return true; } if (share) { share = null; post({ t: "shareCancel" }); render(); return true; } if (tab !== "inbox") { go("inbox"); return true; } if (filter !== "all" || $("search").value) { filter = "all"; $("search").value = ""; render(); return true; } return false; },
+  back() { if ($("sheet").classList.contains("show")) { closeSheet(); return true; } if (share) { share = null; post({ t: "shareCancel" }); render(); return true; } if (tab === "add" && accounts.length) { go("accounts"); return true; } if (tab !== "inbox") { go("inbox"); return true; } if (filter !== "all" || $("search").value) { filter = "all"; $("search").value = ""; render(); return true; } return false; },
 };
 render();
-post({ t: "ready" });
+post({ t: "ready", pane: !!window.zdPane });
 })();
 </script>
 </body></html>

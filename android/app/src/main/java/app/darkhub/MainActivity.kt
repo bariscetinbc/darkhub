@@ -5,6 +5,7 @@ package app.darkhub
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,6 +18,7 @@ import android.media.MediaRecorder
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
 import android.content.res.Configuration
@@ -27,20 +29,23 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.StrictMode
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.core.content.FileProvider
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -89,7 +94,6 @@ fun isSignIn(host: String) = host.isNotEmpty() && SIGN_IN.any { host == it || ho
 val MESSENGER_SCHEMES = listOf("msteams", "ms-teams", "slack", "discord", "fb-messenger", "instagram")
 val MESSENGER_APPS = listOf("com.microsoft.teams", "com.Slack", "com.discord", "com.facebook.orca", "com.instagram.android")
 
-/** One account as saved on the phone. */
 /** One account as saved on the phone: its nickname, its colour (empty: the network's) and notifications. */
 data class Account(val id: Int, var name: String, val service: String, var color: String = "", var notify: Boolean = true) {
     fun toJson() = JSONObject().put("id", id).put("name", name).put("service", service).put("color", color).put("notify", notify)
@@ -153,7 +157,7 @@ class MainActivity : Activity() {
             "colors" -> {
                 m3 = Material(this, setting("colors") == "wallpaper")
                 shellReady = false
-                shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText().replaceFirst("/*M3*/", m3.inboxCss()), "text/html", "utf-8", null)
+                loadShell()
                 for (l in loaded.values) if (l.handle != 0L) l.view.loadDataWithBaseURL(base, nativePage(l.account), "text/html", "utf-8", null)
                 show(showing)
             }
@@ -183,6 +187,19 @@ class MainActivity : Activity() {
     }
 
     private val base = "https://darkhub.local/"
+
+    /** The inbox page. */
+    private fun loadShell() = shell.loadDataWithBaseURL(base, withNonce(assets.open("shell.html").bufferedReader().readText())
+        .replaceFirst("/*M3*/", m3.inboxCss()), "text/html", "utf-8", null)
+
+    /**
+     * Only the scripts DarkHub put in its own pages run: each carries this page's random number (the
+     * page's Content-Security-Policy names it), so nothing inside a message could ever run as one.
+     */
+    private fun withNonce(html: String): String {
+        val n = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        return html.replace("__NONCE__", n)
+    }
     /** Material 3 colours: from the wallpaper on Android 12 and newer (Material You). */
     private var m3Made: Material? = null
     private var m3: Material
@@ -192,17 +209,11 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Files opened with other apps are shared by path for now (a content provider comes later).
-        StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
         val downloads = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
         current = WeakReference(this)
         // Test builds only: the pages can be inspected from a computer.
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
-        Native.init(downloads.absolutePath, object : Native.Host {
-            override fun openExternal(target: String) = runOnUiThread { openOutside(target) }
-            override fun startRecording(path: String) = startRecorder(path)
-            override fun stopRecording(unused: String) = stopRecorder()
-        })
+        Native.init(downloads.absolutePath, EngineHost)
         createChannel()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -211,14 +222,14 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         root.setBackgroundColor(0xFF000000.toInt())
-        shell = makeWebView()
+        shell = makeWebView(web = false)
         shell.addJavascriptInterface(ShellBridge(), "hubBridge")
         shell.webViewClient = MediaClient(null)
         root.addView(shell, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
 
         loadAccounts()
-        shell.loadDataWithBaseURL(base, assets.open("shell.html").bufferedReader().readText().replaceFirst("/*M3*/", m3.inboxCss()), "text/html", "utf-8", null)
+        loadShell()
         // WhatsApp connects at once; web accounts (heavy sites) load the first time they're opened,
         // so they don't slow down the inbox and chats they share the browser engine with.
         for (a in accounts) if (service(a.service).id == "whatsapp-native") load(a)
@@ -241,7 +252,7 @@ class MainActivity : Activity() {
     private fun openPopup(parent: WebView, resultMsg: android.os.Message): Boolean {
         val owner = loaded.values.firstOrNull { it.view === parent } ?: return false
         val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
-        val popup = makeWebView()
+        val popup = makeWebView(web = true)
         val svc = service(owner.account.service)
         // A computer-mode site's sign-in window is a computer too: with only the browser name copied,
         // its hidden device hints still said "Android phone", and Teams then offered its phone app
@@ -272,7 +283,7 @@ class MainActivity : Activity() {
     /** Links to apps from a web account (intent://, msauth:// for Microsoft Authenticator, market://…). */
     private fun openApp(target: String) {
         val scheme = target.substringBefore(':').lowercase()
-        if (scheme in MESSENGER_SCHEMES) return
+        if (scheme in MESSENGER_SCHEMES || scheme in LOCAL_SCHEMES) return
         try {
             val intent = if (scheme == "intent") {
                 Intent.parseUri(target, Intent.URI_INTENT_SCHEME).apply {
@@ -285,7 +296,10 @@ class MainActivity : Activity() {
                 Intent(Intent.ACTION_VIEW, Uri.parse(target))
             }
             if (intent.`package`?.let { it in MESSENGER_APPS } == true) return
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // A web page can't hand out this phone's files, nor pass on rights DarkHub has.
+            if (intent.data?.scheme?.lowercase() in LOCAL_SCHEMES) return
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            startActivity(intent)
         } catch (e: Exception) {
             // No app for it: an intent:// link may name a web page to use instead.
             val fallback = Regex("""S\.browser_fallback_url=([^;]+)""").find(target)?.groupValues?.get(1)?.let { Uri.decode(it) }
@@ -302,6 +316,10 @@ class MainActivity : Activity() {
         }
         if (!isChangingConfigurations) stopService(Intent(this, KeepAlive::class.java))
         stopRecorder()
+        // The pages end too; left alone they'd keep running, unseen, until Android closes the app.
+        root.removeAllViews()
+        for (v in popups + loaded.values.map { it.view } + shell) v.destroy()
+        popups.clear()
         if (current?.get() === this) current = null
         super.onDestroy()
     }
@@ -332,6 +350,9 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             if (intent.action == Intent.ACTION_SEND) (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let { uris.add(it) }
             else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+            // Only files another app offers. An address of DarkHub's own files (its WhatsApp keys, say)
+            // would let any app have them sent to a chat.
+            uris.retainAll { it.scheme == "content" && it.authority?.startsWith(packageName) == false }
             if (text.isBlank() && uris.isEmpty()) return
             pendingShare = Share(text, uris)
             show(null)
@@ -348,37 +369,65 @@ class MainActivity : Activity() {
 
     // ---------- accounts ----------
 
-    private fun accountsFile() = File(filesDir, "accounts.json")
+    private fun accountsFile() = AtomicFile(File(filesDir, "accounts.json"))
 
     private fun loadAccounts() {
         accounts.clear()
         val f = accountsFile()
-        if (!f.exists()) return
-        val arr = JSONArray(f.readText())
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            accounts.add(Account(o.getInt("id"), o.getString("name"), o.getString("service"), o.optString("color"), o.optBoolean("notify", true)))
+        val dirs = File(filesDir, "accounts").listFiles().orEmpty()
+        if (f.baseFile.exists() || dirs.isNotEmpty()) {
+            try {
+                val arr = JSONArray(f.readFully().toString(Charsets.UTF_8))
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    accounts.add(Account(o.getInt("id"), o.getString("name"), o.getString("service"), o.optString("color"), o.optBoolean("notify", true)))
+                }
+            } catch (e: Exception) {
+                // The list is damaged: the WhatsApp accounts are found again by their folders.
+                Log.w("DarkHub", "The accounts list couldn't be read: $e")
+                accounts.clear()
+                for (d in dirs) {
+                    val id = d.name.toIntOrNull() ?: continue
+                    if (File(d, "native").isDirectory && !File(d, REMOVED).exists()) accounts.add(Account(id, "WhatsApp", "whatsapp-native"))
+                }
+                accounts.sortBy { it.id }
+                if (accounts.isNotEmpty()) saveAccounts()
+            }
         }
+        // Removed accounts whose files an earlier run didn't get to delete.
+        for (d in dirs) if (File(d, REMOVED).exists() && accounts.none { it.id.toString() == d.name }) d.deleteRecursively()
     }
 
+    /** Written beside the old list first, so a phone that dies meanwhile never leaves half a file. */
     private fun saveAccounts() {
         val arr = JSONArray()
         accounts.forEach { arr.put(it.toJson()) }
-        accountsFile().writeText(arr.toString())
+        val f = accountsFile()
+        val out = try { f.startWrite() } catch (e: java.io.IOException) { Log.w("DarkHub", "Couldn't save the accounts: $e"); return }
+        try { out.write(arr.toString().toByteArray()); f.finishWrite(out) } catch (e: java.io.IOException) { f.failWrite(out) }
+    }
+
+    /** A number no account has had before: a new account must never get a folder still being deleted. */
+    private fun newAccountId(): Int {
+        var id = maxOf(prefs.getInt("acctSeq", 0), accounts.maxOfOrNull { it.id } ?: 0) + 1
+        while (accountDir(id).exists()) id++
+        prefs.edit().putInt("acctSeq", id).apply()
+        return id
     }
 
     private fun accountDir(id: Int) = File(filesDir, "accounts/$id")
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun makeWebView(): WebView {
+    private fun makeWebView(web: Boolean): WebView {
         val w = WebView(this)
         w.setBackgroundColor(0xFF000000.toInt())
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true
         w.settings.mediaPlaybackRequiresUserGesture = false
         w.settings.allowFileAccess = false
+        w.settings.allowContentAccess = false
         w.settings.setSupportMultipleWindows(false)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, web)
         w.webChromeClient = Chrome()
         w.settings.textZoom = textZoom()
         return w
@@ -409,7 +458,7 @@ class MainActivity : Activity() {
     private fun load(a: Account) {
         if (loaded.containsKey(a.id)) return
         val svc = service(a.service)
-        val view = makeWebView()
+        val view = makeWebView(web = svc.id != "whatsapp-native")
         view.visibility = View.GONE
         root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val l = Loaded(a, view)
@@ -437,6 +486,7 @@ class MainActivity : Activity() {
      * A computer's browser identity (the same Chrome version this phone's WebView is) and a page laid
      * out at desktop width, zoomed to fit, with pinch-to-zoom.
      */
+    @SuppressLint("RestrictedApi")
     private fun desktopMode(view: WebView) {
         val chrome = Regex("""Chrome/[\d.]+""").find(view.settings.userAgentString)?.value ?: "Chrome/131.0.0.0"
         view.settings.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
@@ -483,11 +533,13 @@ class MainActivity : Activity() {
     /** The desktop app's chat page, in DarkHub's AMOLED colours, talking to the engine. */
     private fun nativePage(a: Account): String {
         val vars = m3.chatVars()
-        val bridge = "<script>window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true; window.zdTouch = true;</script>"
-        return assets.open("native.html").bufferedReader().readText()
+        val bridge = "<script nonce=\"__NONCE__\">window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true; window.zdTouch = true;</script>"
+        val page = assets.open("native.html").bufferedReader().readText()
+            .replaceFirst("<head>", "<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+            .replaceFirst("<style>", "$bridge<style>")
+        return withNonce(page)
             .replaceFirst("/*VARS*/", vars)
             .replaceFirst("<span id=\"acctName\">WhatsApp</span>", "<span id=\"acctName\">${escape(a.name)}</span>")
-            .replaceFirst("<head>", "<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">$bridge")
             .replaceFirst("</style>", m3.chatCss() + "</style>")
             // The page was written for the desktop; here the device is a phone.
             .replace("Your chats stay on your phone and on this computer.", "Your chats stay on your devices: no server of ours in between.")
@@ -514,6 +566,7 @@ class MainActivity : Activity() {
 
     private fun fromEngine(id: Int, kind: String, payload: String) {
         val l = loaded[id] ?: return
+        if (isDestroyed) return
         when (kind) {
             "js" -> l.view.evaluateJavascript(payload, null)
             "login" -> { lastLogin[id] = payload; if (shellReady) shell.evaluateJavascript("hub.login($id, $payload)", null) }
@@ -527,6 +580,7 @@ class MainActivity : Activity() {
 
     /** Draws what was gathered. The inbox is only redrawn while it's on screen (and when it comes back). */
     private fun flush() {
+        if (isDestroyed) return
         for (id in pendingPageChats.keys.toList()) {
             val js = pendingPageChats.remove(id) ?: continue
             loaded[id]?.view?.evaluateJavascript(js, null)
@@ -568,14 +622,14 @@ class MainActivity : Activity() {
         val native = id != null && accounts.firstOrNull { it.id == id }?.let { service(it.service).id == "whatsapp-native" } == true
         window.navigationBarColor = when {
             id == null -> m3.color("surface-container")
-            native -> m3.color("surface-container")
+            native -> m3.color("surface")
             else -> 0xFF000000.toInt()
         }
         if (id != null) loaded[id]?.view?.requestFocus()
     }
 
     private fun addAccount(service: String, name: String) {
-        val id = (accounts.maxOfOrNull { it.id } ?: 0) + 1
+        val id = newAccountId()
         val a = Account(id, name.ifBlank { service(service).label }, service)
         accounts.add(a)
         saveAccounts()
@@ -592,15 +646,51 @@ class MainActivity : Activity() {
             root.removeView(l.view)
             l.view.destroy()
         }
+        val gone = accounts.firstOrNull { it.id == id }
         accounts.removeAll { it.id == id }
         saveAccounts()
-        // The engine says goodbye to WhatsApp first; its files go a little later.
-        root.postDelayed({ accountDir(id).deleteRecursively() }, 10_000)
+        // The engine says goodbye to WhatsApp first; its files go a little later (or at the next
+        // start, if DarkHub closes before that: the marker says so).
+        val dir = accountDir(id)
+        if (dir.isDirectory) try { File(dir, REMOVED).createNewFile() } catch (_: java.io.IOException) {}
+        root.postDelayed({ java.lang.Thread { dir.deleteRecursively() }.start() }, 10_000)
+        if (gone != null && service(gone.service).url.isNotEmpty()) signOut(service(gone.service))
+        val favs = try { JSONArray(prefs.getString("favorites", "[]")) } catch (e: Exception) { JSONArray() }
+        val kept = JSONArray()
+        for (i in 0 until favs.length()) if (!favs.optString(i).startsWith("$id|")) kept.put(favs.optString(i))
+        prefs.edit().putString("favorites", kept.toString()).apply()
+        threads.values.filter { it.account == id }.forEach { forgetThread(it.key) }
         lastChats.remove(id); lastLogin.remove(id)
         if (shellReady) shell.evaluateJavascript("hub.removed($id)", null)
         pushAccounts()
         show(null)
         keepAlive()
+    }
+
+    /** A web account was removed: its sign-in goes with it. */
+    private fun signOut(svc: Service) {
+        val cookies = CookieManager.getInstance()
+        // The answers to its microphone and camera questions too.
+        prefs.edit().apply { prefs.all.keys.filter { it.startsWith("perm:${svc.id}:") }.forEach { remove(it) } }.apply()
+        if (accounts.none { service(it.service).url.isNotEmpty() }) {
+            // It was the last one: nothing of any site stays.
+            cookies.removeAllCookies(null)
+            WebStorage.getInstance().deleteAllData()
+        } else {
+            val host = Uri.parse(svc.url).host ?: return
+            WebStorage.getInstance().deleteOrigin("https://$host")
+            // Cookies can only be overwritten with expired ones, under each address they may belong to.
+            val parts = host.split('.')
+            val domains = (0..parts.size - 2).map { parts.drop(it).joinToString(".") }
+            for (c in cookies.getCookie(svc.url).orEmpty().split(';')) {
+                val name = c.substringBefore('=').trim()
+                if (name.isEmpty()) continue
+                val end = "$name=; Max-Age=0; Path=/; Secure"
+                cookies.setCookie(svc.url, end)
+                for (d in domains) cookies.setCookie(svc.url, "$end; Domain=$d")
+            }
+        }
+        cookies.flush()
     }
 
     // ---------- notifications ----------
@@ -638,15 +728,15 @@ class MainActivity : Activity() {
         fun action(what: String, code: Int, mutable: Boolean) = PendingIntent.getBroadcast(this, t.id * 4 + code,
             Intent(this, NotifyAction::class.java).setAction(what).putExtra("thread", t.key).putExtra("note", t.id),
             (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE) or PendingIntent.FLAG_UPDATE_CURRENT)
-        val reply = Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_send), "Reply", action(NotifyAction.REPLY, 1, true))
+        val reply = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_send), "Reply", action(NotifyAction.REPLY, 1, true))
             .addRemoteInput(RemoteInput.Builder("reply").setLabel("Message").build())
             .build()
-        val read = Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_view), "Mark as read", action(NotifyAction.READ, 2, false)).build()
+        val read = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_done_all), "Mark as read", action(NotifyAction.READ, 2, false)).build()
         val style = Notification.MessagingStyle("You")
         for ((line, at, mine) in t.lines) style.addMessage(line, at, if (mine) null else t.title)
         val notification = Notification.Builder(this, "messages")
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setColor(m3.color("primary"))
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(getColor(R.color.icon_red))
             .setContentTitle(t.title)
             .setContentText(t.lines.lastOrNull()?.first ?: "")
             .setStyle(style)
@@ -661,10 +751,11 @@ class MainActivity : Activity() {
     }
 
     /** The Reply button on a notification: sent from that account, then the notification goes. */
-    fun replyFromNotification(key: String, text: String) = runOnUiThread {
-        val t = threads[key] ?: return@runOnUiThread
+    fun replyFromNotification(key: String, text: String, note: Int) = runOnUiThread {
+        val t = threads[key] ?: run { notSent(this, note, text); return@runOnUiThread }
         val view = loaded[t.account]?.view
-        if (view == null || text.isBlank()) { forgetThread(key); return@runOnUiThread }
+        if (text.isBlank()) { forgetThread(key); return@runOnUiThread }
+        if (view == null) { notSent(this, note, text); return@runOnUiThread }
         view.evaluateJavascript("window.__zdNotifySend ? window.__zdNotifySend(${t.nid}, ${JSONObject.quote(text)}) : false") { ok ->
             if (ok == "true") forgetThread(key)
             else {
@@ -749,19 +840,24 @@ class MainActivity : Activity() {
         val l = loaded[account] ?: return
         val handle = l.handle
         if (handle == 0L) return
+        val limit = 64 * 1024 * 1024
         val caption = if (sh.uris.size == 1) sh.text else ""
 
         java.lang.Thread {
             for (u in sh.uris) {
                 try {
                     val size = contentResolver.openAssetFileDescriptor(u, "r")?.use { it.length } ?: -1
-                    if (size > 64L * 1024 * 1024) { toast("${fileName(u)} is too big to share here (up to 64 MB)."); continue }
-                    val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: continue
+                    if (size > limit) { toast("${fileName(u)} is too big to share here (up to 64 MB)."); continue }
+                    // Some apps don't say the size: reading stops at the limit.
+                    val bytes = contentResolver.openInputStream(u)?.use { readUpTo(it, limit) }
+                    if (bytes == null) { toast("${fileName(u)} is too big to share here (up to 64 MB)."); continue }
                     val msg = JSONObject().put("t", "native").put("a", "sendfile").put("chat", chat).put("name", fileName(u))
                         .put("mime", contentResolver.getType(u) ?: "").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("caption", caption)
                     Native.send(handle, msg.toString())
                 } catch (e: Exception) {
                     toast("Couldn't read ${fileName(u)}.")
+                } catch (e: OutOfMemoryError) {
+                    toast("${fileName(u)} is too big for this phone's memory.")
                 }
             }
         }.start()
@@ -773,20 +869,74 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The whole stream, or null when it holds more than `limit` bytes. */
+    private fun readUpTo(input: java.io.InputStream, limit: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toByteArray()
+            if (out.size() + n > limit) return null
+            out.write(buf, 0, n)
+        }
+    }
+
     private fun toast(text: String) = runOnUiThread {
+        if (isDestroyed) return@runOnUiThread
         shell.evaluateJavascript("window.hub && hub.toast(${JSONObject.quote(text)})", null)
         loaded[showing ?: -1]?.view?.evaluateJavascript("window.zdNative && zdNative.toast && zdNative.toast(${JSONObject.quote(text)})", null)
     }
 
     // ---------- outside the app ----------
 
+    /** A web, email, phone or map address, with the phone's own app for it. Nothing else leaves from here. */
     private fun openOutside(target: String) {
-        val uri = if (target.startsWith("/")) Uri.fromFile(File(target)) else Uri.parse(target)
+        val uri = Uri.parse(target)
+        if (uri.scheme?.lowercase() !in LINK_SCHEMES) return
+        view(Intent(Intent.ACTION_VIEW, uri))
+    }
+
+    /** A file from a message, or one just saved, with another app: only that file, only for that app. */
+    private fun openFile(path: String) {
+        val f = try { File(path).canonicalFile } catch (e: java.io.IOException) { return }
+        val media = File(filesDir, "accounts").canonicalPath + "/"
+        val saved = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.canonicalPath?.plus("/")
+        val ours = f.path.startsWith(media) && f.parentFile?.name == "media" || saved != null && f.path.startsWith(saved)
+        if (!ours || !f.isFile) return
+        val uri = try { FileProvider.getUriForFile(this, "$packageName.files", f) } catch (e: IllegalArgumentException) { return }
+        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+        view(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
+    private fun view(intent: Intent) {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            loaded[showing ?: -1]?.view?.evaluateJavascript("window.zdNative && zdNative.toast('No app here opens that.')", null)
+            toast("No app here opens that.")
         }
+    }
+
+    /** What the engine asks for, from any thread: passed to the screen that's running now. */
+    private object EngineHost : Native.Host {
+        override fun openExternal(target: String) {
+            val a = current?.get() ?: return
+            a.runOnUiThread { if (target.startsWith("/")) a.openFile(target) else a.openOutside(target) }
+        }
+        override fun startRecording(path: String) = current?.get()?.startRecorder(path) ?: "DarkHub isn't open."
+        override fun stopRecording(unused: String) = current?.get()?.stopRecorder() ?: ""
+    }
+
+    /**
+     * Android closed the process that draws the pages (low memory, or a page crashed). Unhandled, that
+     * closes DarkHub; instead the screen starts again, unless it keeps happening.
+     */
+    private fun pagesGone(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastGone < 15_000) { finish(); return true }
+        lastGone = now
+        Log.w("DarkHub", "The pages' process ended: starting them again")
+        recreate()
+        return true
     }
 
     @Deprecated("Activity results")
@@ -804,7 +954,7 @@ class MainActivity : Activity() {
             val req = pendingPermission ?: return
             pendingPermission = null
             val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
-            if (ok) req.grant(req.resources) else req.deny()
+            if (ok) req.grant(callResources(req)) else req.deny()
         }
     }
 
@@ -838,6 +988,48 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------- calls in web accounts ----------
+
+    /** The microphone and camera out of what a page asks for; nothing else is ever given. */
+    private fun callResources(r: PermissionRequest): Array<String> =
+        r.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }.toTypedArray()
+
+    private fun askForCall(request: PermissionRequest) {
+        val want = callResources(request)
+        // Only the account on screen may ask, over a secure connection.
+        val svc = showing?.let { id -> accounts.firstOrNull { it.id == id } }?.let { service(it.service) }
+        val host = request.origin?.host ?: ""
+        if (want.isEmpty() || svc == null || svc.url.isEmpty() || request.origin?.scheme != "https" || host.isEmpty()) { request.deny(); return }
+        val keys = want.map { "perm:${svc.id}:$host:${it.substringAfterLast('.')}" }
+        if (keys.all { prefs.getBoolean(it, false) }) { grantCall(request); return }
+        val what = when {
+            want.size > 1 -> "microphone and camera"
+            want[0] == PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "microphone"
+            else -> "camera"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Use your $what?")
+            .setMessage("$host (${svc.label}) wants to use your $what, for calls and recordings. DarkHub remembers a yes until you remove the account.")
+            .setPositiveButton("Allow") { _, _ ->
+                prefs.edit().apply { keys.forEach { putBoolean(it, true) } }.apply()
+                grantCall(request)
+            }
+            .setNegativeButton("Don't allow") { _, _ -> request.deny() }
+            .setOnCancelListener { request.deny() }
+            .show()
+    }
+
+    /** The site may; Android itself is asked next, the first time. */
+    private fun grantCall(request: PermissionRequest) {
+        val want = callResources(request)
+        val need = want.map { if (it == PermissionRequest.RESOURCE_AUDIO_CAPTURE) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA }
+        val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) { request.grant(want); return }
+        pendingPermission?.deny()
+        pendingPermission = request
+        requestPermissions(missing.toTypedArray(), 2)
+    }
+
     // ---------- page clients ----------
 
     inner class Chrome : WebChromeClient() {
@@ -868,16 +1060,11 @@ class MainActivity : Activity() {
             }
         }
 
-        /** Calls in web accounts (Teams, Messenger…): microphone and camera after Android's own question. */
-        override fun onPermissionRequest(request: PermissionRequest) = runOnUiThread {
-            val need = mutableListOf<String>()
-            if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) need.add(Manifest.permission.RECORD_AUDIO)
-            if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) need.add(Manifest.permission.CAMERA)
-            val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-            if (missing.isEmpty()) request.grant(request.resources) else {
-                pendingPermission = request
-                requestPermissions(missing.toTypedArray(), 2)
-            }
+        /** Calls in web accounts (Teams, Messenger…): microphone and camera, once you've said yes to that site. */
+        override fun onPermissionRequest(request: PermissionRequest) = runOnUiThread { askForCall(request) }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (pendingPermission === request) pendingPermission = null
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
@@ -891,6 +1078,8 @@ class MainActivity : Activity() {
 
     /** Pages built here (the inbox, native chat pages): DarkHub's own addresses, links go outside. */
     inner class MediaClient(private val account: Int?) : WebViewClient() {
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = pagesGone()
+
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url
             if (url.host != "darkhub.local") return null
@@ -899,6 +1088,8 @@ class MainActivity : Activity() {
             if (parts.size != 2 || !parts[0].startsWith("a")) return null
             val acct = parts[0].drop(1).toIntOrNull() ?: return null
             val name = parts[1]
+            // A chat page only gets its own account's files; the inbox shows everyone's pictures.
+            if (account != null && account != acct) return WebResourceResponse("text/plain", "utf-8", 403, "Not allowed", mapOf(), null)
             if (name.contains('/') || name.startsWith(".")) return null
             val f = File(accountDir(acct), "native/media/$name")
             if (!f.isFile) return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
@@ -912,7 +1103,7 @@ class MainActivity : Activity() {
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val u = request.url
-            if (u.host == "darkhub.local") return false
+            if (u.host == "darkhub.local") return true
             openOutside(u.toString())
             return true
         }
@@ -925,6 +1116,8 @@ class MainActivity : Activity() {
     inner class WebClient(private val svc: Service, private val popup: Boolean = false) : WebViewClient() {
         private val home = Uri.parse(svc.url).host ?: ""
         private var lastRecovery = 0L
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = pagesGone()
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
             val scheme = url.scheme?.lowercase() ?: return false
@@ -989,6 +1182,7 @@ class MainActivity : Activity() {
         fun postMessage(message: String) {
             // The back arrow in a chat's header: the same as Android's Back.
             if (message.contains("\"t\":\"back\"")) { runOnUiThread { @Suppress("DEPRECATION") onBackPressed() }; return }
+            if (message.contains("\"t\":\"haptic\"")) { runOnUiThread { haptic() }; return }
             // The page has loaded: its spacing and Enter-key settings.
             if (message.contains("\"t\":\"ready\"")) runOnUiThread { loaded[account]?.view?.let { chatPrefs(it) } }
             val handle = loaded[account]?.handle ?: return
@@ -996,6 +1190,9 @@ class MainActivity : Activity() {
             Native.send(handle, message)
         }
     }
+
+    /** The little buzz of a long press, as strong as the phone's own (and off when that is). */
+    private fun haptic() { root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     /** Messages from the inbox page. */
     inner class ShellBridge {
@@ -1015,6 +1212,13 @@ class MainActivity : Activity() {
                     show(id)
                     val chat = m.optString("chat")
                     if (chat.isNotEmpty()) loaded[id]?.view?.evaluateJavascript("window.zdNative && zdNative.openChat(${JSONObject.quote(chat)})", null)
+                }
+                "haptic" -> haptic()
+                // The round button in the inbox: that account's contacts, to start a chat.
+                "newchat" -> {
+                    val id = m.getInt("account")
+                    show(id)
+                    loaded[id]?.view?.evaluateJavascript("window.zdNative && zdNative.newChat && zdNative.newChat()", null)
                 }
                 "add" -> addAccount(m.getString("service"), m.optString("name"))
                 "remove" -> removeAccount(m.getInt("account"))
@@ -1078,12 +1282,39 @@ class MainActivity : Activity() {
         /** How the engine's whole-chat-list update to a chat page starts (gathered, see fromEngineThread). */
         const val CHATS_JS = "window.zdNative && zdNative.chats("
 
+        /** Addresses that open in the phone's other apps. */
+        val LINK_SCHEMES = setOf("http", "https", "mailto", "tel", "sms", "geo")
+
+        /** Addresses of things on this phone, which no web page may have opened. */
+        val LOCAL_SCHEMES = setOf("file", "content", "javascript", "data", "android-app", "android.resource")
+
+        /** Marks the folder of a removed account, until its files are gone. */
+        const val REMOVED = ".removed"
+
+        private var lastGone = 0L
+
         /** The running screen, for notification buttons. */
         var current: WeakReference<MainActivity>? = null
 
         /** A notification button pressed while DarkHub isn't running: the notification just goes. */
         fun dropThread(context: Context, note: Int) {
             context.getSystemService(NotificationManager::class.java).cancel(note)
+        }
+
+        /** A reply typed while DarkHub isn't connected: the notification says so and keeps the words. */
+        fun notSent(context: Context, note: Int, text: String) {
+            if (text.isBlank()) { dropThread(context, note); return }
+            val open = PendingIntent.getActivity(context, note, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val line = "“$text”\nTap to open DarkHub and send it again."
+            context.getSystemService(NotificationManager::class.java).notify(note, Notification.Builder(context, "messages")
+                .setSmallIcon(R.drawable.ic_notify)
+                .setColor(context.getColor(R.color.icon_red))
+                .setContentTitle("Your reply wasn't sent")
+                .setContentText(line)
+                .setStyle(Notification.BigTextStyle().bigText(line))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build())
         }
     }
 }

@@ -1077,6 +1077,30 @@ wrap_load_handler! {
     }
 }
 
+/// What a page may have without asking, as Chromium's permission bits, from the switches in Settings.
+/// Anything without a switch (USB, MIDI, protocol handlers, local fonts…) stays off.
+fn prompt_bits(s: &crate::config::Settings) -> u32 {
+    const CAMERA_MOVE: u32 = 1 << 1;
+    const CAMERA: u32 = 1 << 2;
+    const CLIPBOARD: u32 = 1 << 4;
+    const TOP_LEVEL_STORAGE: u32 = 1 << 5;
+    const DISK: u32 = 1 << 6;
+    const LOCATION: u32 = 1 << 8;
+    const MICROPHONE: u32 = 1 << 12;
+    const DOWNLOADS: u32 = 1 << 14;
+    const NOTIFICATIONS: u32 = 1 << 15;
+    const STORAGE: u32 = 1 << 20;
+    // Signing in with Microsoft needs its cookies inside Teams' page (storage); notifications have
+    // their own switch, and downloads show up in DarkHub.
+    let mut bits = TOP_LEVEL_STORAGE | DISK | DOWNLOADS | NOTIFICATIONS | STORAGE;
+    for (on, b) in [(s.allow_camera, CAMERA | CAMERA_MOVE), (s.allow_microphone, MICROPHONE), (s.allow_location, LOCATION), (s.allow_clipboard, CLIPBOARD)] {
+        if on {
+            bits |= b;
+        }
+    }
+    bits
+}
+
 wrap_permission_handler! {
     struct ZdPermission {
         h: Handle,
@@ -1113,11 +1137,13 @@ wrap_permission_handler! {
             _browser: Option<&mut Browser>,
             _prompt_id: u64,
             _requesting_origin: Option<&CefString>,
-            _requested_permissions: u32,
+            requested_permissions: u32,
             callback: Option<&mut PermissionPromptCallback>,
         ) -> ::std::os::raw::c_int {
             let Some(cb) = callback else { return 0 };
-            let ok = self.h.0.allow.read().map(|s| s.allow_microphone || s.allow_camera).unwrap_or(true);
+            let allowed = self.h.0.allow.read().map(|s| prompt_bits(&s)).unwrap_or(0);
+            // Everything it asks for has to be allowed in Settings; one answer covers them all.
+            let ok = requested_permissions != 0 && requested_permissions & !allowed == 0;
             cb.cont(if ok { PermissionRequestResult::ACCEPT } else { PermissionRequestResult::DENY });
             1
         }

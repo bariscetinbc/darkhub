@@ -914,8 +914,9 @@ impl ZapApp {
                 ui.horizontal(|ui| {
                     ui.set_min_height(48.0);
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 20.0, pal.surface);
-                    ui.painter().circle_stroke(rect.center(), 11.0, Stroke::new(4.0, pal.accent));
+                    ui.painter().rect_filled(rect, CornerRadius::same(10), Color32::from_rgb(5, 5, 5));
+                    ui.painter().circle_stroke(rect.center(), 10.0, Stroke::new(4.0, Color32::from_rgb(0xe1, 0x1d, 0x2a)));
+                    ui.painter().circle_filled(rect.center(), 3.0, Color32::from_rgb(0xff, 0x4a, 0x4a));
                     ui.add_space(4.0);
                     ui.label(RichText::new(if in_settings { "Settings" } else { "Accounts" }).size(23.0).strong().color(pal.text));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1965,6 +1966,7 @@ impl ZapApp {
                 if !self.demo {
                     config::send_command(id, "quit");
                     let dir = config::account_dir(id);
+                    config::mark_removed(id);
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_secs(2));
                         let _ = std::fs::remove_dir_all(dir);

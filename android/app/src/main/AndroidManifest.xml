@@ -17,6 +17,8 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/DarkHub"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_transfer"
+        android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true">
         <activity
             android:name=".MainActivity"
@@ -47,5 +49,15 @@
         <receiver
             android:name=".NotifyAction"
             android:exported="false" />
+        <!-- A file opened with another app: that one file, only for that app. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
     </application>
 </manifest>

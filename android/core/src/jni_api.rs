@@ -25,34 +25,38 @@ fn text(env: &mut JNIEnv, s: &JString) -> String {
     env.get_string(s).map(|s| s.into()).unwrap_or_default()
 }
 
+/// Java objects one call makes (the text passed, the answer). The engine's threads stay attached
+/// for good, so without a frame around each call these would pile up until Android stops the app.
+const FRAME: i32 = 8;
+
 /// Calls `Host.<method>(String)` on the Kotlin side, from any thread.
 pub fn call_host(method: &str, arg: &str) {
     let (Some(vm), Some(host)) = (VM.get(), HOST.get()) else { return };
     let Ok(mut env) = vm.attach_current_thread_permanently() else { return };
-    if let Ok(a) = env.new_string(arg) {
-        let _ = env.call_method(host.as_obj(), method, "(Ljava/lang/String;)V", &[JValue::Object(&a)]);
-    }
-    let _ = env.exception_clear();
+    let _ = env.with_local_frame(FRAME, |env| -> jni::errors::Result<()> {
+        let r = env.new_string(arg).and_then(|a| env.call_method(host.as_obj(), method, "(Ljava/lang/String;)V", &[JValue::Object(&a)]));
+        let _ = env.exception_clear();
+        r.map(|_| ())
+    });
 }
 
 /// Calls a `Host` method that answers with text (empty when all went well).
 pub fn call_host_text(method: &str, arg: &str) -> String {
     let (Some(vm), Some(host)) = (VM.get(), HOST.get()) else { return "DarkHub isn't ready yet.".into() };
     let Ok(mut env) = vm.attach_current_thread_permanently() else { return "DarkHub isn't ready yet.".into() };
-    let out = env.new_string(arg).ok().and_then(|a| {
-        let r = env.call_method(host.as_obj(), method, "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&a)]).ok()?;
-        let o = r.l().ok()?;
-        if o.is_null() {
-            return Some(String::new());
-        }
-        let js = jni::objects::JString::from(o);
-        env.get_string(&js).ok().map(String::from)
-    });
-    if env.exception_check().unwrap_or(false) {
+    let out = env.with_local_frame(FRAME, |env| -> jni::errors::Result<String> {
+        let r = env.new_string(arg).and_then(|a| {
+            let o = env.call_method(host.as_obj(), method, "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&a)])?.l()?;
+            if o.is_null() {
+                return Ok(String::new());
+            }
+            let js = JString::from(o);
+            env.get_string(&js).map(String::from)
+        });
         let _ = env.exception_clear();
-        return "Something went wrong with the microphone.".into();
-    }
-    out.unwrap_or_else(|| "Something went wrong with the microphone.".into())
+        r
+    });
+    out.unwrap_or_else(|_| "Something went wrong with the microphone.".into())
 }
 
 /// `Native.init(downloads: String, host: Host)`: once, when the app starts.
@@ -85,9 +89,13 @@ pub extern "system" fn Java_app_darkhub_Native_start(mut env: JNIEnv, _class: JC
             Update::Chats(v) => ("chats", v.to_string()),
         };
         let Ok(mut env) = vm.attach_current_thread_permanently() else { return };
-        if let (Ok(k), Ok(p)) = (env.new_string(kind), env.new_string(payload)) {
-            let _ = env.call_method(cb.as_obj(), "onUpdate", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&k), JValue::Object(&p)]);
-        }
+        let _ = env.with_local_frame(FRAME, |env| -> jni::errors::Result<()> {
+            let k = env.new_string(kind)?;
+            let p = env.new_string(payload)?;
+            let r = env.call_method(cb.as_obj(), "onUpdate", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&k), JValue::Object(&p)]);
+            let _ = env.exception_clear();
+            r.map(|_| ())
+        });
         let _ = env.exception_clear();
     });
     let session = Session::start(dir.into(), name, sink);
