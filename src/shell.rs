@@ -172,6 +172,7 @@ body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 
 @media (max-height: 560px) {{
   body {{ padding:8px 0 6px; }}
   #accts {{ gap:6px; }}
+  .brand {{ width:28px; height:28px; flex-basis:28px; margin-bottom:4px; }}
   .btn {{ width:40px; height:40px; flex-basis:40px; margin-top:2px; }}
   .btn svg {{ width:20px; height:20px; }}
   .spacer {{ flex-basis:4px; }}
@@ -216,12 +217,16 @@ body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 
 .add {{ border:1.5px dashed var(--active); animation: enter .35s both; }}
 .add:hover {{ border-color:var(--accent); color:var(--accent); }}
 .btn svg {{ width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }}
+/* The app's own red-and-black mark, the same shapes as assets/icon.svg. */
+.brand {{ width:34px; height:34px; flex:0 0 34px; margin-bottom:8px; filter:drop-shadow(0 2px 6px rgba(0,0,0,.5)); }}
+.brand svg {{ width:100%; height:100%; display:block; }}
 .spacer {{ flex:0 0 8px; }}
 @keyframes enter {{ from {{ opacity:0; transform:translateX(-14px) scale(.6); }} to {{ opacity:1; transform:none; }} }}
 @keyframes pop {{ 0% {{ transform:scale(.4); }} 60% {{ transform:scale(1.25); }} 100% {{ transform:scale(1); }} }}
 @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
 @media (prefers-reduced-motion: reduce) {{ * {{ animation:none !important; transition:none !important; }} }}
 </style></head><body>
+<div class="brand" title="DarkHub"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect x="16" y="16" width="480" height="480" rx="112" fill="#050505" stroke="#222326" stroke-width="8"/><path d="M131 340 L91 421 L187 389 Z" fill="#E11D2A"/><circle cx="256" cy="256" r="126.25" fill="none" stroke="#E11D2A" stroke-width="47.5"/><circle cx="256" cy="256" r="36" fill="#FF4A4A"/></svg></div>
 <div id="accts"></div>
 <div class="spacer"></div>
 <div class="btn" id="inbox" title="Inbox: every chat in one list"><svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg></div>
