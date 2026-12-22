@@ -217,7 +217,11 @@ jobs:
 
   release:
     needs: [linux, windows, macos, android]
-    if: startsWith(github.ref, 'refs/tags/')
+    # Publish whichever platforms succeeded, even if another platform's build or runner failed.
+    if: >-
+      always() &&
+      startsWith(github.ref, 'refs/tags/') &&
+      (needs.linux.result == 'success' || needs.windows.result == 'success' || needs.macos.result == 'success' || needs.android.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -226,7 +230,12 @@ jobs:
         with:
           pattern: "{linux,windows,macos,android}"
           path: artifacts
+      - name: Check downloaded files
+        run: |
+          find artifacts -type f
+          test -n "$(find artifacts -type f)"
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/**/*
           generate_release_notes: true
+          fail_on_unmatched_files: false
