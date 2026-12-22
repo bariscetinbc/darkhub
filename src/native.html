@@ -113,7 +113,11 @@ body:not(.phone) .ponly { display: none; }
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--chat); }
 #welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--secondary); gap: 10px; text-align: center; padding: 20px; }
 #welcome h3 { color: var(--text); font-size: 24px; font-weight: 600; }
-#convo { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#convo { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+#wp { position: absolute; inset: 0; z-index: 0; pointer-events: none; display: none; background-size: cover; background-position: center; background-repeat: no-repeat; }
+#wp.on { display: block; }
+#wp::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,var(--wp-dim, 0)); }
+#convo > header, #find, #msgs, #bar, #composer { position: relative; z-index: 1; }
 #convo header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--outline); }
 #convo header .av { flex-basis: 40px; height: 40px; font-size: 16px; }
 #title { font-weight: 600; font-size: 16px; }
@@ -407,7 +411,23 @@ body.touch .msg { -webkit-user-select: none; user-select: none; -webkit-touch-ca
 .pbig .sb { color: var(--secondary); margin-top: 4px; white-space: pre-wrap; }
 .psec { color: var(--accent); font-size: 13px; font-weight: 600; margin: 14px 8px 6px; overflow: hidden; }
 .pill { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
-#panel select, #panel input { background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: 8px; padding: 7px 10px; }
+#panel select, #panel input, #panel textarea { background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: 8px; padding: 7px 10px; font: inherit; }
+.gacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 10px; }
+.gbtn { background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.gbtn:hover { background: var(--surface-hover); }
+.gbtn.primary { background: var(--accent); color: var(--on); border-color: transparent; }
+.gbtn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--outline)); }
+.gbtn.confirm { background: var(--danger); color: #fff; border-color: transparent; }
+.gedit, .gadd { display: none; flex-direction: column; gap: 8px; padding: 10px; margin: 8px 6px 4px; background: var(--surface); border: 1px solid var(--outline); border-radius: 10px; }
+.gedit.show, .gadd.show { display: flex; }
+.gedit input, .gedit textarea, .gadd input { width: 100%; box-sizing: border-box; background: var(--panel) !important; }
+.gedit textarea { resize: vertical; min-height: 58px; }
+.gedit .row2, .gadd .row2 { display: flex; justify-content: flex-end; gap: 6px; }
+.gsec { display: flex; align-items: center; justify-content: space-between; margin: 14px 8px 6px; }
+.gsec .psec { margin: 0; }
+.gsug { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.gsug .pitem { padding: 6px 8px; }
+.gfoot { padding: 14px 8px 6px; display: flex; justify-content: center; }
 #panel select { -webkit-appearance: none; appearance: none; padding-right: 30px; min-width: 150px; cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, var(--secondary) 50%), linear-gradient(135deg, var(--secondary) 50%, transparent 50%);
   background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
@@ -460,6 +480,35 @@ body.compact .msg.first { margin-top: 4px; }
   .card { flex-direction: column; gap: 20px; padding: 24px 20px; }
   .qrbox { flex-basis: auto; }
 }
+/* Dark Apple Liquid Glass theme: frosted translucent layers with specular hairline edges. */
+body.glass { background: radial-gradient(120% 80% at 14% 0%, rgba(56, 139, 255, .17), transparent 52%), radial-gradient(95% 75% at 88% 92%, rgba(0, 210, 180, .12), transparent 55%), linear-gradient(180deg, #070b14 0%, #04060c 100%); }
+body.glass #app { background: transparent; }
+body.glass #side { background: rgba(14, 20, 34, .58); backdrop-filter: blur(28px) saturate(185%); -webkit-backdrop-filter: blur(28px) saturate(185%); border-right: 1px solid rgba(255, 255, 255, .12); box-shadow: inset -1px 0 0 rgba(255, 255, 255, .06); }
+body.glass #main { background: transparent; }
+body.glass #search { background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+body.glass #filters button { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); }
+body.glass #filters button.on { background: color-mix(in srgb, var(--accent) 26%, rgba(28, 40, 62, .65)); border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, .24)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); }
+body.glass .chat { border: 1px solid transparent; }
+body.glass .chat:hover { background: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .09); }
+body.glass .chat.sel { background: rgba(120, 175, 255, .16); border-color: rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 6px 20px rgba(0, 0, 0, .25); }
+body.glass #convo > header { background: rgba(16, 23, 38, .64); backdrop-filter: blur(28px) saturate(190%); -webkit-backdrop-filter: blur(28px) saturate(190%); border-bottom: 1px solid rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 6px 24px rgba(0, 0, 0, .22); }
+body.glass #composer { background: rgba(16, 23, 38, .64); backdrop-filter: blur(28px) saturate(190%); -webkit-backdrop-filter: blur(28px) saturate(190%); border-top: 1px solid rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+body.glass #text { background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+body.glass .msg { background: rgba(24, 33, 52, .64); border: 1px solid rgba(255, 255, 255, .11); backdrop-filter: blur(18px) saturate(165%); -webkit-backdrop-filter: blur(18px) saturate(165%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 4px 16px rgba(0, 0, 0, .22); }
+body.glass .msg.me { background: color-mix(in srgb, var(--accent) 26%, rgba(16, 28, 44, .74)); border-color: color-mix(in srgb, var(--accent) 44%, rgba(255, 255, 255, .2)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 4px 18px rgba(0, 0, 0, .26); }
+body.glass .day, body.glass .unreadline { background: rgba(20, 28, 44, .68); border: 1px solid rgba(255, 255, 255, .12); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+body.glass #panel, body.glass #pop, body.glass #switcher .box, body.glass #link .card { background: rgba(16, 22, 36, .78); border: 1px solid rgba(255, 255, 255, .15); backdrop-filter: blur(32px) saturate(195%); -webkit-backdrop-filter: blur(32px) saturate(195%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 18px 44px rgba(0, 0, 0, .5); }
+body.glass #down { background: rgba(24, 34, 54, .76); border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
+body.glass #send { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), 0 4px 16px color-mix(in srgb, var(--accent) 36%, transparent); }
+/* AMOLED Liquid Glass: true #000000 OLED canvas with smoked translucent glass surfaces */
+body.glass.amoled { background: #000000; }
+body.glass.amoled #side { background: rgba(8, 9, 12, .78); border-right-color: rgba(255, 255, 255, .12); }
+body.glass.amoled #convo > header, body.glass.amoled #composer { background: rgba(10, 11, 14, .78); border-color: rgba(255, 255, 255, .12); }
+body.glass.amoled .msg { background: rgba(18, 20, 25, .78); border-color: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 4px 16px rgba(0, 0, 0, .55); }
+body.glass.amoled .msg.me { background: color-mix(in srgb, var(--accent) 22%, rgba(10, 14, 16, .86)); border-color: color-mix(in srgb, var(--accent) 44%, rgba(255, 255, 255, .2)); }
+body.glass.amoled .chat.sel { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .2); }
+body.glass.amoled .day, body.glass.amoled .unreadline { background: rgba(16, 18, 22, .8); border-color: rgba(255, 255, 255, .13); }
+body.glass.amoled #panel, body.glass.amoled #pop, body.glass.amoled #switcher .box, body.glass.amoled #link .card { background: rgba(10, 11, 14, .88); border-color: rgba(255, 255, 255, .15); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 18px 44px rgba(0, 0, 0, .75); }
 .hl { animation: hl 1.4s ease; }
 @keyframes hl { 0%, 50% { box-shadow: 0 0 0 3px var(--accent); } }
 </style></head><body>
@@ -515,6 +564,7 @@ body.compact .msg.first { margin-top: 4px; }
       <p>Pick a chat on the left. Messages you send here go straight from this computer.</p>
     </div>
     <div id="convo" class="hidden">
+      <div id="wp" aria-hidden="true"></div>
       <header><button class="iconbtn" id="backBtn" title="Back"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="av" id="cav" style="cursor:pointer" title="Chat details"></div><div class="grow" id="headInfo" style="cursor:pointer" title="Chat details"><div id="title"></div><div id="typing"></div><div id="seen"></div><div id="timerTag"></div></div>
         <button class="iconbtn" id="findBtn" title="Search in this chat (Ctrl+F)"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         <button class="iconbtn" id="moreBtn" title="More"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg></button></header>
@@ -529,6 +579,7 @@ body.compact .msg.first { margin-top: 4px; }
         <button class="iconbtn" id="emojiBtn" title="Emoji">😊</button>
         <button class="iconbtn" id="attach" title="Send pictures or files"><svg width="22" height="22" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M20 11.5 12.4 19a5 5 0 0 1-7-7l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.4-7.3"/></svg></button>
         <input type="file" id="fileIn" multiple hidden>
+        <input type="file" id="grpPicIn" accept="image/*" hidden>
         <textarea id="text" rows="1" placeholder="Type a message"></textarea>
         </div>
         <div id="recbar"><span class="recdot"></span><span id="recTime">0:00</span>
@@ -3659,6 +3710,10 @@ pop.addEventListener("click", (e) => {
     toast(on ? `${c && c.group ? "People in this group" : (c ? c.name : "They")} will see blue ticks when you read.` : `${c && c.group ? "People in this group" : (c ? c.name : "They")} will only see grey ticks when you read. You still see theirs.`);
     closePop(); return;
   }
+  if (b.dataset.gact && popFor.member && open) {
+    post({ t: "native", a: "groupmembers", chat: open, action: b.dataset.gact, members: [popFor.member] });
+    closePop(); return;
+  }
   if (b.dataset.chat) {
     post({ t: "native", a: "chat", chat: popFor.chat, action: b.dataset.chat, hours: +(b.dataset.hours || 0) });
     closePop(); return;
@@ -3901,7 +3956,104 @@ function msgItem(r, q) {
   const c = chats.find((x) => x.id === r.chat) || { id: r.chat, name: r.name };
   return `<div class="pitem" data-go="${esc(r.chat)}" data-mid="${esc(r.id || "")}">${avatar(c)}<div class="tx"><div class="a"><span>${esc(r.name)}${r.me ? " · You" : ""}</span><span>${when(r.ts)}</span></div><div class="b">${t}</div></div></div>`;
 }
+const CHAT_SOUNDS = [["", "Account default"], ["message-new-instant", "Message"], ["bell", "Bell"], ["complete", "Chime"], ["dialog-information", "Soft"], ["phone-incoming-call", "Ring"], ["none", "Silent"]];
+let lastGroupInfo = null;
+$("grpPicIn").onchange = () => {
+  const f = $("grpPicIn").files && $("grpPicIn").files[0];
+  $("grpPicIn").value = "";
+  if (!f || !open) return;
+  if (f.size > 10 * 1024 * 1024) { toast("Picture is too big (up to 10 MB)."); return; }
+  const r = new FileReader(), chat = open;
+  r.onload = () => post({ t: "native", a: "grouppic", chat, data: String(r.result).split(",")[1] || "" });
+  r.readAsDataURL(f);
+};
+function renderAddSuggestions(q) {
+  const box = $("gAddSug"); if (!box) return;
+  const term = (q || "").trim().toLowerCase();
+  const inGrp = new Set((members || []).map((x) => x.id));
+  const pool = (contactList || []).filter((c) => c.id && !c.id.endsWith("@g.us") && !inGrp.has(c.id));
+  const hits = pool.filter((c) => !term || (c.name || "").toLowerCase().includes(term) || (c.number || "").toLowerCase().includes(term)).slice(0, 12);
+  if (!hits.length) {
+    box.innerHTML = term ? '<div style="font-size:12px;color:var(--dim);padding:4px 6px">Press Add to invite that phone number.</div>' : '<div style="font-size:12px;color:var(--dim);padding:4px 6px">Type a name or phone number with country code.</div>';
+    return;
+  }
+  box.innerHTML = hits.map((c) => `<div class="pitem" data-gaddpick="${esc(c.id)}">${avatar(c)}<div class="tx"><div class="a"><span style="color:var(--text);font-size:13.5px">${esc(c.name)}</span></div><div class="b" style="font-size:12px;color:var(--dim)">${esc(c.number || "")}</div></div></div>`).join("");
+}
 $("panelBody").addEventListener("click", (e) => {
+  const ge = e.target.closest("[data-gedit]");
+  if (ge) {
+    const box = $("gEditBox");
+    if (box) { box.classList.toggle("show", ge.dataset.gedit === "1"); if (ge.dataset.gedit === "1" && $("gNameIn")) $("gNameIn").focus(); }
+    return;
+  }
+  const gs = e.target.closest("[data-gsave]");
+  if (gs && open && lastGroupInfo) {
+    const nm = ($("gNameIn") ? $("gNameIn").value : "").trim();
+    const ds = ($("gDescIn") ? $("gDescIn").value : "").trim();
+    if (!nm) { toast("Group name can't be empty."); return; }
+    if (nm !== (lastGroupInfo.name || "").trim()) post({ t: "native", a: "groupsubject", chat: open, subject: nm });
+    if (ds !== (lastGroupInfo.desc || "").trim()) post({ t: "native", a: "groupdesc", chat: open, desc: ds });
+    if ($("gEditBox")) $("gEditBox").classList.remove("show");
+    return;
+  }
+  const gp = e.target.closest("[data-gpic]");
+  if (gp && open) {
+    if (gp.dataset.gpic === "pick") $("grpPicIn").click();
+    else post({ t: "native", a: "grouppic", chat: open, data: "" });
+    return;
+  }
+  const ga = e.target.closest("[data-gadd]");
+  if (ga) {
+    const box = $("gAddBox");
+    if (box) {
+      const show = !box.classList.contains("show");
+      box.classList.toggle("show", show);
+      if (show) {
+        if (!contactList.length) post({ t: "native", a: "contacts", sync: false });
+        renderAddSuggestions($("gAddIn") ? $("gAddIn").value : "");
+        if ($("gAddIn")) $("gAddIn").focus();
+      }
+    }
+    return;
+  }
+  const gap = e.target.closest("[data-gaddpick]");
+  if (gap && open) {
+    post({ t: "native", a: "groupmembers", chat: open, action: "add", members: [gap.dataset.gaddpick] });
+    if ($("gAddBox")) $("gAddBox").classList.remove("show");
+    return;
+  }
+  const gag = e.target.closest("[data-gaddgo]");
+  if (gag && open) {
+    const raw = ($("gAddIn") ? $("gAddIn").value : "").trim();
+    if (!raw) { toast("Type a phone number or pick a contact."); return; }
+    post({ t: "native", a: "groupmembers", chat: open, action: "add", members: [raw] });
+    if ($("gAddIn")) $("gAddIn").value = "";
+    if ($("gAddBox")) $("gAddBox").classList.remove("show");
+    return;
+  }
+  const gm = e.target.closest("[data-gmem]");
+  if (gm) {
+    e.stopPropagation();
+    popFor = { member: gm.dataset.gmem };
+    const isAdm = gm.dataset.gadm === "1";
+    const h = `<div class="menu">`
+      + (isAdm ? `<button data-gact="demote">Dismiss as admin</button>` : `<button data-gact="promote">Make group admin</button>`)
+      + `<button data-gact="remove" style="color:var(--danger)">Remove from group</button></div>`;
+    showPop(gm, h, true);
+    return;
+  }
+  const gl = e.target.closest("[data-gleave]");
+  if (gl && open) {
+    if (!gl.classList.contains("confirm")) {
+      gl.classList.add("confirm");
+      gl.textContent = "Click again to leave";
+      setTimeout(() => { if (gl.isConnected) { gl.classList.remove("confirm"); gl.textContent = "Leave group"; } }, 4000);
+    } else {
+      post({ t: "native", a: "groupleave", chat: open });
+      closePanel();
+    }
+    return;
+  }
   const tm = e.target.closest("[data-timer]");
   if (tm) return;
   const rp = e.target.closest("[data-rrp]");
@@ -3929,8 +4081,16 @@ $("panelBody").addEventListener("click", (e) => {
   if (id !== open) openChat(id);
   if (mid) setTimeout(() => { const t = bubbleEl(mid); if (t) { t.scrollIntoView({ behavior: "smooth", block: "center" }); t.classList.remove("hl"); void t.offsetWidth; t.classList.add("hl"); } }, 400);
 });
+$("panelBody").addEventListener("input", (e) => {
+  if (e.target.id === "gAddIn") renderAddSuggestions(e.target.value);
+});
 $("panelBody").addEventListener("change", (e) => {
   if (e.target.id === "timerSel") post({ t: "native", a: "timer", chat: open, secs: +e.target.value });
+  if (e.target.id === "soundChat" && open) {
+    const v = e.target.value;
+    setPref("sound:" + open, v);
+    toast(v === "none" ? "Notifications silenced for this chat." : v ? "Notification sound updated for this chat." : "Using account default sound.");
+  }
   if (e.target.id === "rrMode") { setReadMode(e.target.value === "on"); $("panelBody").innerHTML = blueTicksHtml(); }
   if (e.target.id === "rrChat" && open) {
     const v = e.target.value;
@@ -4126,16 +4286,55 @@ window.zdNative = {
   // Android: text shared from another app waits in the message box, ready to send.
   compose(text) { if (!open) return; const t = $("text"); t.value = (t.value ? t.value + " " : "") + text; grow(); saveDraft(); t.focus(); },
   density(mode) { document.body.classList.toggle("compact", mode === "compact"); },
+  glass(on, amoled) { document.body.classList.toggle("glass", !!on); document.body.classList.toggle("amoled", !!amoled); },
   chatOnly(on) { document.body.classList.toggle("chatonly", !!on); },
   sounds(on) { soundsOn = !!on; },
+  wallpaper(w) {
+    const el = $("wp"); if (!el) return;
+    const kind = (w && w.kind) || "";
+    const dim = Math.max(0, Math.min(0.85, Number(w && w.dim != null ? w.dim : 0.35)));
+    el.style.setProperty("--wp-dim", String(dim));
+    el.style.backgroundImage = "";
+    el.style.backgroundColor = "";
+    el.style.backgroundSize = "cover";
+    el.style.backgroundRepeat = "no-repeat";
+    if (!kind) { el.classList.remove("on"); return; }
+    if (kind === "doodles") {
+      const svg = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><g fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1.5"><rect x="14" y="16" width="24" height="18" rx="6"/><circle cx="88" cy="26" r="10"/><path d="M22 84h24a6 6 0 0 1 6 6v8H22z"/><path d="M74 78l10-10 14 14-10 10z"/><circle cx="56" cy="54" r="3" fill="rgba(255,255,255,0.05)"/></g></svg>');
+      el.style.backgroundColor = "var(--chat)";
+      el.style.backgroundImage = `url("data:image/svg+xml,${svg}")`;
+      el.style.backgroundSize = "120px 120px";
+      el.style.backgroundRepeat = "repeat";
+      el.classList.add("on");
+    } else if (kind === "midnight") {
+      el.style.backgroundImage = "linear-gradient(145deg, #07131e 0%, #0d2438 55%, #061018 100%)";
+      el.classList.add("on");
+    } else if (kind === "forest") {
+      el.style.backgroundImage = "linear-gradient(145deg, #061812 0%, #0e3528 55%, #071410 100%)";
+      el.classList.add("on");
+    } else if (kind === "ocean") {
+      el.style.backgroundImage = "linear-gradient(145deg, #081529 0%, #14365c 55%, #0a1c36 100%)";
+      el.classList.add("on");
+    } else if (kind === "ember") {
+      el.style.backgroundImage = "linear-gradient(145deg, #1b0e0a 0%, #3d1d12 55%, #160a08 100%)";
+      el.classList.add("on");
+    } else if (kind === "custom" && w.img) {
+      el.style.backgroundImage = `url("${w.img}")`;
+      el.classList.add("on");
+    } else {
+      el.classList.remove("on");
+    }
+  },
   // Phones: Enter sends (a setting; off by default, Enter makes a new line).
   enterSends(on) { enterSends = !!on; $("text").enterKeyHint = touchUi && !enterSends ? "enter" : "send"; },
   prefs(p) { prefs = p || {}; document.body.classList.toggle("privacy", prefs["privacy"] === "1"); renderList(); if (open && !$("text").value) { $("text").value = draftOf(open); grow(); } },
   status(s) {
     // "elsewhere": still linked, just open on another device for now.
-    const linked = s.state === "ready" || s.state === "elsewhere";
+    // Don't cover already-loaded chats or an open chat with the link screen while reconnecting.
+    const linked = s.state === "ready" || s.state === "elsewhere" || (s.state === "connecting" && (chats.length > 0 || !!open));
     $("elsewhere").classList.toggle("hidden", s.state !== "elsewhere");
     $("link").classList.toggle("gone", linked);
+    if (s.state === "connecting" && linked) $("offline").classList.remove("hidden");
     if (s.state === "qr") {
       $("qr").innerHTML = s.svg || '<div class="spin"></div>';
       $("qr").classList.remove("fresh"); void $("qr").offsetWidth; $("qr").classList.add("fresh");
@@ -4150,7 +4349,8 @@ window.zdNative = {
   },
   chats(list) { chats = list || []; listSoon(); if (open) { const c = chats.find((x) => x.id === open); if (c) { $("title").textContent = c.name; setHeader(c, open); } } },
   messages(d) {
-    if (d.chat !== open) return;
+    if (d.chat !== open && d.requested !== open) return;
+    if (d.chat && d.chat !== open) open = d.chat;
     lastDay = ""; lastWho = null; msgs = {};
     const el = $("msgs"), fromBottom = el.scrollHeight - el.scrollTop;
     el.innerHTML = "";
@@ -4296,11 +4496,18 @@ window.zdNative = {
   },
   groupInfo(d) {
     if (d.chat !== open) return;
+    lastGroupInfo = d;
     if (d.group) { members = d.members || []; wantAvatars(members.filter((x) => !x.me && !x.avatar).map((x) => ({ id: x.id }))); }
     const c = chats.find((x) => x.id === d.chat) || { id: d.chat, name: d.name, avatar: d.avatar };
     if (!$("panel").classList.contains("show") || $("panelTitle").textContent !== "Details") return;
+    const hasPic = !!(d.avatar || c.avatar);
     let h = `<div class="pbig">${avatar({ ...c, avatar: d.avatar || c.avatar })}<div class="nm">${esc(d.name)}</div>`
-      + (d.group ? (d.desc ? `<div class="sb">${esc(d.desc)}</div>` : "") + `<div class="sb">Group · ${(d.members || []).length} members</div>` : `<div class="sb">+${esc(d.number || "")}</div>`) + "</div>";
+      + (d.group ? (d.desc ? `<div class="sb">${esc(d.desc)}</div>` : "") + `<div class="sb">Group · ${(d.members || []).length} members</div>`
+        + `<div class="gacts"><button class="gbtn" data-gedit="1">Edit info</button><button class="gbtn" data-gpic="pick">Change photo</button>${hasPic ? '<button class="gbtn" data-gpic="clear">Remove photo</button>' : ""}</div>`
+      : `<div class="sb">+${esc(d.number || "")}</div>`) + "</div>";
+    if (d.group) {
+      h += `<div id="gEditBox" class="gedit"><input id="gNameIn" maxlength="100" placeholder="Group name" value="${esc(d.name || "")}"><textarea id="gDescIn" placeholder="Group description">${esc(d.desc || "")}</textarea><div class="row2"><button class="gbtn" data-gedit="0">Cancel</button><button class="gbtn primary" data-gsave="1">Save</button></div></div>`;
+    }
     h += '<div class="psec">Disappearing messages</div><div style="padding:0 8px"><select id="timerSel">' + TIMERS.map(([v, n]) => `<option value="${v}" ${v === (d.ephemeral || 0) ? "selected" : ""}>${n}</option>`).join("") + "</select></div>";
     const own = prefs["read:" + d.chat] || "default";
     h += `<div class="psec">Blue ticks</div><div style="padding:0 8px"><select id="rrChat" class="rrsel">`
@@ -4308,8 +4515,14 @@ window.zdNative = {
       + `<option value="on" ${own === "on" ? "selected" : ""}>${d.group ? "Send blue ticks in this group" : "Send them blue ticks"}</option>`
       + `<option value="off" ${own === "off" ? "selected" : ""}>${d.group ? "Grey ticks only in this group" : "Grey ticks only (they don't see when I've read)"}</option></select></div>`
       + (d.group ? '<div class="rrnote">Or one member at a time with the ✓✓ switches below (blue: they see you read).</div>' : "");
+    const snd = prefs["sound:" + d.chat] || "";
+    h += `<div class="psec">Notification sound</div><div style="padding:0 8px"><select id="soundChat" class="rrsel">`
+      + CHAT_SOUNDS.map(([v, n]) => `<option value="${v}" ${v === snd ? "selected" : ""}>${n}</option>`).join("") + `</select></div>`;
     if (d.group) {
-      h += `<div class="psec">Members</div>` + (d.members || []).map((x) => `<div class="pitem" ${x.me ? "" : `data-go="${esc(x.id)}"`}>${avatar({ id: x.id, name: x.name, avatar: x.avatar })}<div class="tx"><div class="a"><span style="color:var(--text);font-size:14px">${esc(x.name)}${x.admin ? '<span class="pill">admin</span>' : ""}</span></div><div class="b" style="font-size:12px;color:var(--dim)">${esc(x.number || "")}</div></div>${x.me ? "" : `<button class="rrbtn${readsOn(x.id, d.chat) ? " on" : ""}" data-rrp="${esc(x.id)}" title="${rrTitle(readsOn(x.id, d.chat))}">${rrInner(readsOn(x.id, d.chat))}</button>`}</div>`).join("");
+      h += `<div class="gsec"><div class="psec">Members</div><button class="gbtn" data-gadd="1">+ Add member</button></div>`
+        + `<div id="gAddBox" class="gadd"><input id="gAddIn" placeholder="Search contact or phone number…"><div id="gAddSug" class="gsug"></div><div class="row2"><button class="gbtn" data-gadd="0">Close</button><button class="gbtn primary" data-gaddgo="1">Add</button></div></div>`
+        + (d.members || []).map((x) => `<div class="pitem" ${x.me ? "" : `data-go="${esc(x.id)}"`}>${avatar({ id: x.id, name: x.name, avatar: x.avatar })}<div class="tx"><div class="a"><span style="color:var(--text);font-size:14px">${esc(x.name)}${x.admin ? '<span class="pill">admin</span>' : ""}</span></div><div class="b" style="font-size:12px;color:var(--dim)">${esc(x.number || "")}</div></div>${x.me ? "" : `<button class="rrbtn${readsOn(x.id, d.chat) ? " on" : ""}" data-rrp="${esc(x.id)}" title="${rrTitle(readsOn(x.id, d.chat))}">${rrInner(readsOn(x.id, d.chat))}</button>${d.is_admin ? `<button class="iconbtn" data-gmem="${esc(x.id)}" data-gadm="${x.admin ? "1" : "0"}" title="Member actions">⋯</button>` : ""}`}</div>`).join("")
+        + `<div class="gfoot"><button class="gbtn danger" data-gleave="1">Leave group</button></div>`;
     }
     $("panelBody").innerHTML = h;
   },
@@ -4330,6 +4543,7 @@ window.zdNative = {
     contactsSyncing = !!d.syncing;
     if (d.done === false && contactsShown()) toast("Couldn't get your contacts from the phone just now. Check it's online and try again.");
     renderContacts();
+    if ($("gAddBox") && $("gAddBox").classList.contains("show")) renderAddSuggestions($("gAddIn") ? $("gAddIn").value : "");
     if ($("switcher").classList.contains("show")) swRender();
   },
   backfill(d) {

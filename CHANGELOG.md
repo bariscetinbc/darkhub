@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.5.0 (2026-12-22)
+
+Liquid Glass and AMOLED Glass themes, top-of-sidebar All unified chats in a resizable split pane, custom chat wallpapers, per-chat notification sounds, and desktop group admin tools, building on everything in 3.3.0.
+
+### Liquid Glass & AMOLED Glass themes
+
+- **Liquid Glass** (Settings → Appearance): dark frosted translucent panels, subtle ambient depth, and luminous hairline edges across the sidebar, settings, unified chats, and conversations.
+- **AMOLED Glass** (Settings → Appearance): true `#000000` pure-black OLED background paired with smoked frosted glass surfaces and crisp specular highlights.
+- Added an **Ice Blue** accent colour option.
+
+### All chats in the sidebar & unified split view fix
+
+- New **All** selection at the very top of the account sidebar (with the combined unread badge): click **All** to view every chat from every account in one unified list beside the open conversation; click any individual account below it to view that account on its own.
+- Fixed the unified chat layout on Linux so long message previews no longer stretch the chat list over the open conversation; the list now lives in a resizable split pane so selecting any chat immediately shows its messages beside it.
+- Fixed edge cases where opening a chat from the unified inbox while its account was still loading, reconnecting, or using an alternate chat identifier could leave the conversation blank.
+
+### Custom chat wallpapers, per-chat sounds & group admin tools
+
+- **Chat wallpapers** (Settings → Appearance): choose from preset patterns and gradients (Default, Doodles, Midnight, Forest, Ocean, Ember) or pick a custom PNG/JPG/WebP picture, with a dimness slider to keep messages easy to read.
+- **Per-chat notification sounds**: choose a custom desktop notification sound—or silence notifications—per chat inside each chat's Details panel.
+- **Desktop group admin tools**: edit group names and descriptions, change or remove group photos, add or remove members (with contact search), promote or dismiss admins, and leave groups right from the group Details panel.
+
 ## 3.3.0 (2026-12-18)
 
 A red and black icon, an Android app made for Android, All chats that shows every chat, and many error and security fixes.

@@ -40,9 +40,16 @@ pub fn native_html(pal: &Palette, acc: &Account) -> String {
         .as_object()
         .map(|o| o.iter().map(|(k, v)| format!("{k}:{};", v.as_str().unwrap_or(""))).collect())
         .unwrap_or_default();
-    with_nonce(include_str!("native.html").to_string())
+    let html = with_nonce(include_str!("native.html").to_string())
         .replacen("/*VARS*/", &vars, 1)
-        .replacen("<span id=\"acctName\">WhatsApp</span>", &format!("<span id=\"acctName\">{}</span>", escape(&acc.name)), 1)
+        .replacen("<span id=\"acctName\">WhatsApp</span>", &format!("<span id=\"acctName\">{}</span>", escape(&acc.name)), 1);
+    if pal.amoled_glass {
+        html.replacen("</style></head><body>", "</style></head><body class=\"glass amoled\">", 1)
+    } else if pal.glass {
+        html.replacen("</style></head><body>", "</style></head><body class=\"glass\">", 1)
+    } else {
+        html
+    }
 }
 
 /// The inbox page (the phone's, in its desktop look); `pane`: the narrow list beside a chat.
@@ -56,16 +63,39 @@ pub fn hub_page(p: &Palette, pane: bool) -> String {
 #app{max-width:860px;margin:0 auto}header{padding-top:22px}.row{cursor:pointer}.row:hover{background:var(--hover)}
 #sheet .panel{max-width:520px;margin:0 auto}main{padding-bottom:28px}.row.sel{background:var(--active)}"#;
     let pane_css = if pane {
-        r#"html,body{background:var(--panel)}#app{max-width:none}header{padding:16px 14px 4px}header h1{font-size:20px}
+        r#"html,body{background:var(--panel);overflow-x:hidden;max-width:100%}#app{max-width:none;overflow-x:hidden}header{padding:16px 14px 4px}header h1{font-size:20px}
 #search{margin:4px 12px 8px;height:40px;padding:0 14px 0 40px;font-size:14px;background-position:12px center;background-size:18px}#chips{padding:0 12px 8px}main{padding:0 6px 12px}
 .row{padding:8px;gap:10px}.av{flex-basis:44px;height:44px;font-size:17px}body{border-right:1px solid var(--line)}"#
+    } else {
+        ""
+    };
+    let glass_css = if p.amoled_glass {
+        r#"html,body{background:#000000!important}
+body{border-right:1px solid rgba(255,255,255,.12)!important}
+#search{background-color:rgba(18,20,25,.72)!important;border:1px solid rgba(255,255,255,.14)!important;backdrop-filter:blur(24px) saturate(165%);-webkit-backdrop-filter:blur(24px) saturate(165%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 6px 20px rgba(0,0,0,.5)}
+.chip{background:rgba(18,20,25,.68)!important;border:1px solid rgba(255,255,255,.12)!important;backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.chip.on{background:color-mix(in srgb,var(--accent) 24%,rgba(16,18,22,.82))!important;border-color:color-mix(in srgb,var(--accent) 55%,rgba(255,255,255,.24))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 4px 14px rgba(0,0,0,.45)}
+.row{border:1px solid transparent;border-radius:14px;margin:2px 0;transition:background-color .18s,border-color .18s,box-shadow .18s}
+.row:hover{background:rgba(255,255,255,.06)!important;border-color:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.row.sel{background:rgba(255,255,255,.1)!important;border-color:rgba(255,255,255,.2)!important;backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 6px 20px rgba(0,0,0,.45)}
+#sheet .panel{background:rgba(12,13,16,.86)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(32px) saturate(175%);-webkit-backdrop-filter:blur(32px) saturate(175%);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 18px 42px rgba(0,0,0,.75)}"#
+    } else if p.glass {
+        r#"html,body{background:radial-gradient(110% 80% at 15% 0%,rgba(56,139,255,.16),transparent 52%),radial-gradient(90% 70% at 88% 92%,rgba(0,210,180,.11),transparent 56%),linear-gradient(180deg,#080c15 0%,#05070d 100%)!important;background-attachment:fixed}
+body{border-right:1px solid rgba(255,255,255,.12)!important}
+#search{background-color:rgba(28,38,58,.52)!important;border:1px solid rgba(255,255,255,.14)!important;backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 6px 20px rgba(0,0,0,.28)}
+.chip{background:rgba(28,38,58,.46)!important;border:1px solid rgba(255,255,255,.11)!important;backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.chip.on{background:color-mix(in srgb,var(--accent) 26%,rgba(30,42,64,.62))!important;border-color:color-mix(in srgb,var(--accent) 55%,rgba(255,255,255,.22))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 4px 14px rgba(0,0,0,.25)}
+.row{border:1px solid transparent;border-radius:14px;margin:2px 0;transition:background-color .18s,border-color .18s,box-shadow .18s}
+.row:hover{background:rgba(255,255,255,.07)!important;border-color:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.row.sel{background:rgba(120,175,255,.16)!important;border-color:rgba(255,255,255,.18)!important;backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 20px rgba(0,0,0,.28)}
+#sheet .panel{background:rgba(18,24,38,.78)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(32px) saturate(190%);-webkit-backdrop-filter:blur(32px) saturate(190%);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 18px 42px rgba(0,0,0,.55)}"#
     } else {
         ""
     };
     let bridge = format!(
         "<script nonce=\"__NONCE__\">window.hubBridge={{post:(s)=>window.ipc.postMessage('hub:'+s)}};window.zdDesktop=true;window.zdPane={pane};</script>"
     );
-    with_nonce(include_str!("../android/app/src/main/assets/shell.html").replacen("</style>", &format!("{vars}{desktop}{pane_css}</style>{bridge}"), 1))
+    with_nonce(include_str!("../android/app/src/main/assets/shell.html").replacen("</style>", &format!("{vars}{desktop}{pane_css}{glass_css}</style>{bridge}"), 1))
 }
 
 /// One account's favourite chats, out of everyone's ("account|chat", in the order they were added).

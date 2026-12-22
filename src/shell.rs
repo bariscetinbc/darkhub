@@ -15,7 +15,7 @@ use crate::web;
 use gtk::cairo;
 use gtk::prelude::*;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
@@ -45,7 +45,7 @@ fn unified_width(row_w: i32, rail_w: i32) -> i32 {
 }
 
 enum Ev {
-    Notify { id: u32, nid: u64, title: String, body: String },
+    Notify { id: u32, nid: u64, title: String, body: String, sound: String },
     NotifyClick { id: u32, nid: u64 },
     PageLoaded(u32),
     Title { id: u32, title: String },
@@ -68,6 +68,8 @@ struct AccountView {
     webview: Page,
     /// A native WhatsApp account's connection.
     native: Option<native::Session>,
+    /// Native page finished loading its HTML/JS and sent "ready".
+    ready: bool,
     _context: Option<Box<WebContext>>,
     container: gtk::Box,
     status: AccountStatus,
@@ -162,6 +164,13 @@ fn rail_html(state: &str) -> String {
 html,body {{ height:100%; background:var(--win); color:var(--text); overflow:hidden; transition: background-color .3s;
   font-family: Inter, "Noto Sans", Ubuntu, Cantarell, sans-serif; user-select:none; -webkit-user-select:none; }}
 body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 10px; border-right:1px solid var(--outline); }}
+body.glass {{ background:radial-gradient(120% 50% at 50% 0%,rgba(68,145,255,.22),transparent 58%),radial-gradient(120% 45% at 50% 100%,rgba(0,210,180,.13),transparent 55%),linear-gradient(180deg,rgba(16,22,36,.92),rgba(8,12,21,.96)); border-right:1px solid rgba(255,255,255,.14); box-shadow:inset -1px 0 0 rgba(255,255,255,.08); }}
+body.glass.amoled {{ background:#000000; border-right:1px solid rgba(255,255,255,.12); box-shadow:inset -1px 0 0 rgba(255,255,255,.06); }}
+body.glass .btn {{ background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.1); backdrop-filter:blur(16px) saturate(170%); -webkit-backdrop-filter:blur(16px) saturate(170%); box-shadow:inset 0 1px 0 rgba(255,255,255,.14); }}
+body.glass .btn:hover {{ background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.22); }}
+body.glass .btn.on {{ background:color-mix(in srgb,var(--accent) 26%,rgba(30,44,68,.7)); border-color:color-mix(in srgb,var(--accent) 55%,rgba(255,255,255,.25)); box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 6px 18px rgba(0,0,0,.35); }}
+body.glass .acct .ring {{ box-shadow:0 4px 16px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.24); }}
+body.glass .acct.sel .ring {{ box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 70%,#fff 30%),0 6px 20px rgba(0,0,0,.42); }}
 #accts {{ display:flex; flex-direction:column; align-items:center; gap:10px; width:100%; overflow-y:auto; overflow-x:hidden; flex:1; scrollbar-width:none; padding-top:2px; }}
 #accts::-webkit-scrollbar {{ display:none; }}
 /* More accounts than fit: the list fades at the edge where more are hidden. */
@@ -191,6 +200,12 @@ body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 
 .acct:hover:not(.sel) .bar {{ transform:scaleY(.45); }}
 .av {{ width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:17px; font-weight:600;
   transition: opacity .25s, filter .25s, background-color .25s; }}
+.acct.all .av {{ background:var(--surface); color:var(--text); font-size:13px; font-weight:700; letter-spacing:.2px; border:1px solid var(--outline); }}
+.acct.all.sel .av {{ background:var(--accent); color:var(--on); border-color:transparent; }}
+body.glass .acct.all .av {{ background:rgba(255,255,255,.09); border-color:rgba(255,255,255,.18); }}
+body.glass .acct.all.sel .av {{ background:color-mix(in srgb,var(--accent) 82%,#fff 18%); color:var(--on); border-color:rgba(255,255,255,.35); }}
+.sep {{ width:28px; height:1px; flex:0 0 1px; background:var(--outline); opacity:.85; margin:2px 0; }}
+body.glass .sep {{ background:rgba(255,255,255,.14); }}
 .off .av {{ opacity:.35; filter:grayscale(1); }}
 .svc {{ position:absolute; top:31px; left:15px; min-width:17px; height:17px; padding:0 2px; letter-spacing:-.3px; border-radius:5px; background:#5b5fc7; color:#fff; font-size:10px; font-weight:800;
   display:none; align-items:center; justify-content:center; border:2px solid var(--win); }}
@@ -237,7 +252,7 @@ body {{ display:flex; flex-direction:column; align-items:center; padding:12px 0 
 function post(m) {{ try {{ window.ipc.postMessage(JSON.stringify(m)); }} catch (e) {{}} }}
 function el(tag, cls) {{ const e = document.createElement(tag); if (cls) e.className = cls; return e; }}
 const items = new Map();   // account id -> element, kept between renders so changes animate
-let addBtn = null, shownSel = null;
+let allBtn = null, sepEl = null, addBtn = null, shownSel = null;
 function edges() {{
   const r = document.getElementById("accts");
   r.classList.toggle("above", r.scrollTop > 2);
@@ -262,7 +277,28 @@ function make(a) {{
 function render(st) {{
   const r = document.documentElement.style;
   for (const k in st.colors) r.setProperty("--" + k, st.colors[k]);
+  document.body.classList.toggle("glass", !!st.glass);
+  document.body.classList.toggle("amoled", !!st.amoled_glass);
   const root = document.getElementById("accts");
+  if (!allBtn) {{
+    allBtn = el("div", "acct all");
+    const bar = el("div", "bar"), ring = el("div", "ring"), av = el("div", "av"), badge = el("div", "badge");
+    av.textContent = "All";
+    ring.appendChild(av); allBtn.append(bar, ring, badge);
+    allBtn.title = "All chats (unified inbox across all accounts)";
+    allBtn.onclick = () => post({{ t: "all" }});
+    allBtn._badge = badge;
+    sepEl = el("div", "sep");
+  }}
+  allBtn.classList.toggle("sel", !!st.all_selected);
+  const allN = st.total_unread || 0;
+  const allTxt = allN > 99 ? "99+" : String(allN || "");
+  if (allN > 0 && allBtn._badge.textContent !== allTxt) {{
+    allBtn._badge.textContent = allTxt;
+    allBtn._badge.classList.remove("pop"); void allBtn._badge.offsetWidth; allBtn._badge.classList.add("pop");
+  }}
+  allBtn._badge.classList.toggle("show", allN > 0);
+  root.append(allBtn, sepEl);
   const seen = new Set();
   for (const a of st.accounts) {{
     seen.add(a.id);
@@ -303,6 +339,7 @@ function render(st) {{
   const sel = st.accounts.find((a) => a.selected);
   if (sel && sel.id !== shownSel) {{ shownSel = sel.id; const d = items.get(sel.id); if (d) d.scrollIntoView({{ block: "nearest" }}); }}
   edges();
+  document.getElementById("inbox").classList.toggle("on", !!st.all_selected);
   document.getElementById("gear").classList.toggle("on", !!st.settings_open);
 }}
 document.getElementById("gear").onclick = () => post({{ t: "settings", page: "appearance" }});
@@ -395,9 +432,11 @@ popover.zd button:hover {{ background-color: {hover}; }}
 popover.zd button.danger label {{ color: {danger}; }}
 popover.zd button.danger-fill {{ background-color: {danger}; min-width: 0; }}
 popover.zd button.danger-fill label {{ color: #ffffff; font-weight: bold; }}
-popover.zd separator {{ background-color: {outline}; margin: 2px 6px; }}",
+popover.zd separator {{ background-color: {outline}; margin: 2px 6px; }}
+paned > separator {{ min-width: 1px; background-color: {line}; background-image: none; }}",
         panel = hex(p.panel),
         outline = hex(p.surface_active),
+        line = hex(p.outline),
         text = hex(p.text),
         dim = hex(p.dim),
         sec = hex(p.secondary),
@@ -438,6 +477,11 @@ fn demo_settings() -> (Settings, HashMap<u32, u32>) {
     let mut s = Settings::default();
     // Pictures of the unified chat layout: DARKHUB_DEMO_UNIFIED=1 with --screenshot.
     s.unified = std::env::var_os("DARKHUB_DEMO_UNIFIED").is_some();
+    if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_AMOLED_GLASS").is_some() {
+        s.theme = ThemeChoice::AmoledGlass;
+    } else if cfg!(debug_assertions) && std::env::var_os("DARKHUB_DEMO_GLASS").is_some() {
+        s.theme = ThemeChoice::LiquidGlass;
+    }
     s.accounts = vec![
         Account { id: 1, name: "Personal".into(), color: 0, ..Default::default() },
         Account { id: 2, name: "Work".into(), color: 2, service: "teams".into(), ..Default::default() },
@@ -493,16 +537,19 @@ struct Shell {
     /// The spare page holds the inbox in the current colours: coming back to it shows it as it was
     /// left (place in the list, filter, search) instead of loading it again.
     inbox_loaded: bool,
-    /// Native accounts whose page has started, and chats to open in pages that haven't yet.
-    native_ready: HashSet<u32>,
-    pending_chat: HashMap<u32, String>,
     /// Native accounts' chat lists, for the unified inbox.
     native_chats: HashMap<u32, serde_json::Value>,
     /// Unified chat: the chat list of every account, left of the open chat.
     unified: WebView,
     unified_box: gtk::Box,
+    /// Split view separating the unified chat list (left) and the open chat (right).
+    paned: gtk::Paned,
+    /// Whether the top "All" unified chats view is active.
+    all_mode: bool,
     /// The password typed for the backup or restore being chosen (empty: none).
     backup_password: HashMap<u32, String>,
+    /// Chat waiting to open once a native account's page finishes loading ("ready").
+    pending_open: HashMap<u32, String>,
 }
 
 impl Shell {
@@ -568,6 +615,7 @@ impl Shell {
                                 nid: v["nid"].as_u64().unwrap_or(0),
                                 title: v["title"].as_str().unwrap_or("").to_string(),
                                 body: v["body"].as_str().unwrap_or("").to_string(),
+                                sound: String::new(),
                             });
                         }
                         Some("key") => {
@@ -714,7 +762,7 @@ impl Shell {
             status.save(id);
             let _ = std::fs::remove_file(config::command_path(id));
         }
-        self.views.insert(id, AccountView { webview: Page::Web(webview), native: None, _context: Some(context), container, status, custom_js, js_due });
+        self.views.insert(id, AccountView { webview: Page::Web(webview), native: None, ready: false, _context: Some(context), container, status, custom_js, js_due });
     }
 
     /// WhatsApp's colours for one account: whether it's dark, and the CSS to add.
@@ -780,7 +828,7 @@ impl Shell {
         }
         for acc in &s.accounts {
             let was_on = old.account(acc.id).map(|a| a.enabled).unwrap_or(false);
-            if acc.enabled && !self.views.contains_key(&acc.id) && (s.open_on_start || !was_on || acc.id == s.selected) {
+            if acc.enabled && !self.views.contains_key(&acc.id) && (s.open_on_start || !was_on || acc.id == s.selected || ((s.unified || self.all_mode) && acc.is_native())) {
                 self.load_account(acc);
             }
         }
@@ -801,10 +849,13 @@ impl Shell {
         let _ = self.css.load_from_data(popover_css(&self.pal).as_bytes());
         // Native accounts' pages follow the theme and the account's name.
         let vars = native_vars(&self.pal);
+        let wp = self.wallpaper_json();
+        let glass = self.pal.glass;
+        let amoled_glass = self.pal.amoled_glass;
         for acc in s.accounts.iter().filter(|a| a.is_native()) {
             if let Some(v) = self.views.get(&acc.id) {
                 let _ = v.webview.evaluate_script(&format!(
-                    "window.zdNative && (zdNative.colors({vars}), zdNative.name({}), zdNative.density({}), zdNative.sounds && zdNative.sounds({}))",
+                    "window.zdNative && (zdNative.colors({vars}), zdNative.glass && zdNative.glass({glass}, {amoled_glass}), zdNative.name({}), zdNative.density({}), zdNative.sounds && zdNative.sounds({}), zdNative.wallpaper && zdNative.wallpaper({wp}))",
                     serde_json::json!(acc.name),
                     serde_json::json!(s.density),
                     s.chat_sounds
@@ -817,8 +868,12 @@ impl Shell {
         if old.theme != s.theme || old.accent != s.accent || flip {
             self.inbox_loaded = false;
         }
-        if old.unified != s.unified || (s.unified && (old.theme != s.theme || old.accent != s.accent || flip)) {
-            if s.unified {
+        if old.unified != s.unified || ((s.unified || self.all_mode) && (old.theme != s.theme || old.accent != s.accent || flip)) {
+            if old.unified != s.unified {
+                self.all_mode = s.unified;
+            }
+            if self.all_mode {
+                self.in_inbox = false;
                 let _ = self.unified.load_html(&hub_page(&self.pal, true));
             }
             self.apply_unified();
@@ -855,6 +910,15 @@ impl Shell {
         self.push_settings_state();
     }
 
+    fn wallpaper_json(&self) -> serde_json::Value {
+        let img = if self.settings.wallpaper == "custom" { config::wallpaper_data_url() } else { String::new() };
+        serde_json::json!({
+            "kind": self.settings.wallpaper,
+            "dim": self.settings.wallpaper_dim.clamp(0.0, 0.85),
+            "img": img,
+        })
+    }
+
     fn settings_state(&self) -> String {
         let p = &self.pal;
         let status: serde_json::Map<String, serde_json::Value> = self
@@ -871,6 +935,9 @@ impl Shell {
             "app_name": config::APP_NAME,
             "version": env!("CARGO_PKG_VERSION"),
             "download_folder": self.settings.download_folder().display().to_string(),
+            "has_wallpaper": config::wallpaper_path().is_file(),
+            "glass": p.glass,
+            "amoled_glass": p.amoled_glass,
             "max_accounts": config::MAX_ACCOUNTS,
             "chromium": chromium::available(),
             "user_agents": config::USER_AGENTS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
@@ -998,6 +1065,32 @@ impl Shell {
                 self.apply_settings(new, true);
             }
             "lock_now" => self.lock(),
+            "wallpaper_pick" => {
+                let dialog = gtk::FileChooserNative::new(Some("Choose chat wallpaper"), None::<&gtk::Window>, gtk::FileChooserAction::Open, None, None);
+                let filter = gtk::FileFilter::new();
+                filter.set_name(Some("Images (PNG, JPG, WebP)"));
+                for pat in ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.PNG", "*.JPG", "*.JPEG", "*.WEBP"] {
+                    filter.add_pattern(pat);
+                }
+                dialog.add_filter(filter);
+                let p = self.proxy.clone();
+                dialog.connect_response(move |d, r| {
+                    if r == gtk::ResponseType::Accept
+                        && let Some(f) = d.filename() {
+                            let _ = p.send_event(Ev::Menu(0, format!("wallpaper:{}", f.display())));
+                        }
+                });
+                dialog.show();
+            }
+            "wallpaper_clear" => {
+                let _ = std::fs::remove_file(config::wallpaper_path());
+                let mut new = self.settings.clone();
+                if new.wallpaper == "custom" {
+                    new.wallpaper.clear();
+                }
+                self.apply_settings(new, true);
+                let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Wallpaper picture removed.')");
+            }
             "acct_backup" | "acct_restore" => {
                 if let Some(id) = v["id"].as_u64() {
                     self.backup_password.insert(id as u32, v["password"].as_str().unwrap_or("").to_string());
@@ -1358,7 +1451,7 @@ impl Shell {
         if let Some(list) = act.strip_prefix("chats:") {
             if let Ok(v) = serde_json::from_str(list) {
                 self.native_chats.insert(id, v);
-                if (self.in_inbox || self.settings.unified) && !self.locked {
+                if (self.in_inbox || self.all_mode) && !self.locked {
                     self.hub_chats(id);
                 }
             }
@@ -1372,8 +1465,7 @@ impl Shell {
             } else if let Some(rest) = msg.strip_prefix("inbox:") {
                 let (acc, chat) = rest.split_once(':').unwrap_or((rest, ""));
                 if let Ok(acc) = acc.parse::<u32>() {
-                    self.select(acc);
-                    self.open_native_chat(acc, chat);
+                    self.open_native_chat(acc, chat.to_string());
                 }
             }
             return;
@@ -1388,6 +1480,32 @@ impl Shell {
             if let Some(v) = self.views.get(&id) {
                 let f = if what == "reply" { "__zdNotifyReply" } else { "__zdNotifyRead" };
                 let _ = v.webview.evaluate_script(&format!("window.{f} && window.{f}({nid})"));
+            }
+            return;
+        }
+        if let Some(path) = act.strip_prefix("wallpaper:") {
+            let src = PathBuf::from(path);
+            match image::open(&src) {
+                Ok(img) => {
+                    let resized = if img.width() > 1920 || img.height() > 1920 {
+                        img.resize(1920, 1920, image::imageops::FilterType::Triangle)
+                    } else {
+                        img
+                    };
+                    let _ = std::fs::create_dir_all(config::data_dir());
+                    let dst = config::wallpaper_path();
+                    if resized.to_rgb8().save_with_format(&dst, image::ImageFormat::Jpeg).is_ok() {
+                        let mut new = self.settings.clone();
+                        new.wallpaper = "custom".into();
+                        self.apply_settings(new, true);
+                        let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Chat wallpaper updated.')");
+                    } else {
+                        let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Could not save that picture.')");
+                    }
+                }
+                Err(_) => {
+                    let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('Could not open that image file.')");
+                }
             }
             return;
         }
@@ -1451,7 +1569,7 @@ impl Shell {
         let sink: chromium::Sink = Rc::new(move |e| {
             let _ = p.send_event(match e {
                 chromium::PageEvent::Title(title) => Ev::Title { id, title },
-                chromium::PageEvent::Notify { nid, title, body } => Ev::Notify { id, nid, title, body },
+                chromium::PageEvent::Notify { nid, title, body } => Ev::Notify { id, nid, title, body, sound: String::new() },
                 chromium::PageEvent::Download(path, ok) => Ev::DownloadDone(path, ok),
                 chromium::PageEvent::Key(k) => Ev::Key(k),
             });
@@ -1475,7 +1593,7 @@ impl Shell {
             view.zoom(z);
         }
         let status = AccountStatus::default();
-        self.views.insert(id, AccountView { webview: Page::Chromium(view), native: None, _context: None, container, status, custom_js: String::new(), js_due: None });
+        self.views.insert(id, AccountView { webview: Page::Chromium(view), native: None, ready: false, _context: None, container, status, custom_js: String::new(), js_due: None });
         true
     }
 
@@ -1546,7 +1664,7 @@ impl Shell {
                     native::Update::UnreadChats(_) => return,
                     native::Update::Chats(list) => Ev::Menu(id, format!("chats:{list}")),
                     native::Update::NeedsLogin(needed) => Ev::Login { id, needed },
-                    native::Update::Notify { nid, title, body, .. } => Ev::Notify { id, nid, title, body },
+                    native::Update::Notify { nid, title, body, sound, .. } => Ev::Notify { id, nid, title, body, sound },
                 };
                 let _ = p.send_event(ev);
             });
@@ -1556,7 +1674,7 @@ impl Shell {
             }
         };
         let status = AccountStatus { needs_login: session.is_some(), ..Default::default() };
-        self.views.insert(id, AccountView { webview: Page::Web(webview), native: session, _context: Some(context), container, status, custom_js: String::new(), js_due: None });
+        self.views.insert(id, AccountView { webview: Page::Web(webview), native: session, ready: false, _context: Some(context), container, status, custom_js: String::new(), js_due: None });
     }
 
     /// A message from a native account's page.
@@ -1603,28 +1721,38 @@ impl Shell {
             }
             return;
         }
-        let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
-        if v["t"] == "ready"
-            && let Some(view) = self.views.get(&id)
-        {
-            let favs = serde_json::json!(account_favorites(&self.settings.favorites, id));
-            let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.favorites && zdNative.favorites({favs})"));
-            let _ = view.webview.evaluate_script(&format!(
-                "window.zdNative && (zdNative.density({}), zdNative.chatOnly && zdNative.chatOnly({}), zdNative.sounds && zdNative.sounds({}))",
-                serde_json::json!(self.settings.density),
-                self.settings.unified,
-                self.settings.chat_sounds
-            ));
-        }
-        if let Some(cmd) = native::command(&v) {
-            session.send(cmd);
-        }
         if v["t"] == "ready" {
-            self.native_ready.insert(id);
-            if let Some(chat) = self.pending_chat.remove(&id) {
-                self.open_native_chat(id, &chat);
+            if let Some(view) = self.views.get_mut(&id) {
+                view.ready = true;
             }
+            let pending = self.pending_open.remove(&id);
+            let favs = serde_json::json!(account_favorites(&self.settings.favorites, id));
+            let wp = self.wallpaper_json();
+            let glass = self.pal.glass;
+            let amoled_glass = self.pal.amoled_glass;
+            if let Some(view) = self.views.get(&id) {
+                let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.favorites && zdNative.favorites({favs})"));
+                let _ = view.webview.evaluate_script(&format!(
+                    "window.zdNative && (zdNative.glass && zdNative.glass({glass}, {amoled_glass}), zdNative.density({}), zdNative.chatOnly && zdNative.chatOnly({}), zdNative.sounds && zdNative.sounds({}), zdNative.wallpaper && zdNative.wallpaper({wp}))",
+                    serde_json::json!(self.settings.density),
+                    self.all_mode,
+                    self.settings.chat_sounds
+                ));
+                if let Some(chat) = &pending {
+                    let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
+                }
+            }
+            if let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) {
+                session.send(native::Cmd::Ready);
+                if let Some(chat) = pending {
+                    session.send(native::Cmd::Open(chat));
+                }
+            }
+            return;
         }
+        let Some(session) = self.views.get(&id).and_then(|a| a.native.as_ref()) else { return };
+        let Some(cmd) = native::command(&v) else { return };
+        session.send(cmd);
     }
 
     /// Sample chats for pictures of the window (`--screenshot`).
@@ -1691,14 +1819,17 @@ impl Shell {
                  setTimeout(() => { const v = document.getElementById('viewer'); for (let i = 0; i < 4; i++) v.dispatchEvent(new WheelEvent('wheel', {deltaY: -100, ctrlKey: true, clientX: 700, clientY: 420, bubbles: true, cancelable: true})); }, 200); }, 100)"
             } else { "" };
         // As a real account's page: without its own list when the unified list is beside it.
-        let unified = self.settings.unified;
+        let unified = self.all_mode;
         let _ = v.webview.evaluate_script(&format!(
             "zdNative.chatOnly({unified});zdNative.status({{state:'ready'}});zdNative.chats({chats});zdNative.openChat('1@s.whatsapp.net');zdNative.messages({msgs});zdNative.typing({{chat:'1@s.whatsapp.net',on:true,name:''}}){zoom_check}"
         ));
+        if unified {
+            let _ = self.unified.evaluate_script(&format!("window.hub && (hub.chats({id}, {chats}), hub.selected({id}, '1@s.whatsapp.net'))"));
+        }
     }
 
     fn unload_account(&mut self, id: u32) {
-        self.native_ready.remove(&id);
+        self.pending_open.remove(&id);
         if let Some(v) = self.views.remove(&id) {
             self.stack.remove(&v.container);
             let mut st = v.status.clone();
@@ -1717,7 +1848,14 @@ impl Shell {
     fn show_selected(&mut self) {
         let id = self.settings.selected;
         self.rail_box.set_visible(!self.locked);
-        self.unified_box.set_visible(self.settings.unified && !self.locked && !self.in_settings);
+        let show_unified = self.all_mode && !self.locked && !self.in_settings;
+        self.unified_box.set_visible(show_unified);
+        if show_unified {
+            let pos = self.paned.position();
+            if !(220..=520).contains(&pos) {
+                self.paned.set_position(UNIFIED_W);
+            }
+        }
         if self.locked {
             self.inbox_loaded = false;
             let _ = self.empty.load_html(&lock_html(&self.pal));
@@ -1738,8 +1876,10 @@ impl Shell {
         }
         if self.in_settings {
             self.stack.set_visible_child_name("settings");
-        } else if self.views.contains_key(&id) {
+        } else if let Some(v) = self.views.get(&id) {
+            v.container.show_all();
             self.stack.set_visible_child_name(&id.to_string());
+            v.container.queue_draw();
         } else {
             let acc = self.settings.account(id).cloned();
             let (title, text) = match &acc {
@@ -1809,7 +1949,7 @@ impl Shell {
                 serde_json::json!({
                     "id": a.id, "name": a.name, "initial": initial(&a.name), "index": i + 1,
                     "bg": hex(bg), "fg": hex(fg), "unread": self.unread(a.id),
-                    "selected": a.id == self.settings.selected && !self.in_settings, "enabled": a.enabled,
+                    "selected": a.id == self.settings.selected && !self.in_settings && !self.all_mode, "enabled": a.enabled,
                     "loaded": self.views.contains_key(&a.id),
                     "service": a.service,
                     "mark": a.svc().mark,
@@ -1823,6 +1963,10 @@ impl Shell {
             "accounts": accounts,
             "can_add": self.settings.accounts.len() < config::MAX_ACCOUNTS,
             "settings_open": self.in_settings,
+            "all_selected": self.all_mode && !self.in_settings,
+            "total_unread": self.total_unread(),
+            "glass": p.glass,
+            "amoled_glass": p.amoled_glass,
             "colors": {
                 "win": hex(p.window), "panel": hex(p.panel), "surface": hex(p.surface), "hover": hex(p.surface_hover),
                 "active": hex(p.surface_active), "text": hex(p.text), "dim": hex(p.dim), "accent": hex(p.accent),
@@ -1998,18 +2142,55 @@ impl Shell {
         if self.in_inbox {
             let _ = self.empty.evaluate_script(js);
         }
-        if self.settings.unified {
+        if self.all_mode {
             let _ = self.unified.evaluate_script(js);
         }
     }
 
     /// Unified chat on or off: the list beside the chats, and native pages without their own list.
     fn apply_unified(&self) {
-        self.unified_box.set_visible(self.settings.unified && !self.locked && !self.in_settings);
-        self.window.set_min_inner_size(Some(LogicalSize::new(if self.settings.unified { MIN_W_UNIFIED } else { MIN_W }, MIN_H)));
-        for v in self.views.values().filter(|v| v.native.is_some()) {
-            let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.chatOnly && zdNative.chatOnly({})", self.settings.unified));
+        let show = self.all_mode && !self.locked && !self.in_settings;
+        self.unified_box.set_visible(show);
+        if show {
+            let pos = self.paned.position();
+            if !(220..=520).contains(&pos) {
+                self.paned.set_position(UNIFIED_W);
+            }
         }
+        self.window.set_min_inner_size(Some(LogicalSize::new(if self.all_mode { MIN_W_UNIFIED } else { MIN_W }, MIN_H)));
+        for v in self.views.values().filter(|v| v.native.is_some()) {
+            let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.chatOnly && zdNative.chatOnly({})", self.all_mode));
+        }
+    }
+
+    /// Activates the top "All" selection: unified chats from every account beside the open chat.
+    fn enter_all(&mut self) {
+        if self.locked {
+            return;
+        }
+        self.all_mode = true;
+        self.in_settings = false;
+        self.in_inbox = false;
+        for acc in self.settings.accounts.clone() {
+            if acc.enabled && acc.is_native() {
+                self.load_account(&acc);
+            }
+        }
+        // Make sure the right pane shows a native account ready for the selected chat.
+        let sel_native = self.settings.account(self.settings.selected).is_some_and(|a| a.enabled && a.is_native());
+        if !sel_native
+            && let Some(first) = self.settings.accounts.iter().find(|a| a.enabled && a.is_native()).map(|a| a.id)
+        {
+            self.settings.selected = first;
+        }
+        self.apply_unified();
+        self.hub_accounts();
+        self.hub_login();
+        let ids: Vec<u32> = self.native_chats.keys().copied().collect();
+        for id in ids {
+            self.hub_chats(id);
+        }
+        self.show_selected();
     }
 
     /// The accounts, with their unread counts, for the inbox page.
@@ -2022,7 +2203,7 @@ impl Shell {
             .map(|a| {
                 let (bg, _) = AVATARS[a.color % AVATARS.len()];
                 let label = a.service_label();
-                let mark: String = label.split_whitespace().filter_map(|w| w.chars().next().filter(|c| c.is_alphanumeric())).take(2).collect();
+                let mark: String = label.split_whitespace().filter_map(|w| w.chars().find(|c| c.is_alphanumeric())).take(2).collect();
                 serde_json::json!({ "id": a.id, "name": a.name, "service": a.service, "label": label, "mark": mark,
                     "color": hex(bg), "native": a.is_native(), "unread": self.unread(a.id) })
             })
@@ -2047,23 +2228,38 @@ impl Shell {
         }
     }
 
-    /// Opens a chat in a native account's page; a page that's still starting opens it when it's ready.
-    fn open_native_chat(&mut self, id: u32, chat: &str) {
-        if chat.is_empty() {
-            return;
-        }
-        if !self.native_ready.contains(&id) {
-            self.pending_chat.insert(id, chat.to_string());
-        } else if let Some(v) = self.views.get(&id) {
-            let _ = v.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
-        }
-    }
-
     fn hub_login(&self) {
         for (id, v) in &self.views {
             if v.native.is_some() {
                 self.hub_eval(&format!("window.hub && hub.login({id}, {})", v.status.needs_login));
             }
+        }
+    }
+
+    /// Switches to `acc` and opens `chat` inside it, queuing it if the native page is still loading.
+    fn open_native_chat(&mut self, acc: u32, chat: String) {
+        self.select(acc);
+        if chat.is_empty() {
+            return;
+        }
+        let is_ready = self.views.get(&acc).map(|v| v.ready).unwrap_or(false);
+        if is_ready {
+            self.pending_open.remove(&acc);
+            if let Some(view) = self.views.get(&acc) {
+                let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
+                if let Some(session) = &view.native {
+                    session.send(native::Cmd::Open(chat.clone()));
+                }
+            }
+        } else {
+            self.pending_open.insert(acc, chat.clone());
+            // Also try immediately in case the page already loaded before the flag updated.
+            if let Some(view) = self.views.get(&acc) {
+                let _ = view.webview.evaluate_script(&format!("window.zdNative && zdNative.openChat({})", serde_json::json!(chat)));
+            }
+        }
+        if self.all_mode {
+            let _ = self.unified.evaluate_script(&format!("window.hub && hub.selected({acc}, {})", serde_json::json!(chat)));
         }
     }
 
@@ -2084,13 +2280,9 @@ impl Shell {
                 }
             }
             "open" => {
-                self.select(acc);
-                self.open_native_chat(acc, &chat);
+                self.open_native_chat(acc, chat);
                 if cfg!(debug_assertions) && self.demo {
                     eprintln!("opened a chat of account {acc}, inbox showing: {}", self.in_inbox);
-                }
-                if self.settings.unified {
-                    let _ = self.unified.evaluate_script(&format!("window.hub && hub.selected({acc}, {})", serde_json::json!(chat)));
                 }
             }
             // Right-click a chat: pin, mute, archive, mark read or unread — synced with the phone.
@@ -2464,25 +2656,17 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     let rail_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     rail_box.set_size_request(RAIL_W, -1);
     row.pack_start(&rail_box, false, false, 0);
-    // Unified chat (a setting): every account's chats in one list, beside the open chat.
+    // Unified chat ("All"): a resizable split view so the chat list NEVER stretches over the open chat.
+    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+    paned.set_hexpand(true);
+    paned.set_vexpand(true);
+    paned.set_position(unified_width(w as i32, RAIL_W));
     let unified_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    unified_box.set_size_request(UNIFIED_W, -1);
-    // The list follows the window's width (set after the layout pass, not during it).
-    {
-        let (ub, rb) = (unified_box.clone(), rail_box.clone());
-        row.connect_size_allocate(move |_, a| {
-            let w = unified_width(a.width(), rb.allocated_width());
-            if ub.size_request().0 != w {
-                let ub = ub.clone();
-                gtk::glib::idle_add_local_once(move || ub.set_size_request(w, -1));
-            }
-        });
-    }
-    row.pack_start(&unified_box, false, false, 0);
+    unified_box.set_size_request(UNIFIED_MIN_W, -1);
+    paned.pack1(&unified_box, false, true);
     let stack = gtk::Stack::new();
-    // Switching accounts and opening settings fade smoothly.
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(if demo { 0 } else { 200 });
+    // Instant switching avoids WebKitGTK crossfade repaint glitches when opening a chat from the unified inbox.
+    stack.set_transition_type(gtk::StackTransitionType::None);
     let css = gtk::CssProvider::new();
     let _ = css.load_from_data(popover_css(&pal).as_bytes());
     if let Some(screen) = gtk::gdk::Screen::default() {
@@ -2490,7 +2674,8 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     }
     stack.set_hexpand(true);
     stack.set_vexpand(true);
-    row.pack_start(&stack, true, true, 0);
+    paned.pack2(&stack, true, false);
+    row.pack_start(&paned, true, true, 0);
     row.show_all();
 
     let bg = pal.window;
@@ -2548,6 +2733,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     settings_box.show_all();
     let live = Arc::new(RwLock::new(settings.clone()));
 
+    let all_mode = settings.unified;
     let mut shell = Shell {
         settings,
         pal,
@@ -2584,12 +2770,13 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
         last_active: Instant::now(),
         in_inbox: false,
         inbox_loaded: false,
-        native_ready: HashSet::new(),
-        pending_chat: HashMap::new(),
         native_chats: HashMap::new(),
         unified,
         unified_box: unified_box.clone(),
+        paned,
+        all_mode,
         backup_password: HashMap::new(),
+        pending_open: HashMap::new(),
     };
     // Load the selected account first so its chats appear soonest, then the rest.
     if let Some(acc) = shell.settings.account(shell.settings.selected).cloned() {
@@ -2619,9 +2806,11 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
     if let Some(page) = std::env::var("DARKHUB_DEMO_SETTINGS").ok().filter(|_| cfg!(debug_assertions) && demo) {
         shell.open_settings_page(&page);
     }
-    if shell.settings.open_on_start {
+    if shell.settings.open_on_start || shell.settings.unified {
         for acc in shell.settings.accounts.clone() {
-            shell.load_account(&acc);
+            if shell.settings.open_on_start || acc.is_native() {
+                shell.load_account(&acc);
+            }
         }
     }
     if shell.settings.tray_icon {
@@ -2669,12 +2858,12 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     shell.begin_exit(false);
                 }
             }
-            Event::UserEvent(Ev::Notify { id, nid, title, body }) => {
+            Event::UserEvent(Ev::Notify { id, nid, title, body, sound: chat_sound }) => {
                 if let Some(acc) = shell.settings.account(id)
                     && acc.notifications {
                         let name = acc.name.clone();
                         let native = acc.is_native();
-                        let sound = acc.sound.clone();
+                        let sound = if chat_sound.is_empty() { acc.sound.clone() } else { chat_sound };
                         // While locked, notifications don't show who wrote or what.
                         let mut s = shell.settings.clone();
                         if shell.locked {
@@ -2777,8 +2966,13 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
             Event::UserEvent(Ev::Rail(body)) => {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
                     match v["t"].as_str() {
+                        Some("all") => {
+                            shell.enter_all();
+                        }
                         Some("select") => {
                             if let Some(id) = v["id"].as_u64() {
+                                shell.all_mode = false;
+                                shell.apply_unified();
                                 shell.select(id as u32);
                             }
                         }
@@ -2811,9 +3005,13 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                         }
                         Some("inbox")
                             if !shell.locked => {
-                                shell.in_settings = false;
-                                shell.in_inbox = !shell.in_inbox;
-                                shell.show_selected();
+                                if shell.all_mode && !shell.in_settings {
+                                    shell.all_mode = false;
+                                    shell.apply_unified();
+                                    shell.show_selected();
+                                } else {
+                                    shell.enter_all();
+                                }
                             }
                         _ => {}
                     }
@@ -2832,7 +3030,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                 }
                 shell.render_rail();
                 shell.push_settings_state();
-                if shell.in_inbox || shell.settings.unified {
+                if shell.in_inbox || shell.all_mode {
                     shell.hub_login();
                 }
             }
@@ -2854,7 +3052,7 @@ pub fn run(select: Option<u32>, screenshot: Option<PathBuf>, hidden: bool) -> Re
                     }
                 }
                 shell.render_rail();
-                if shell.in_inbox || shell.settings.unified {
+                if shell.in_inbox || shell.all_mode {
                     shell.hub_accounts();
                 }
             }

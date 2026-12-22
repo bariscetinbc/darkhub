@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
-use whatsapp_rust::{AppStateResyncMode, ChatActivity, RevokeType, WAPatchName};
+use whatsapp_rust::{AppStateResyncMode, ChatActivity, GroupDescription, GroupSubject, PreviousDescription, RevokeType, WAPatchName};
 use whatsapp_rust::wacore::types::presence::ReceiptType;
 
 /// What a session tells the main window.
@@ -40,6 +40,9 @@ pub enum Update {
         chat: String,
         title: String,
         body: String,
+        /// Per-chat desktop notification sound override ("" uses account default, "none" is silent).
+        #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+        sound: String,
     },
 }
 
@@ -60,6 +63,16 @@ pub enum Cmd {
     SearchAll(String),
     Starred,
     GroupInfo(String),
+    /// Change a group's name (subject).
+    GroupSubject { chat: String, subject: String },
+    /// Change (or clear when empty) a group's description.
+    GroupDescription { chat: String, desc: String },
+    /// Change (base64 image) or remove (empty data) a group's picture.
+    GroupPicture { chat: String, data: String },
+    /// Group membership action: "add", "remove", "promote", or "demote".
+    GroupMembers { chat: String, action: String, members: Vec<String> },
+    /// Leave a group.
+    GroupLeave(String),
     /// Disappearing messages: seconds (0 turns them off).
     SetTimer { chat: String, secs: u32 },
     Status,
@@ -137,6 +150,15 @@ pub fn command(v: &serde_json::Value) -> Option<Cmd> {
             (_, Some("searchall")) => Cmd::SearchAll(s("q")),
             (_, Some("starred")) => Cmd::Starred,
             (_, Some("groupinfo")) => Cmd::GroupInfo(s("chat")),
+            (_, Some("groupsubject")) => Cmd::GroupSubject { chat: s("chat"), subject: s("subject") },
+            (_, Some("groupdesc")) => Cmd::GroupDescription { chat: s("chat"), desc: s("desc") },
+            (_, Some("grouppic")) => Cmd::GroupPicture { chat: s("chat"), data: s("data") },
+            (_, Some("groupmembers")) => Cmd::GroupMembers {
+                chat: s("chat"),
+                action: s("action"),
+                members: v["members"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+            },
+            (_, Some("groupleave")) => Cmd::GroupLeave(s("chat")),
             (_, Some("timer")) => Cmd::SetTimer { chat: s("chat"), secs: v["secs"].as_u64().unwrap_or(0) as u32 },
             (_, Some("status")) => Cmd::Status,
             (_, Some("schedule")) => Cmd::Schedule { chat: s("chat"), text: s("text"), at: v["at"].as_i64().unwrap_or(0) },
@@ -834,6 +856,12 @@ impl Store {
             return v == "on";
         }
         self.prefs.get("readmode").map(|v| v != "off").unwrap_or(true)
+    }
+
+    /// Per-chat notification sound override ("" uses the account's default sound).
+    fn chat_sound(&self, chat: &str) -> String {
+        let key = format!("sound:{}", self.canonical(chat));
+        self.prefs.get(&key).cloned().unwrap_or_default()
     }
 
     fn is_me(&self, id: &str) -> bool {
@@ -1719,8 +1747,8 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 js(&sink, "messages", serde_json::json!({ "chat": o, "name": store.display_name(o), "messages": store.messages_json(o, shown), "more": store.has_more(o, shown) }));
                             }
                         }
-                        Cmd::Open(chat) => {
-                            let chat = store.canonical(&chat);
+                        Cmd::Open(raw) => {
+                            let chat = store.canonical(&raw);
                             let waiting = store.chats.get(&chat).map(|c| c.unread as usize).unwrap_or(0) + unseen.remove(&chat).unwrap_or(0);
                             let held = send_read(&client, &store, &chat, waiting);
                             if let Some(c) = store.chats.get_mut(&chat) {
@@ -1732,7 +1760,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 }
                             }
                             shown = PAGE;
-                            js(&sink, "messages", serde_json::json!({ "chat": chat, "name": store.display_name(&chat), "messages": store.messages_json(&chat, shown), "more": store.has_more(&chat, shown) }));
+                            js(&sink, "messages", serde_json::json!({ "chat": chat, "requested": raw, "name": store.display_name(&chat), "messages": store.messages_json(&chat, shown), "more": store.has_more(&chat, shown) }));
                             // Online / last seen, for one-to-one chats: what's known now, then live.
                             js(&sink, "presence", presence_json(&chat, seen.get(&chat)));
                             watch_presence(&client, &mut watched, &chat);
@@ -2029,6 +2057,160 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             send_group_info(&sink, &store, &chat);
                             members_asked.insert(chat.clone());
                             fetch_group(&client, &side, chat);
+                        }
+                        Cmd::GroupSubject { chat, subject } => {
+                            let chat = store.canonical(&chat);
+                            let trimmed = subject.trim().to_string();
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let valid = match GroupSubject::new(&trimmed) {
+                                Ok(v) => v,
+                                Err(e) => {
+                                    js(&sink, "toast", serde_json::json!(format!("Group name not valid: {e}")));
+                                    continue;
+                                }
+                            };
+                            match client.groups().set_subject(jid, valid).await {
+                                Ok(()) => {
+                                    if let Some(c) = store.chats.get_mut(&chat) {
+                                        c.name = trimmed;
+                                    }
+                                    list_dirty = true;
+                                    send_group_info(&sink, &store, &chat);
+                                    js(&sink, "toast", serde_json::json!("Group name updated."));
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't rename group: {e}"))),
+                            }
+                        }
+                        Cmd::GroupDescription { chat, desc } => {
+                            let chat = store.canonical(&chat);
+                            let trimmed = desc.trim().to_string();
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let parsed = if trimmed.is_empty() {
+                                None
+                            } else {
+                                match GroupDescription::new(&trimmed) {
+                                    Ok(v) => Some(v),
+                                    Err(e) => {
+                                        js(&sink, "toast", serde_json::json!(format!("Description not valid: {e}")));
+                                        continue;
+                                    }
+                                }
+                            };
+                            match client.groups().set_description(jid, parsed, PreviousDescription::Resolve).await {
+                                Ok(()) => {
+                                    let key = format!("desc:{chat}");
+                                    if trimmed.is_empty() {
+                                        store.prefs.remove(&key);
+                                    } else {
+                                        store.prefs.insert(key, trimmed);
+                                    }
+                                    send_group_info(&sink, &store, &chat);
+                                    js(&sink, "toast", serde_json::json!("Group description updated."));
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't update description: {e}"))),
+                            }
+                        }
+                        Cmd::GroupPicture { chat, data } => {
+                            let chat = store.canonical(&chat);
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            if data.is_empty() {
+                                match client.groups().remove_profile_picture(jid).await {
+                                    Ok(_) => {
+                                        store.avatars.insert(chat.clone(), (String::new(), chrono_now()));
+                                        send_group_info(&sink, &store, &chat);
+                                        list_dirty = true;
+                                        js(&sink, "toast", serde_json::json!("Group photo removed."));
+                                        dirty_since.get_or_insert_with(Instant::now);
+                                    }
+                                    Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't remove group photo: {e}"))),
+                                }
+                            } else {
+                                let Some(raw) = unb64(&data) else {
+                                    js(&sink, "toast", serde_json::json!("Couldn't read that picture."));
+                                    continue;
+                                };
+                                let jpeg = match image::load_from_memory(&raw) {
+                                    Ok(img) => {
+                                        let resized = if img.width() > 640 || img.height() > 640 {
+                                            img.resize(640, 640, image::imageops::FilterType::Triangle)
+                                        } else {
+                                            img
+                                        };
+                                        let mut buf = std::io::Cursor::new(Vec::new());
+                                        if resized.to_rgb8().write_to(&mut buf, image::ImageFormat::Jpeg).is_ok() {
+                                            buf.into_inner()
+                                        } else {
+                                            Vec::new()
+                                        }
+                                    }
+                                    Err(_) => Vec::new(),
+                                };
+                                if jpeg.is_empty() {
+                                    js(&sink, "toast", serde_json::json!("Couldn't process that image file."));
+                                    continue;
+                                }
+                                match client.groups().set_profile_picture(jid, jpeg).await {
+                                    Ok(_) => {
+                                        store.avatars.remove(&chat);
+                                        let _ = avatar_q.send(chat.clone());
+                                        js(&sink, "toast", serde_json::json!("Group photo updated."));
+                                        dirty_since.get_or_insert_with(Instant::now);
+                                    }
+                                    Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't update group photo: {e}"))),
+                                }
+                            }
+                        }
+                        Cmd::GroupMembers { chat, action, members } => {
+                            let chat = store.canonical(&chat);
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            let jids: Vec<Jid> = members
+                                .iter()
+                                .filter_map(|m| {
+                                    let s = m.trim();
+                                    if s.contains('@') {
+                                        s.parse::<Jid>().ok()
+                                    } else {
+                                        let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+                                        if digits.len() >= 6 { format!("{digits}@s.whatsapp.net").parse::<Jid>().ok() } else { None }
+                                    }
+                                })
+                                .collect();
+                            if jids.is_empty() {
+                                js(&sink, "toast", serde_json::json!("Enter a valid contact or phone number."));
+                                continue;
+                            }
+                            let res = match action.as_str() {
+                                "add" => client.groups().add_participants(&jid, &jids).await.map(|_| "Added to the group."),
+                                "remove" => client.groups().remove_participants(&jid, &jids).await.map(|_| "Removed from the group."),
+                                "promote" => client.groups().promote_participants(&jid, &jids).await.map(|_| "Made group admin."),
+                                "demote" => client.groups().demote_participants(&jid, &jids).await.map(|_| "Removed admin role."),
+                                _ => continue,
+                            };
+                            match res {
+                                Ok(msg) => {
+                                    js(&sink, "toast", serde_json::json!(msg));
+                                    fetch_group(&client, &side, chat);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Group change failed: {e}"))),
+                            }
+                        }
+                        Cmd::GroupLeave(chat) => {
+                            let chat = store.canonical(&chat);
+                            let Ok(jid) = chat.parse::<Jid>() else { continue };
+                            match client.groups().leave(jid).await {
+                                Ok(()) => {
+                                    if let Some(ms) = store.members.get_mut(&chat) {
+                                        let me = store.me.clone();
+                                        ms.retain(|(id, _)| !me.contains(&bare(id)));
+                                    }
+                                    send_group_info(&sink, &store, &chat);
+                                    js(&sink, "toast", serde_json::json!("You left the group."));
+                                    dirty_since.get_or_insert_with(Instant::now);
+                                }
+                                Err(e) => js(&sink, "toast", serde_json::json!(format!("Couldn't leave group: {e}"))),
+                            }
                         }
                         Cmd::SetTimer { chat, secs } => {
                             let chat = store.canonical(&chat);
@@ -2556,7 +2738,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 c.name = subject;
                             }
                             for (chat, nid, body, _) in waiting_notes.extract_if(.., |w| store.group_named(&w.0)) {
-                                sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
+                                sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body, sound: store.chat_sound(&chat) });
                             }
                             dirty_since.get_or_insert_with(Instant::now);
                             refresh_names = true;
@@ -2618,7 +2800,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                 let nid = next_note;
                                 next_note += 1;
                                 js(&sink, "note", serde_json::json!([nid, chat]));
-                                sink(Update::Notify { nid, chat: chat.clone(), title, body: format!("{name} reacted {emoji} to: {short}") });
+                                sink(Update::Notify { nid, chat: chat.clone(), title, body: format!("{name} reacted {emoji} to: {short}"), sound: store.chat_sound(&chat) });
                             }
                         }
                         BotEv::Edited { chat, target, text } => {
@@ -2766,7 +2948,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                             if let Some(d) = desc { store.prefs.insert(format!("desc:{chat}"), d); }
                             for (_, nid, body, _) in waiting_notes.extract_if(.., |w| w.0 == chat) {
-                                sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
+                                sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body, sound: store.chat_sound(&chat) });
                             }
                             send_group_info(&sink, &store, &chat);
                             dirty_since.get_or_insert_with(Instant::now);
@@ -2841,7 +3023,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                                         fetch_group(&client, &side, chat.clone());
                                         waiting_notes.push((chat.clone(), nid, body, Instant::now()));
                                     } else {
-                                        sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
+                                        sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body, sound: store.chat_sound(&chat) });
                                     }
                                 }
                                 dirty_since.get_or_insert_with(Instant::now);
@@ -2858,7 +3040,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                     early_receipts.retain(|e| e.5.elapsed() < Duration::from_secs(120));
                     // Group names that didn't come in time: the notification goes with what's known.
                     for (chat, nid, body, _) in waiting_notes.extract_if(.., |w| w.3.elapsed() > Duration::from_secs(5)) {
-                        sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body });
+                        sink(Update::Notify { nid, chat: chat.clone(), title: store.display_name(&chat), body, sound: store.chat_sound(&chat) });
                     }
                     // The block list: right after connecting, then every 30 minutes.
                     if status["state"] == "ready" && blocklist_at.map(|t| t.elapsed() > Duration::from_secs(1800)).unwrap_or(true) {
@@ -2882,7 +3064,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             next_note += 1;
                             js(&sink, "note", serde_json::json!([nid, chat]));
                             let body = r["note"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or("You asked to be reminded about this chat.").to_string();
-                            sink(Update::Notify { nid, chat: format!("⏰{chat}"), title: format!("⏰ {}", store.display_name(chat)), body });
+                            sink(Update::Notify { nid, chat: format!("⏰{chat}"), title: format!("⏰ {}", store.display_name(chat)), body, sound: store.chat_sound(chat) });
                         }
                         if keep.is_empty() {
                             store.prefs.remove("reminders");
@@ -3171,8 +3353,9 @@ fn send_group_info(sink: &Sink, store: &Store, chat: &str) {
             "avatar": store.avatar_url(id),
         })).collect()
     }).unwrap_or_default();
+    let is_admin = store.members.get(chat).is_some_and(|m| m.iter().any(|(id, a)| *a && store.is_me(id)));
     js(sink, "groupInfo", serde_json::json!({
-        "chat": chat, "group": true, "name": store.display_name(chat), "desc": store.prefs.get(&format!("desc:{chat}")),
+        "chat": chat, "group": true, "is_admin": is_admin, "name": store.display_name(chat), "desc": store.prefs.get(&format!("desc:{chat}")),
         "members": members, "ephemeral": store.chats.get(chat).map(|c| c.ephemeral).unwrap_or(0), "avatar": store.avatar_url(chat),
     }));
 }

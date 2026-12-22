@@ -145,6 +145,27 @@ html, body, aside, header, .card, .page, .page .ic, .search, .btn, input, select
 #pw p { margin: 0 0 14px; opacity: .75; font-size: 13.5px; line-height: 1.45; }
 #pw input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--outline, #333); background: var(--surface, #1a1a1a); color: inherit; font: inherit; margin-bottom: 8px; }
 #pw .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+/* Dark Apple Liquid Glass theme */
+body.glass { background: radial-gradient(110% 80% at 15% 0%, rgba(56, 139, 255, .18), transparent 52%), radial-gradient(95% 75% at 88% 92%, rgba(0, 210, 180, .12), transparent 55%), linear-gradient(180deg, #070b14 0%, #04060c 100%) !important; }
+body.glass aside { background: rgba(14, 20, 34, .56); backdrop-filter: blur(28px) saturate(185%); -webkit-backdrop-filter: blur(28px) saturate(185%); border-right: 1px solid rgba(255, 255, 255, .12); box-shadow: inset -1px 0 0 rgba(255, 255, 255, .06); }
+body.glass header { background: rgba(14, 20, 34, .52); backdrop-filter: blur(24px) saturate(185%); -webkit-backdrop-filter: blur(24px) saturate(185%); border-bottom: 1px solid rgba(255, 255, 255, .11); }
+body.glass .card { background: rgba(20, 28, 44, .54); border: 1px solid rgba(255, 255, 255, .13); backdrop-filter: blur(28px) saturate(185%); -webkit-backdrop-filter: blur(28px) saturate(185%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 14px 36px rgba(0, 0, 0, .36); }
+body.glass .search, body.glass input, body.glass select, body.glass textarea { background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+body.glass .search input { background: transparent; border: none; box-shadow: none; }
+body.glass .page.on { background: rgba(120, 175, 255, .16); border: 1px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 6px 18px rgba(0, 0, 0, .24); }
+body.glass .seg { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+body.glass .btn { background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .15); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); }
+body.glass .btn.primary { background: color-mix(in srgb, var(--accent) 88%, #fff 12%); border-color: rgba(255, 255, 255, .3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 4px 16px color-mix(in srgb, var(--accent) 34%, transparent); }
+body.glass .preview div { border: 1px solid rgba(255, 255, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+body.glass .preview div.on { border: 2px solid var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
+/* AMOLED Liquid Glass: true pitch-black OLED canvas with smoked frosted glass surfaces */
+body.glass.amoled { background: #000000 !important; }
+body.glass.amoled aside { background: rgba(10, 11, 14, .78); border-right-color: rgba(255, 255, 255, .12); }
+body.glass.amoled header { background: rgba(10, 11, 14, .74); border-bottom-color: rgba(255, 255, 255, .11); }
+body.glass.amoled .card { background: rgba(16, 18, 22, .68); border-color: rgba(255, 255, 255, .13); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 14px 36px rgba(0, 0, 0, .7); }
+body.glass.amoled .page.on { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 6px 18px rgba(0, 0, 0, .5); }
+body.glass.amoled .search, body.glass.amoled input, body.glass.amoled select, body.glass.amoled textarea { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .14); }
+body.glass.amoled .search input { background: transparent; border: none; box-shadow: none; }
 </style></head>
 <body>
 <div id="app">
@@ -410,8 +431,16 @@ function pAppearance(c) {
   seg(d, "density", "Spacing", "", [["comfortable", "Comfortable"], ["compact", "Compact"]]);
   const u = card(c, "Unified chat", "Like Beeper: every account's chats in one list on the left, newest first, and the chat you pick on the right. Turn it off to see one account at a time.");
   toggle(u, "unified", "Unified chat", "All chats in one list beside the open chat");
-  let b = card(c, "Theme", "AMOLED is pure black, best for OLED screens. Midnight is near-black.");
-  const themes = [["Amoled", "AMOLED black", "#000000"], ["Midnight", "Midnight", "#05090c"], ["Dark", "Dark", "#111b21"], ["Light", "Light", "#f0f2f5"], ["Automatic", "System", "linear-gradient(90deg,#05090c 50%,#f0f2f5 50%)"]];
+  let b = card(c, "Theme", "AMOLED is pure black, Liquid Glass adds dark frosted translucency, and AMOLED Glass combines both.");
+  const themes = [
+    ["Amoled", "AMOLED black", "#000000"],
+    ["AmoledGlass", "AMOLED Glass", "radial-gradient(circle at 22% 18%, rgba(255,255,255,.18), transparent 54%), #000000"],
+    ["Midnight", "Midnight", "#05090c"],
+    ["LiquidGlass", "Liquid Glass", "radial-gradient(circle at 22% 18%, rgba(86,168,255,.38), transparent 58%), linear-gradient(145deg, #10192b 0%, #080d18 60%, #15253d 100%)"],
+    ["Dark", "Dark", "#111b21"],
+    ["Light", "Light", "#f0f2f5"],
+    ["Automatic", "System", "linear-gradient(90deg,#05090c 50%,#f0f2f5 50%)"],
+  ];
   const pv = el("div", "preview");
   for (const [v, t, bg] of themes) {
     const d = el("div", S.settings.theme === v ? "on" : "", t); d.style.background = bg; d.style.color = v === "Light" ? "#111b21" : "#e4e9ec";
@@ -424,6 +453,36 @@ function pAppearance(c) {
   S.accents.forEach(([name, col], i) => { const s = el("div", "sw" + (S.settings.accent === i ? " on" : "")); s.style.background = col; s.title = name; s.onclick = () => { set("accent", i); render(); }; ac.appendChild(s); });
   row(b, "Accent colour", "Buttons, badges and highlights.", ac);
   toggle(b, "darken_whatsapp", "Darken WhatsApp Web", "Recolour WhatsApp itself to match this theme.");
+  b = card(c, "Chat wallpaper", "A pattern, colour gradient or picture behind your messages (native WhatsApp).");
+  const wps = [
+    ["", "Default", "var(--chat, #05090c)"],
+    ["doodles", "Doodles", "radial-gradient(circle at 20% 30%, rgba(255,255,255,.12) 2px, transparent 2px), radial-gradient(circle at 75% 70%, rgba(255,255,255,.1) 2px, transparent 2px), #0a1014"],
+    ["midnight", "Midnight", "linear-gradient(135deg, #07131e 0%, #0d2438 55%, #061018 100%)"],
+    ["forest", "Forest", "linear-gradient(135deg, #061812 0%, #0e3528 55%, #071410 100%)"],
+    ["ocean", "Ocean", "linear-gradient(135deg, #081529 0%, #14365c 55%, #0a1c36 100%)"],
+    ["ember", "Ember", "linear-gradient(135deg, #1b0e0a 0%, #3d1d12 55%, #160a08 100%)"],
+  ];
+  if (S.has_wallpaper) wps.push(["custom", "Picture", "linear-gradient(135deg, #2a2f3a 0%, #48546a 100%)"]);
+  const wpv = el("div", "preview");
+  for (const [v, t, bg] of wps) {
+    const d = el("div", (S.settings.wallpaper || "") === v ? "on" : "", t);
+    d.style.background = bg;
+    if (v === "doodles") d.style.backgroundSize = "22px 22px";
+    d.style.color = "#e4e9ec";
+    d.onclick = () => { set("wallpaper", v); render(); };
+    wpv.appendChild(d);
+  }
+  b.appendChild(wpv);
+  const wpBtns = [button("Choose picture…", "outline", () => post({ t: "wallpaper_pick" }))];
+  if (S.has_wallpaper) wpBtns.push(button("Remove picture", "", () => post({ t: "wallpaper_clear" })));
+  row(b, "Custom picture", S.has_wallpaper ? "Saved in DarkHub's data folder." : "Pick a PNG, JPG or WebP image from your computer.", group(...wpBtns));
+  if (S.settings.wallpaper) {
+    const dm = el("input"); dm.type = "range"; dm.min = 0; dm.max = 0.85; dm.step = 0.05; dm.value = S.settings.wallpaper_dim ?? 0.35;
+    const dval = el("span", null, Math.round((S.settings.wallpaper_dim ?? 0.35) * 100) + "%"); dval.style.width = "46px"; dval.style.textAlign = "right";
+    dm.oninput = () => { dval.textContent = Math.round(dm.value * 100) + "%"; };
+    dm.onchange = () => set("wallpaper_dim", parseFloat(dm.value));
+    row(b, "Wallpaper dimness", "Darken the background so text stays easy to read.", group(dm, dval));
+  }
   b = card(c, "Interface", "");
   seg(b, "bar_size", "Account bar size", "Size of the account pictures and buttons on the left.", [[0.85, "Small"], [1.0, "Normal"], [1.2, "Large"], [1.45, "Extra large"]]);
   const rng = el("input"); rng.type = "range"; rng.min = 0.8; rng.max = 1.6; rng.step = 0.05; rng.value = S.settings.scale;
@@ -659,6 +718,8 @@ window.zdState = function (st) {
   const same = S && JSON.stringify(S.settings) === JSON.stringify(st.settings) && JSON.stringify(S.status) === JSON.stringify(st.status);
   const first = !S;
   S = st; applyColors(st.colors);
+  document.body.classList.toggle("glass", !!st.glass);
+  document.body.classList.toggle("amoled", !!st.amoled_glass);
   if (first || (!same && !focused)) render(); else renderNav();
 };
 window.zdPage = function (p) { if (p && PAGES.find(x => x.id === p)) page = p; document.body.classList.add("paged"); if (page === "custom") loadFiles(); render(); };

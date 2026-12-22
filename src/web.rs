@@ -418,6 +418,8 @@ pub fn run(id: u32) -> Result<(), Box<dyn std::error::Error>> {
     let pal = match settings.theme {
         config::ThemeChoice::Dark => theme_palette_static(config::ThemeChoice::Dark, settings.accent),
         config::ThemeChoice::Amoled => theme_palette_static(config::ThemeChoice::Amoled, settings.accent),
+        config::ThemeChoice::AmoledGlass => theme_palette_static(config::ThemeChoice::AmoledGlass, settings.accent),
+        config::ThemeChoice::LiquidGlass => theme_palette_static(config::ThemeChoice::LiquidGlass, settings.accent),
         _ => theme_palette_static(config::ThemeChoice::Midnight, settings.accent),
     };
     let mut css = String::new();

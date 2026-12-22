@@ -279,7 +279,9 @@ impl Account {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ThemeChoice {
     Amoled,
+    AmoledGlass,
     Midnight,
+    LiquidGlass,
     Dark,
     Light,
     Automatic,
@@ -306,6 +308,10 @@ pub struct Settings {
     pub theme: ThemeChoice,
     pub accent: usize,
     pub darken_whatsapp: bool,
+    /// Chat background wallpaper (native WhatsApp): "", "doodles", "midnight", "forest", "ocean", "ember", or "custom".
+    pub wallpaper: String,
+    /// Darkening overlay over the chat wallpaper (0.0 to 0.85) so messages stay easy to read.
+    pub wallpaper_dim: f32,
     pub account_sidebar: bool,
     /// Unified chat (like Beeper): every account's chats in one list beside the open chat.
     pub unified: bool,
@@ -383,6 +389,8 @@ impl Default for Settings {
             theme: ThemeChoice::Midnight,
             accent: 0,
             darken_whatsapp: true,
+            wallpaper: String::new(),
+            wallpaper_dim: 0.35,
             account_sidebar: true,
             unified: false,
             favorites: Vec::new(),
@@ -863,6 +871,22 @@ pub fn take_instance_command(name: &str) -> Option<String> {
     let c = std::fs::read_to_string(&p).ok()?;
     let _ = std::fs::remove_file(p);
     Some(c.trim().to_string())
+}
+
+/// The saved custom chat wallpaper image, when the user chose a picture.
+pub fn wallpaper_path() -> PathBuf {
+    data_dir().join("wallpaper.jpg")
+}
+
+/// The custom chat wallpaper as a data URL for the chat page, or empty when none is saved.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn wallpaper_data_url() -> String {
+    let Ok(bytes) = std::fs::read(wallpaper_path()) else { return String::new() };
+    if bytes.is_empty() {
+        return String::new();
+    }
+    use base64::Engine;
+    format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
 
 /// The program to start again later: the AppImage file itself when running as one

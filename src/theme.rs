@@ -27,10 +27,13 @@ pub struct Palette {
     pub doodle: Color32,
     pub bubble_out: Color32,
     pub dark: bool,
+    pub glass: bool,
+    pub amoled_glass: bool,
 }
 
 pub const ACCENTS: &[(&str, Color32)] = &[
     ("Teal", Color32::from_rgb(0x00, 0xa8, 0x84)),
+    ("Ice Blue", Color32::from_rgb(0x0a, 0x84, 0xff)),
     ("Sky", Color32::from_rgb(0x53, 0xbd, 0xeb)),
     ("Violet", Color32::from_rgb(0x9d, 0x7b, 0xf5)),
     ("Amber", Color32::from_rgb(0xf5, 0xa6, 0x23)),
@@ -89,6 +92,50 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             doodle: Color32::from_rgba_unmultiplied(0x6b, 0x5e, 0x4a, 22),
             bubble_out: Color32::from_rgb(0xd9, 0xfd, 0xd3),
             dark: false,
+            glass: false,
+            amoled_glass: false,
+        },
+        ThemeChoice::AmoledGlass => Palette {
+            window: Color32::from_rgb(0x00, 0x00, 0x00),
+            panel: Color32::from_rgb(0x00, 0x00, 0x00),
+            surface: Color32::from_rgb(0x10, 0x12, 0x16),
+            surface_hover: Color32::from_rgb(0x18, 0x1b, 0x21),
+            surface_active: Color32::from_rgb(0x22, 0x26, 0x2f),
+            outline: Color32::from_rgb(0x26, 0x2a, 0x33),
+            text: Color32::from_rgb(0xf5, 0xf7, 0xfa),
+            secondary: Color32::from_rgb(0x9d, 0xa6, 0xb5),
+            dim: Color32::from_rgb(0x6f, 0x77, 0x85),
+            accent: acc,
+            on_accent: Color32::BLACK,
+            danger: Color32::from_rgb(0xff, 0x5c, 0x72),
+            warning: Color32::from_rgb(0xff, 0xd4, 0x70),
+            chat: Color32::BLACK,
+            doodle: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 7),
+            bubble_out: Color32::from_rgb(0x06, 0x38, 0x30),
+            dark: true,
+            glass: true,
+            amoled_glass: true,
+        },
+        ThemeChoice::LiquidGlass => Palette {
+            window: Color32::from_rgb(0x07, 0x0a, 0x12),
+            panel: Color32::from_rgb(0x0e, 0x13, 0x20),
+            surface: Color32::from_rgb(0x18, 0x20, 0x33),
+            surface_hover: Color32::from_rgb(0x22, 0x2d, 0x45),
+            surface_active: Color32::from_rgb(0x2c, 0x3a, 0x57),
+            outline: Color32::from_rgb(0x2d, 0x3a, 0x54),
+            text: Color32::from_rgb(0xf2, 0xf6, 0xfc),
+            secondary: Color32::from_rgb(0xa3, 0xb1, 0xc9),
+            dim: Color32::from_rgb(0x74, 0x82, 0x9c),
+            accent: acc,
+            on_accent: Color32::from_rgb(0x06, 0x09, 0x10),
+            danger: Color32::from_rgb(0xff, 0x5c, 0x72),
+            warning: Color32::from_rgb(0xff, 0xd4, 0x70),
+            chat: Color32::from_rgb(0x08, 0x0c, 0x16),
+            doodle: Color32::from_rgba_unmultiplied(0xc0, 0xdc, 0xff, 10),
+            bubble_out: Color32::from_rgb(0x0e, 0x4b, 0x58),
+            dark: true,
+            glass: true,
+            amoled_glass: false,
         },
         ThemeChoice::Amoled => Palette {
             window: Color32::from_rgb(0x00, 0x00, 0x00),
@@ -108,6 +155,8 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             doodle: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 6),
             bubble_out: Color32::from_rgb(0x00, 0x3d, 0x32),
             dark: true,
+            glass: false,
+            amoled_glass: false,
         },
         ThemeChoice::Dark => Palette {
             window: Color32::from_rgb(0x0b, 0x14, 0x1a),
@@ -127,6 +176,8 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             doodle: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 10),
             bubble_out: Color32::from_rgb(0x00, 0x5c, 0x4b),
             dark: true,
+            glass: false,
+            amoled_glass: false,
         },
         // Midnight: a step darker than the classic dark theme everywhere.
         _ => Palette {
@@ -147,6 +198,8 @@ pub fn palette(choice: ThemeChoice, accent: usize, system_dark: bool) -> Palette
             doodle: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 7),
             bubble_out: Color32::from_rgb(0x00, 0x4a, 0x3c),
             dark: true,
+            glass: false,
+            amoled_glass: false,
         },
     }
 }
@@ -273,7 +326,7 @@ html.darkhub-dark.zd-landing body canvas, html.darkhub-dark.zd-landing body img,
 /// Only the darker themes do this; the classic Dark theme keeps WhatsApp's colours.
 pub fn remap_json(p: &Palette, s: &crate::config::Settings) -> serde_json::Value {
     use crate::config::ThemeChoice;
-    if !s.darken_whatsapp || !matches!(s.theme, ThemeChoice::Amoled | ThemeChoice::Midnight | ThemeChoice::Automatic) {
+    if !s.darken_whatsapp || !matches!(s.theme, ThemeChoice::Amoled | ThemeChoice::AmoledGlass | ThemeChoice::Midnight | ThemeChoice::LiquidGlass | ThemeChoice::Automatic) {
         return serde_json::Value::Null;
     }
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());

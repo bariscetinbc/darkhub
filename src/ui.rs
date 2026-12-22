@@ -1235,7 +1235,9 @@ impl ZapApp {
                         ui.add_space(16.0);
                         let theme_name = match self.settings.theme {
                             ThemeChoice::Amoled => "AMOLED black",
+                            ThemeChoice::AmoledGlass => "AMOLED Liquid Glass",
                             ThemeChoice::Midnight => "Midnight",
+                            ThemeChoice::LiquidGlass => "Liquid Glass",
                             ThemeChoice::Dark => "Dark",
                             ThemeChoice::Light => "Light",
                             ThemeChoice::Automatic => "Automatic",
@@ -1376,6 +1378,8 @@ impl ZapApp {
                     (ThemeChoice::Light, "Light"),
                     (ThemeChoice::Dark, "Dark"),
                     (ThemeChoice::Midnight, "Midnight"),
+                    (ThemeChoice::LiquidGlass, "Liquid Glass"),
+                    (ThemeChoice::AmoledGlass, "AMOLED Glass"),
                     (ThemeChoice::Amoled, "AMOLED"),
                 ]);
             });

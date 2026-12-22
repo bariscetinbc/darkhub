@@ -94,6 +94,8 @@ pub fn run(select: Option<u32>) -> Result<(), Box<dyn std::error::Error>> {
     let pal = match settings.theme {
         config::ThemeChoice::Dark => web::theme_palette_static(config::ThemeChoice::Dark, settings.accent),
         config::ThemeChoice::Amoled => web::theme_palette_static(config::ThemeChoice::Amoled, settings.accent),
+        config::ThemeChoice::AmoledGlass => web::theme_palette_static(config::ThemeChoice::AmoledGlass, settings.accent),
+        config::ThemeChoice::LiquidGlass => web::theme_palette_static(config::ThemeChoice::LiquidGlass, settings.accent),
         config::ThemeChoice::Light => web::theme_palette_static(config::ThemeChoice::Light, settings.accent),
         _ => web::theme_palette_static(config::ThemeChoice::Midnight, settings.accent),
     };
