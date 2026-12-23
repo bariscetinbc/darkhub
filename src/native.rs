@@ -925,7 +925,7 @@ fn mentions(m: &wa::Message) -> Vec<String> {
 /// A message's content: text, or a picture/file with its download reference, and the message
 /// it replies to. None for messages that aren't shown (reactions, edits, deletions, system).
 fn content(m: &wa::Message) -> Option<Msg> {
-    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::protobuf::Message as _;
     let m = m.get_base_message();
     let mut out = Msg { mentions: mentions(m), ..Default::default() };
     if let Some(ci) = m.context_info()
@@ -1007,7 +1007,7 @@ fn contact_card(display: &str, vcard: &str) -> serde_json::Value {
 
 /// The small preview picture WhatsApp sends with photos and videos, as a data address.
 fn thumb_of(m: &Msg) -> String {
-    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::protobuf::Message as _;
     if m.deleted || !matches!(m.kind.as_str(), "image" | "video") {
         return String::new();
     }
@@ -1021,7 +1021,7 @@ fn thumb_of(m: &Msg) -> String {
 
 /// How long a voice message or video lasts, in seconds.
 fn seconds_of(m: &Msg) -> u32 {
-    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::protobuf::Message as _;
     let Some(bytes) = unb64(&m.media) else { return 0 };
     match m.kind.as_str() {
         "audio" => wa::message::AudioMessage::decode_from_slice(&bytes).ok().and_then(|a| a.seconds).unwrap_or(0),
@@ -1092,10 +1092,10 @@ pub fn serve_media(media_dir: &Path, uri: &str, range: Option<&str>) -> (u16, Ve
 
 /// Downloads a message's picture or file.
 async fn fetch_media(client: &Client, m: &Msg) -> Result<Vec<u8>, String> {
-    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::protobuf::Message as _;
     let bytes = unb64(&m.media).ok_or("This message has no file.")?;
     let limits = whatsapp_rust::download::DownloadLimits::default();
-    let bad = |e: whatsapp_rust::buffa::DecodeError| e.to_string();
+    let bad = |e: whatsapp_rust::protobuf::DecodeError| e.to_string();
     let got = match m.kind.as_str() {
         "image" => client.download(&wa::message::ImageMessage::decode_from_slice(&bytes).map_err(bad)?, limits).await,
         "video" => client.download(&wa::message::VideoMessage::decode_from_slice(&bytes).map_err(bad)?, limits).await,
@@ -1534,7 +1534,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         msg.id = info.id.to_string();
                         msg.from_me = me;
                         msg.sender = info.source.sender.to_string();
-                        msg.ts = info.timestamp.timestamp();
+                        msg.ts = info.timestamp.as_secs();
                         msg.status = if me { 1 } else { 0 };
                         if msg.kind == "poll" {
                             let secret = ctx.message.message_context_info.as_option().and_then(|c| c.message_secret.clone());
@@ -1577,7 +1577,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                             }
                             let chat = r.source.chat.to_string();
                             let ids = r.message_ids.iter().map(|i| i.to_string()).collect();
-                            let (reader, at) = (r.source.sender.to_string(), r.timestamp.timestamp());
+                            let (reader, at) = (r.source.sender.to_string(), r.timestamp.as_secs());
                             match r.r#type {
                                 ReceiptType::Delivered => Some(BotEv::Receipt { chat, ids, level: 2, reader, at }),
                                 ReceiptType::Read => Some(BotEv::Receipt { chat, ids, level: 3, reader, at }),
@@ -1594,7 +1594,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }),
                         Event::PinUpdate(u) => Some(BotEv::ChatState {
                             chat: u.jid.to_string(),
-                            pinned: Some(if u.action.pinned.unwrap_or(false) { u.timestamp.timestamp_millis().max(1) } else { 0 }),
+                            pinned: Some(if u.action.pinned.unwrap_or(false) { u.timestamp.as_millis().max(1) } else { 0 }),
                             mute_until: None,
                             archived: None,
                             read: None,
@@ -1623,7 +1623,7 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         Event::Presence(p) => Some(BotEv::Presence {
                             from: p.from.to_string(),
                             online: p.status == whatsapp_rust::PresenceStatus::Available,
-                            last: p.last_seen.map(|t| t.timestamp()).unwrap_or(0),
+                            last: p.last_seen.map(|t| t.as_secs()).unwrap_or(0),
                         }),
                         Event::ChatPresence(p) => Some(BotEv::Typing {
                             chat: p.source.chat.to_string(),
@@ -1682,13 +1682,42 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
             let (c, tx) = (client.clone(), side.clone());
             tokio::spawn(async move {
                 while let Some((chat, jid, message, timer, mut msg, tmp)) = send_rx.recv().await {
-                    match send_with_timer(&c, &jid, message, timer).await {
-                        Ok(sent) => {
+                    let mut last_err = String::new();
+                    let mut sent_ok = None;
+                    for attempt in 0..3u8 {
+                        if attempt > 0 {
+                            let delay_ms = if attempt == 1 { 1500 } else { 3500 };
+                            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                        }
+                        match send_with_timer(&c, &jid, message.clone(), timer).await {
+                            Ok(sent) => {
+                                sent_ok = Some(sent);
+                                break;
+                            }
+                            Err(e) => {
+                                let retryable = !matches!(
+                                    e,
+                                    whatsapp_rust::SendError::InvalidRequest(_)
+                                        | whatsapp_rust::SendError::MessageRef(_)
+                                        | whatsapp_rust::SendError::InvalidSecret(_)
+                                        | whatsapp_rust::SendError::RecipientNoLid(_)
+                                );
+                                last_err = e.to_string();
+                                if !retryable {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    match sent_ok {
+                        Some(sent) => {
                             msg.id = sent.message_id.to_string();
                             msg.ts = chrono_now();
                             let _ = tx.send(BotEv::SentText { chat, msg, tmp });
                         }
-                        Err(e) => { let _ = tx.send(BotEv::SendFailed { chat, tmp, text: format!("Not sent: {e}") }); }
+                        None => {
+                            let _ = tx.send(BotEv::SendFailed { chat, tmp, text: format!("Not sent: {last_err}") });
+                        }
                     }
                 }
             });
@@ -3426,7 +3455,7 @@ fn chat_action(client: &Arc<Client>, sink: &Sink, chat: &str, action: &str, hour
 
 /// The message to send when forwarding `m` (marked "Forwarded", like on the phone).
 fn forward_message(m: &Msg) -> Option<wa::Message> {
-    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::protobuf::Message as _;
     if m.deleted {
         return None;
     }
@@ -3477,7 +3506,7 @@ fn forward_message(m: &Msg) -> Option<wa::Message> {
 
 /// Uploads a recording and sends it as a voice message.
 async fn send_voice(client: &Client, dir: &Path, chat: &str, data: Vec<u8>, secs: u32) -> Result<Msg, String> {
-    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::protobuf::Message as _;
     use whatsapp_rust::download::MediaType;
     let jid: Jid = chat.parse().map_err(|_| "Unknown chat".to_string())?;
     let up = client.upload(data.clone(), MediaType::Audio, whatsapp_rust::UploadOptions::default()).await.map_err(|e| format!("Couldn't upload the voice message: {e}"))?;
@@ -3578,7 +3607,7 @@ fn reply_message(text: &str, q: &Msg, quoted_sender: String) -> wa::Message {
 
 /// Uploads a picture (sent as a photo) or any other file (sent as a document) and sends it.
 async fn send_file(client: &Client, dir: &Path, chat: &str, name: &str, mime: &str, data: Vec<u8>, caption: &str) -> Result<Msg, String> {
-    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::protobuf::Message as _;
     use whatsapp_rust::download::MediaType;
     if data.len() > 100 << 20 {
         return Err("Files up to 100 MB can be sent from here.".into());
@@ -4001,7 +4030,7 @@ mod tests {
 
     #[test]
     fn pictures_replies_and_labels() {
-        use whatsapp_rust::buffa::Message as _;
+        use whatsapp_rust::protobuf::Message as _;
         let mut im = wa::message::ImageMessage::default();
         im.caption = Some("Sunset".into());
         im.mimetype = Some("image/jpeg".into());

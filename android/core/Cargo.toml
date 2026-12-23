@@ -11,7 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 # The same engine as the desktop app (src/native.rs), so both behave alike.
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "719f29498124acaede51c555c8f1c7a1c423fb3d" }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "42d44661f1d430f9277df7d6afff939e4a70ede7" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 base64 = "0.22"

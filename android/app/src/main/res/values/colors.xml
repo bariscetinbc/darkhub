@@ -2,5 +2,5 @@
 <resources>
     <color name="icon_background">#050505</color>
     <color name="icon_red">#E11D2A</color>
-    <color name="accent">#00A884</color>
+    <color name="accent">#E11D2A</color>
 </resources>

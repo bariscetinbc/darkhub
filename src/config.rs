@@ -881,7 +881,12 @@ pub fn wallpaper_path() -> PathBuf {
 /// The custom chat wallpaper as a data URL for the chat page, or empty when none is saved.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn wallpaper_data_url() -> String {
-    let Ok(bytes) = std::fs::read(wallpaper_path()) else { return String::new() };
+    let path = wallpaper_path();
+    let Ok(meta) = std::fs::metadata(&path) else { return String::new() };
+    if meta.len() == 0 || meta.len() > 10 * 1024 * 1024 {
+        return String::new();
+    }
+    let Ok(bytes) = std::fs::read(&path) else { return String::new() };
     if bytes.is_empty() {
         return String::new();
     }

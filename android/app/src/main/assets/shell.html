@@ -7,7 +7,7 @@
 <title>DarkHub</title>
 <style>
 :root { --bg:#000; --panel:#0a0d0f; --surface:#151b20; --hover:#1b242b; --active:#22303a; --line:#141c22;
-  --text:#e8edf0; --sec:#9aa6ad; --dim:#66737b; --accent:#00a884; --on:#00140d; --danger:#f15c6d;
+  --text:#e8edf0; --sec:#9aa6ad; --dim:#66737b; --accent:#ff4a4a; --on:#280005; --danger:#f15c6d;
   /* Material 3 colour roles. The phone sets them from the wallpaper (Material You); the computer's
      theme colours above stand in for them there. */
   --m-primary: var(--accent); --m-on-primary: var(--on);
@@ -465,7 +465,8 @@ function settingsPage() {
     + sw("enterSends", "Enter key sends", "Off: Enter starts a new line and the send button sends, like WhatsApp.")
     + seg("density", "Spacing in chats", [["comfortable", "Comfortable"], ["compact", "Compact"]])
     + `<div class="sec">Look</div>`
-    + seg("colors", "Colours", [["wallpaper", "From your wallpaper"], ["green", "DarkHub green"]])
+    + seg("theme", "Theme", [["amoled", "AMOLED"], ["amoled-glass", "AMOLED Glass"], ["liquid-glass", "Liquid Glass"], ["midnight", "Midnight"]])
+    + seg("colors", "Colours", [["red", "DarkHub Red"], ["wallpaper", "From wallpaper"]])
     + seg("textSize", "Text size", [["phone", "Phone"], ["85", "Small"], ["100", "Normal"], ["115", "Large"], ["130", "Larger"]])
     + `<div class="sec">Notifications</div>`
     + sw("preview", "Show message text", "Off: notifications only say “New message”, for privacy.")

@@ -1002,7 +1002,7 @@ function inner(m, showWho) {
   // Locations, polls and contact cards already show their text in the card.
   const text = m.deleted ? (phone ? "" : "🚫 ") + (m.me ? "You deleted this message" : "This message was deleted") : (["location", "poll", "contact"].includes(m.kind) ? "" : m.text);
   h += `<div class="body${!m.deleted && !m.kind && jumbo(text) ? " jumbo" : ""}">${time}${m.deleted ? I("block", "") + " " + esc(text) : fmt(text)}</div>`;
-  if (m.status === -2) h += '<div class="failnote">Not sent · tap to try again</div>';
+  if (m.status === -2) h += `<div class="failnote">${esc(m.err || "Not sent")} · tap to try again</div>`;
   if (m.reactions && m.reactions.length)
     h += `<div class="reacts">${m.reactions.map((r) => `<span class="${r.mine ? "mine" : ""}" data-e="${esc(r.e)}" title="${esc((r.who || []).join(", "))}${r.mine ? " · click to take back" : ""}">${esc(r.e)}${r.n > 1 ? " " + r.n : ""}</span>`).join("")}</div>`;
   if (!m.deleted)
@@ -1369,7 +1369,7 @@ let tmpCount = 0;
 const outbox = {};
 function retrySend(id) {
   const o = outbox[id], m = msgs[id]; if (!o || !m) return;
-  m.status = -1; zdNative.update({ chat: o.chat, message: m });
+  m.status = -1; m.err = ""; zdNative.update({ chat: o.chat, message: m });
   post({ t: "native", a: "send", chat: o.chat, text: o.text, reply: o.reply, mentions: o.mentions, tmp: id });
 }
 function send() {
@@ -4318,7 +4318,7 @@ window.zdNative = {
     } else if (kind === "ember") {
       el.style.backgroundImage = "linear-gradient(145deg, #1b0e0a 0%, #3d1d12 55%, #160a08 100%)";
       el.classList.add("on");
-    } else if (kind === "custom" && w.img) {
+    } else if (kind === "custom" && typeof w.img === "string" && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(w.img)) {
       el.style.backgroundImage = `url("${w.img}")`;
       el.classList.add("on");
     } else {
@@ -4346,6 +4346,17 @@ window.zdNative = {
       $("qr").innerHTML = '<div class="spin"></div>';
     }
     if (linked) $("offline").classList.add("hidden");
+    // Connection came back: automatically retry messages that failed while offline once.
+    if (s.state === "ready") {
+      for (const [id, o] of Object.entries(outbox)) {
+        if (o && o.msg && o.msg.status === -2 && !o.retried) {
+          o.retried = true;
+          o.msg.status = -1; o.msg.err = "";
+          if (msgs[id] && o.chat === open) { msgs[id].status = -1; msgs[id].err = ""; zdNative.update({ chat: o.chat, message: msgs[id] }); }
+          post({ t: "native", a: "send", chat: o.chat, text: o.text, reply: o.reply, mentions: o.mentions, tmp: id });
+        }
+      }
+    }
   },
   chats(list) { chats = list || []; listSoon(); if (open) { const c = chats.find((x) => x.id === open); if (c) { $("title").textContent = c.name; setHeader(c, open); } } },
   messages(d) {
@@ -4566,10 +4577,12 @@ window.zdNative = {
     clearTimeout(el._t); if (d.on) el._t = setTimeout(() => (el.textContent = ""), 12000);
   },
   sendFailed(d) {
-    if (d.tmp && outbox[d.tmp] && outbox[d.tmp].msg) outbox[d.tmp].msg.status = -2;
+    const shortErr = String(d.text || "Not sent").replace(/^Not sent:\s*/i, "").slice(0, 90);
+    const note = shortErr ? `Not sent (${shortErr})` : "Not sent";
+    if (d.tmp && outbox[d.tmp] && outbox[d.tmp].msg) { outbox[d.tmp].msg.status = -2; outbox[d.tmp].msg.err = note; }
     const m = d.tmp && msgs[d.tmp];
-    if (m && d.chat === open) { m.status = -2; zdNative.update({ chat: d.chat, message: m }); }
-    toast(d.text + (m ? " Tap the message to try again." : ""));
+    if (m && d.chat === open) { m.status = -2; m.err = note; zdNative.update({ chat: d.chat, message: m }); }
+    toast((d.text || "Not sent") + (m ? " Tap the message to try again." : ""));
   },
   offline(on) { $("offline").classList.toggle("hidden", !on); },
   toast,

@@ -142,9 +142,12 @@ class MainActivity : Activity() {
     /** The settings page's choices, with their defaults. */
     private val defaults = mapOf(
         "unified" to "true", "showAccount" to "true", "preview" to "true", "density" to "comfortable",
-        "enterSends" to "false", "colors" to "wallpaper", "textSize" to "phone", "sounds" to "true",
+        "enterSends" to "false", "theme" to "amoled-glass", "colors" to "red", "textSize" to "phone", "sounds" to "true",
     )
-    private fun setting(key: String): String = prefs.getString("s:$key", null) ?: if (key == "unified") unified.toString() else defaults[key] ?: ""
+    private fun setting(key: String): String {
+        val v = prefs.getString("s:$key", null) ?: if (key == "unified") unified.toString() else defaults[key] ?: ""
+        return if (key == "colors" && v == "green") "red" else v
+    }
     private fun settingsJson(): JSONObject = JSONObject().also { o -> defaults.keys.forEach { o.put(it, setting(it)) } }
 
     /** Applies one setting to what's on screen. */
@@ -153,9 +156,13 @@ class MainActivity : Activity() {
             "unified" -> unified = setting(key) == "true"
             "density", "enterSends", "sounds" -> for (l in loaded.values) if (l.handle != 0L) chatPrefs(l.view)
             "textSize" -> applyTextZoom()
-            // New colours: the pages are drawn again (chats come back from the engine at once).
-            "colors" -> {
-                m3 = Material(this, setting("colors") == "wallpaper")
+            // New colours or theme: the pages are drawn again (chats come back from the engine at once).
+            "colors", "theme" -> {
+                m3 = Material(this, setting("colors"), setting("theme"))
+                val bg = m3.color("surface")
+                root.setBackgroundColor(bg)
+                window.statusBarColor = bg
+                window.navigationBarColor = bg
                 shellReady = false
                 loadShell()
                 for (l in loaded.values) if (l.handle != 0L) l.view.loadDataWithBaseURL(base, nativePage(l.account), "text/html", "utf-8", null)
@@ -203,7 +210,7 @@ class MainActivity : Activity() {
     /** Material 3 colours: from the wallpaper on Android 12 and newer (Material You). */
     private var m3Made: Material? = null
     private var m3: Material
-        get() = m3Made ?: Material(this, setting("colors") == "wallpaper").also { m3Made = it }
+        get() = m3Made ?: Material(this, setting("colors"), setting("theme")).also { m3Made = it }
         set(v) { m3Made = v }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -221,7 +228,10 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
 
         root = FrameLayout(this)
-        root.setBackgroundColor(0xFF000000.toInt())
+        val bg = m3.color("surface")
+        root.setBackgroundColor(bg)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
         shell = makeWebView(web = false)
         shell.addJavascriptInterface(ShellBridge(), "hubBridge")
         shell.webViewClient = MediaClient(null)

@@ -6,14 +6,23 @@ import android.content.Context
 import android.os.Build
 
 /**
- * Material 3 colour roles for DarkHub's dark, pure-black look. On Android 12 and newer they come
- * from the wallpaper (Material You) unless DarkHub's own green is chosen in Settings; before that
- * always the green.
+ * Material 3 colour roles and Liquid Glass / AMOLED Glass styling for DarkHub on Android.
+ * Supports DarkHub Red or Material You wallpaper accents across AMOLED, AMOLED Glass,
+ * Liquid Glass, and Midnight themes.
  */
-class Material(context: Context, wallpaper: Boolean = true) {
+class Material(context: Context, colors: String = "red", val theme: String = "amoled-glass") {
     val roles: Map<String, String>
+    val isGlass: Boolean = theme == "liquid-glass" || theme == "amoled-glass"
+    val isAmoledGlass: Boolean = theme == "amoled-glass"
+    val isLiquidGlass: Boolean = theme == "liquid-glass"
 
     init {
+        val surfaceBg = when (theme) {
+            "liquid-glass" -> "#070A12"
+            "midnight" -> "#05090C"
+            else -> "#000000"
+        }
+        val wallpaper = colors == "wallpaper"
         roles = if (wallpaper && Build.VERSION.SDK_INT >= 31) {
             fun c(id: Int) = String.format("#%06X", 0xFFFFFF and context.getColor(id))
             mapOf(
@@ -34,30 +43,63 @@ class Material(context: Context, wallpaper: Boolean = true) {
                 "inverse-surface" to c(android.R.color.system_neutral1_100),
                 "inverse-on-surface" to c(android.R.color.system_neutral1_800),
             )
+        } else if (isLiquidGlass) {
+            mapOf(
+                "primary" to "#FF5A63", "on-primary" to "#3B0007", "primary-container" to "#5A1019", "on-primary-container" to "#FFDADB",
+                "secondary-container" to "#26324A", "on-secondary-container" to "#E8F0FF",
+                "surface-low" to "#0E1320", "surface-container" to "#131A2B", "surface-high" to "#1B2438", "surface-highest" to "#25314B",
+                "on-surface" to "#F2F6FC", "on-surface-variant" to "#A3B1C9", "outline" to "#74829C", "outline-variant" to "#2D3A54",
+                "inverse-surface" to "#F2F6FC", "inverse-on-surface" to "#121826",
+            )
         } else {
             mapOf(
-                "primary" to "#4FDBB1", "on-primary" to "#003827", "primary-container" to "#005139", "on-primary-container" to "#6FF8CB",
-                "secondary-container" to "#334B42", "on-secondary-container" to "#CDE9DD",
-                "surface-low" to "#0F1512", "surface-container" to "#141B17", "surface-high" to "#1E2621", "surface-highest" to "#29312C",
-                "on-surface" to "#DEE4E0", "on-surface-variant" to "#BFC9C3", "outline" to "#89938D", "outline-variant" to "#3F4945",
-                "inverse-surface" to "#DEE4E0", "inverse-on-surface" to "#2B322E",
+                "primary" to "#FF5A63", "on-primary" to "#3B0007", "primary-container" to "#5A1019", "on-primary-container" to "#FFDADB",
+                "secondary-container" to "#35181C", "on-secondary-container" to "#F5D2D6",
+                "surface-low" to "#0D0E11", "surface-container" to "#13151A", "surface-high" to "#1B1E24", "surface-highest" to "#262A33",
+                "on-surface" to "#F4F6FA", "on-surface-variant" to "#A7AFB9", "outline" to "#757D8A", "outline-variant" to "#2C303A",
+                "inverse-surface" to "#F4F6FA", "inverse-on-surface" to "#181A1F",
             )
-        } + mapOf("surface" to "#000000", "error" to "#F2B8B5")
+        } + mapOf("surface" to surfaceBg, "error" to "#FF6B7A")
     }
 
     operator fun get(role: String): String = roles[role] ?: "#000000"
 
     fun color(role: String): Int = android.graphics.Color.parseColor(get(role))
 
-    /** The inbox page's colour roles. */
-    fun inboxCss(): String = ":root{" + roles.entries.joinToString("") { "--m-${it.key}:${it.value};" } + "}"
+    /** The inbox page's colour roles and glass overrides. */
+    fun inboxCss(): String {
+        val vars = ":root{" + roles.entries.joinToString("") { "--m-${it.key}:${it.value};" } + "}"
+        val segWrap = ".seg{flex-wrap:wrap!important}.seg button{min-width:74px}"
+        val glass = if (isAmoledGlass) """
+html,body{background:#000000!important}
+.bar,#search{background-color:rgba(18,20,25,.76)!important;border:1px solid rgba(255,255,255,.14)!important;backdrop-filter:blur(24px) saturate(165%);-webkit-backdrop-filter:blur(24px) saturate(165%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 6px 20px rgba(0,0,0,.55)}
+.chip{background:rgba(18,20,25,.72)!important;border:1px solid rgba(255,255,255,.13)!important;backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.chip.on{background:color-mix(in srgb,var(--m-primary) 24%,rgba(16,18,22,.84))!important;border-color:color-mix(in srgb,var(--m-primary) 55%,rgba(255,255,255,.24))!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.26)}
+.set,.svc{background:rgba(16,18,22,.74)!important;border:1px solid rgba(255,255,255,.12)!important;backdrop-filter:blur(22px) saturate(165%);-webkit-backdrop-filter:blur(22px) saturate(165%);box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+.row.sel{background:rgba(255,255,255,.1)!important;border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
+nav{background:rgba(10,11,14,.82)!important;border-top:1px solid rgba(255,255,255,.12)!important;backdrop-filter:blur(28px) saturate(175%);-webkit-backdrop-filter:blur(28px) saturate(175%);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+#sheet .panel{background:rgba(12,13,16,.88)!important;border-top:1px solid rgba(255,255,255,.18)!important;backdrop-filter:blur(32px) saturate(180%);-webkit-backdrop-filter:blur(32px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+.fab{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 24px rgba(0,0,0,.6)!important}
+""" else if (isLiquidGlass) """
+html,body{background:radial-gradient(120% 75% at 15% 0%,rgba(56,139,255,.18),transparent 54%),radial-gradient(95% 70% at 88% 92%,rgba(225,29,42,.12),transparent 56%),linear-gradient(180deg,#080c15 0%,#04060c 100%)!important;background-attachment:fixed}
+.bar,#search{background-color:rgba(24,33,52,.58)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(26px) saturate(185%);-webkit-backdrop-filter:blur(26px) saturate(185%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 24px rgba(0,0,0,.35)}
+.chip{background:rgba(24,33,52,.5)!important;border:1px solid rgba(255,255,255,.13)!important;backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+.chip.on{background:color-mix(in srgb,var(--m-primary) 26%,rgba(28,38,58,.68))!important;border-color:color-mix(in srgb,var(--m-primary) 55%,rgba(255,255,255,.26))!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
+.set,.svc{background:rgba(20,28,44,.56)!important;border:1px solid rgba(255,255,255,.14)!important;backdrop-filter:blur(26px) saturate(185%);-webkit-backdrop-filter:blur(26px) saturate(185%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.row.sel{background:rgba(120,175,255,.16)!important;border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+nav{background:rgba(14,20,34,.72)!important;border-top:1px solid rgba(255,255,255,.14)!important;backdrop-filter:blur(30px) saturate(190%);-webkit-backdrop-filter:blur(30px) saturate(190%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16)}
+#sheet .panel{background:rgba(16,22,36,.84)!important;border-top:1px solid rgba(255,255,255,.18)!important;backdrop-filter:blur(32px) saturate(190%);-webkit-backdrop-filter:blur(32px) saturate(190%);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+.fab{box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 8px 24px rgba(0,0,0,.45)!important}
+""" else ""
+        return vars + segWrap + glass
+    }
 
     /** The chat page's colours (it's shared with the computer, which names them differently). */
     fun chatVars(): String =
-        "--window:#000000;--panel:${get("surface-low")};--surface:${get("surface-high")};--surface-hover:${get("surface-highest")};" +
+        "--window:${get("surface")};--panel:${get("surface-low")};--surface:${get("surface-high")};--surface-hover:${get("surface-highest")};" +
             "--surface-active:${get("secondary-container")};--outline:${get("outline-variant")};--text:${get("on-surface")};" +
             "--secondary:${get("on-surface-variant")};--dim:${get("outline")};--accent:${get("primary")};--on:${get("on-primary")};" +
-            "--danger:${get("error")};--warning:#f5c542;--chat:#000000;--bubble-out:${get("primary-container")};"
+            "--danger:${get("error")};--warning:#f5c542;--chat:${get("surface")};--bubble-out:${get("primary-container")};"
 
     /**
      * The chat page on Android (it's shared with the computer, which keeps its own look): Material 3
@@ -231,5 +273,21 @@ body.emopen #convo { padding-bottom: 340px; }
 #toast.show { transform: none; }
 /* Full-screen pictures */
 #viewer .top button { min-width: 48px; min-height: 48px; }
-"""
+""" + (if (isAmoledGlass) """
+html, body, #side, #main { background: #000000 !important; }
+#convo > header, #side > header, #panel > header, #composer { background: rgba(10, 11, 14, .8) !important; backdrop-filter: blur(26px) saturate(170%); -webkit-backdrop-filter: blur(26px) saturate(170%); border-color: rgba(255, 255, 255, .12) !important; }
+#convo > header { border-bottom: 1px solid rgba(255, 255, 255, .11) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+#pill { background: rgba(20, 22, 28, .78) !important; border: 1px solid rgba(255, 255, 255, .14) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+.msg { background: rgba(18, 20, 25, .78) !important; border: 1px solid rgba(255, 255, 255, .12) !important; backdrop-filter: blur(18px) saturate(165%); -webkit-backdrop-filter: blur(18px) saturate(165%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 4px 14px rgba(0, 0, 0, .55); }
+.msg.me { background: color-mix(in srgb, var(--accent) 24%, rgba(12, 13, 16, .86)) !important; border-color: color-mix(in srgb, var(--accent) 44%, rgba(255, 255, 255, .2)) !important; }
+#pop, #pop.sheet { background: rgba(12, 13, 16, .88) !important; border: 1px solid rgba(255, 255, 255, .16) !important; backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); }
+""" else if (isLiquidGlass) """
+html, body, #side, #main { background: radial-gradient(120% 75% at 15% 0%, rgba(56, 139, 255, .18), transparent 54%), radial-gradient(95% 70% at 88% 92%, rgba(225, 29, 42, .12), transparent 56%), linear-gradient(180deg, #080c15 0%, #04060c 100%) !important; background-attachment: fixed; }
+#convo > header, #side > header, #panel > header, #composer { background: rgba(14, 20, 34, .68) !important; backdrop-filter: blur(28px) saturate(190%); -webkit-backdrop-filter: blur(28px) saturate(190%); }
+#convo > header { border-bottom: 1px solid rgba(255, 255, 255, .13) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+#pill { background: rgba(24, 33, 52, .62) !important; border: 1px solid rgba(255, 255, 255, .16) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); }
+.msg { background: rgba(24, 33, 52, .64) !important; border: 1px solid rgba(255, 255, 255, .12) !important; backdrop-filter: blur(18px) saturate(170%); -webkit-backdrop-filter: blur(18px) saturate(170%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 4px 16px rgba(0, 0, 0, .28); }
+.msg.me { background: color-mix(in srgb, var(--accent) 26%, rgba(16, 26, 42, .74)) !important; border-color: color-mix(in srgb, var(--accent) 44%, rgba(255, 255, 255, .22)) !important; }
+#pop, #pop.sheet { background: rgba(16, 22, 36, .84) !important; border: 1px solid rgba(255, 255, 255, .18) !important; backdrop-filter: blur(32px) saturate(190%); -webkit-backdrop-filter: blur(32px) saturate(190%); }
+""" else "")
 }

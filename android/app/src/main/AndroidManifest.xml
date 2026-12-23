@@ -15,6 +15,7 @@
     <application
         android:label="DarkHub"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/DarkHub"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_transfer"

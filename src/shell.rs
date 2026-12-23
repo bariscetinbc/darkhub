@@ -1485,6 +1485,11 @@ impl Shell {
         }
         if let Some(path) = act.strip_prefix("wallpaper:") {
             let src = PathBuf::from(path);
+            let too_big = std::fs::metadata(&src).map(|m| m.len() > 25 * 1024 * 1024).unwrap_or(false);
+            if too_big {
+                let _ = self.settings_view.evaluate_script("window.zdToast && window.zdToast('That image is larger than 25 MB.')");
+                return;
+            }
             match image::open(&src) {
                 Ok(img) => {
                     let resized = if img.width() > 1920 || img.height() > 1920 {
@@ -1492,9 +1497,11 @@ impl Shell {
                     } else {
                         img
                     };
+                    let mut buf = std::io::Cursor::new(Vec::new());
+                    let encoded = resized.to_rgb8().write_to(&mut buf, image::ImageFormat::Jpeg).is_ok();
                     let _ = std::fs::create_dir_all(config::data_dir());
                     let dst = config::wallpaper_path();
-                    if resized.to_rgb8().save_with_format(&dst, image::ImageFormat::Jpeg).is_ok() {
+                    if encoded && config::write_private(&dst, buf.get_ref()).is_ok() {
                         let mut new = self.settings.clone();
                         new.wallpaper = "custom".into();
                         self.apply_settings(new, true);

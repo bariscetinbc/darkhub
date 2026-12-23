@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.5.1 (2026-12-23)
+
+WhatsApp message-sending fix, Android Liquid Glass and AMOLED Glass themes, updated Android app icon, and security hardening.
+
+### WhatsApp sending fix (desktop & Android)
+
+- Updated the built-in native WhatsApp engine (`whatsapp-rust` 0.9.0+) to fix the `code=400 bad-request` error caused by WhatsApp's December server-side identity lookup change when sending messages in groups and cold sessions.
+- Added automatic send retries on temporary failures, reconnect resend for queued messages, and clearer failure messages on bubbles that fail to send.
+
+### Android themes & icon
+
+- Added **AMOLED**, **AMOLED Glass**, **Liquid Glass**, and **Midnight** themes to Android Settings → Look, defaulting to **AMOLED Glass** with **DarkHub Red** (removed the old DarkHub green option).
+- Updated the Android adaptive and round launcher icons to display the new red-and-black DarkHub icon consistently across launchers.
+
+### Security hardening
+
+- Enforced file-size limits and private (`0600`) file permissions when saving and reading custom chat wallpapers, and strictly validated wallpaper data URLs before applying them to chat backgrounds.
+
 ## 3.5.0 (2026-12-22)
 
 Liquid Glass and AMOLED Glass themes, top-of-sidebar All unified chats in a resizable split pane, custom chat wallpapers, per-chat notification sounds, and desktop group admin tools, building on everything in 3.3.0.

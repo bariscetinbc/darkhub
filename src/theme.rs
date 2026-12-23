@@ -38,6 +38,7 @@ pub const ACCENTS: &[(&str, Color32)] = &[
     ("Violet", Color32::from_rgb(0x9d, 0x7b, 0xf5)),
     ("Amber", Color32::from_rgb(0xf5, 0xa6, 0x23)),
     ("Rose", Color32::from_rgb(0xf2, 0x6b, 0x8a)),
+    ("DarkHub Red", Color32::from_rgb(0xe1, 0x1d, 0x2a)),
 ];
 
 /// Avatar colour pairs (background, foreground).
