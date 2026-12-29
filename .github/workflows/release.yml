@@ -149,20 +149,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Build (Apple silicon and Intel)
+      - name: Build (Apple silicon)
         run: |
           cargo build --release --locked --target aarch64-apple-darwin
-          cargo build --release --locked --target x86_64-apple-darwin
       - name: Package app and disk image
         run: |
           set -eux
           VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
           APP=dist/DarkHub.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          lipo -create -output "$APP/Contents/MacOS/darkhub" \
-            target/aarch64-apple-darwin/release/darkhub target/x86_64-apple-darwin/release/darkhub
+          cp target/aarch64-apple-darwin/release/darkhub "$APP/Contents/MacOS/darkhub"
           sed "s/VERSION/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
           ICONSET=icon.iconset; mkdir -p $ICONSET
           for s in 16 32 64 128 256 512; do
@@ -171,11 +169,11 @@ jobs:
           done
           iconutil -c icns $ICONSET -o "$APP/Contents/Resources/icon.icns"
           codesign --force --deep --sign - "$APP"
-          hdiutil create -volname DarkHub -srcfolder "$APP" -ov -format UDZO dist/DarkHub-macos.dmg
+          hdiutil create -volname DarkHub -srcfolder "$APP" -ov -format UDZO dist/DarkHub-macos-arm64.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: dist/DarkHub-macos.dmg
+          path: dist/DarkHub-macos-arm64.dmg
 
   android:
     runs-on: ubuntu-latest

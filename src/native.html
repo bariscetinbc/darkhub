@@ -922,7 +922,7 @@ function openChat(id) {
   post({ t: "native", a: "open", chat: id });
   $("text").value = draftOf(id); grow();
   unreadAt = c ? c.unread || 0 : 0; newBelow = 0;
-  if (!touchUi) $("text").focus();
+  if (!touchUi || window.zdAutoFocus) $("text").focus();
 }
 
 // *bold* _italic_ ~strike~ `code` ```code``` and links, like WhatsApp.
@@ -4399,6 +4399,11 @@ window.zdNative = {
       b.dataset.id = d.message.id; msgs[d.message.id] = d.message;
       zdNative.update({ chat: d.chat, message: d.message });
       sentSound();
+      return;
+    }
+    // Already rendered on screen (e.g. history load + live append overlap): update in place.
+    if (d.message && d.message.id && bubbleEl(d.message.id)) {
+      zdNative.update({ chat: d.chat, message: d.message });
       return;
     }
     const el = $("msgs"), stick = following || nearBottom() || d.message.me;

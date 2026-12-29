@@ -595,6 +595,18 @@ impl Store {
         if chat.messages.iter().any(|m| m.id == msg.id && !msg.id.is_empty()) {
             return false;
         }
+        // WhatsApp can deliver the same picture/video/sticker twice with different stanza IDs
+        // (e.g. HD upgrade or linked-device sync). Deduplicate by the media's SHA-256 fingerprint.
+        if let Some(fp) = media_fingerprint(&msg) {
+            if chat.messages.iter().rev().take(40).any(|m| {
+                m.kind == msg.kind
+                    && m.from_me == msg.from_me
+                    && (m.ts - msg.ts).abs() <= 60
+                    && media_fingerprint(m).as_deref() == Some(fp.as_slice())
+            }) {
+                return false;
+            }
+        }
         chat.ts = chat.ts.max(msg.ts);
         if count_unread && !msg.from_me {
             chat.unread += 1;
@@ -1003,6 +1015,34 @@ fn contact_card(display: &str, vcard: &str) -> serde_json::Value {
         }
     }
     serde_json::json!({ "name": name, "phones": phones })
+}
+
+/// SHA-256 fingerprint of a received or sent media item, used to drop duplicate deliveries.
+fn media_fingerprint(m: &Msg) -> Option<Vec<u8>> {
+    use whatsapp_rust::protobuf::Message as _;
+    if m.deleted || m.media.is_empty() || !matches!(m.kind.as_str(), "image" | "video" | "sticker" | "audio" | "document") {
+        return None;
+    }
+    let bytes = unb64(&m.media)?;
+    let fp = match m.kind.as_str() {
+        "image" => wa::message::ImageMessage::decode_from_slice(&bytes)
+            .ok()
+            .and_then(|i| i.file_sha256.filter(|v| !v.is_empty()).or(i.file_enc_sha256)),
+        "video" => wa::message::VideoMessage::decode_from_slice(&bytes)
+            .ok()
+            .and_then(|v| v.file_sha256.filter(|x| !x.is_empty()).or(v.file_enc_sha256)),
+        "sticker" => wa::message::StickerMessage::decode_from_slice(&bytes)
+            .ok()
+            .and_then(|s| s.file_sha256.filter(|x| !x.is_empty()).or(s.file_enc_sha256)),
+        "audio" => wa::message::AudioMessage::decode_from_slice(&bytes)
+            .ok()
+            .and_then(|a| a.file_sha256.filter(|x| !x.is_empty()).or(a.file_enc_sha256)),
+        "document" => wa::message::DocumentMessage::decode_from_slice(&bytes)
+            .ok()
+            .and_then(|d| d.file_sha256.filter(|x| !x.is_empty()).or(d.file_enc_sha256)),
+        _ => None,
+    };
+    fp.filter(|v| !v.is_empty())
 }
 
 /// The small preview picture WhatsApp sends with photos and videos, as a data address.
@@ -2908,12 +2948,13 @@ async fn run(dir: PathBuf, name: String, sink: Sink, mut rx: UnboundedReceiver<C
                         }
                         BotEv::Sent { chat, msg } => {
                             let group = chat.ends_with("@g.us");
-                            store.add(&chat, group, msg.clone(), false);
-                            let chat = store.canonical(&chat);
-                            let msg = take_early(&mut early_receipts, &mut store, &chat, msg);
-                            js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
-                            list_dirty = true;
-                            dirty_since.get_or_insert_with(Instant::now);
+                            if store.add(&chat, group, msg.clone(), false) {
+                                let chat = store.canonical(&chat);
+                                let msg = take_early(&mut early_receipts, &mut store, &chat, msg);
+                                js(&sink, "append", serde_json::json!({ "chat": chat, "message": store.msg_json(group, &msg) }));
+                                list_dirty = true;
+                                dirty_since.get_or_insert_with(Instant::now);
+                            }
                         }
                         BotEv::SentText { chat, msg, tmp } => {
                             let group = chat.ends_with("@g.us");
@@ -4050,6 +4091,21 @@ mod tests {
         // The download reference survives the trip through chats.json.
         let back = wa::message::ImageMessage::decode_from_slice(&unb64(&c.media).unwrap()).unwrap();
         assert_eq!(back.direct_path.as_deref(), Some("/v/t62/abc"));
+        // Duplicate received photo with a different stanza ID but same SHA-256 is dropped.
+        let mut im_dup = wa::message::ImageMessage::default();
+        im_dup.file_sha256 = Some(vec![7, 8, 9, 10]);
+        let mut m1 = wa::Message::default();
+        m1.image_message = whatsapp_rust::protobuf::MessageField::some(im_dup.clone());
+        let mut p1 = content(&m1).unwrap();
+        p1.id = "IMG_A".into();
+        p1.ts = 1000;
+        let mut p2 = p1.clone();
+        p2.id = "IMG_B".into();
+        p2.ts = 1002;
+        let mut st = Store::default();
+        assert!(st.add("4915550001@s.whatsapp.net", false, p1, true));
+        assert!(!st.add("4915550001@s.whatsapp.net", false, p2, true));
+        assert_eq!(st.chats["4915550001@s.whatsapp.net"].messages.len(), 1);
         // A reply quotes the message it answers.
         let mut c = c;
         c.id = "P1".into();

@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.6.0 (2026-12-29)
+
+Android Always-On background reliability, duplicate photo fix, instant typing on chat open, new dark themes, rounder UI, smoother scrolling, and Apple Silicon-only macOS builds.
+
+### Android Always-On reliability
+
+- Moved native WhatsApp session ownership into the `KeepAlive` sticky foreground service (`START_STICKY`, `stopWithTask="false"`) so closing or swiping the app screen no longer drops connections or misses messages.
+- Added `BootReceiver` to reconnect automatically after phone reboots or app updates, `onTaskRemoved` auto-reschedule on swipe, `ConnectivityManager.NetworkCallback` auto-reconnect on Wi-Fi / mobile switches, periodic Doze wake pulses, and background notifications when the UI is closed.
+- Added a full **Background & Always-On** section in Android Settings with switches for every option plus a direct shortcut to Android App Info for Unrestricted battery and OEM Auto-start.
+
+### Bug fixes
+
+- Fixed received pictures and media showing twice by deduplicating media in the Rust native engine via SHA-256 file fingerprint (`Store::add`) as well as guarding `zdNative.append` and `.pic` image replacement in the chat UI.
+- Fixed tapping a contact not opening the keyboard right away: opening a chat now immediately focuses the message input and brings up the keyboard on Android (toggleable in Settings).
+
+### Modern UI, themes & speed
+
+- Added four new dark themes (**Obsidian**, **Nordic**, **Forest**, **Espresso**) and two new accent palettes (**Teal**, **Violet**), plus rounder Material 3 Expressive corners across bubbles, media, cards, and chips.
+- Added **Fast smooth scrolling** mode (on by default) to remove heavy per-bubble and per-card `backdrop-filter` GPU blur during scrolling for snappier launch and scroll performance.
+
+### Packaging
+
+- Skipped Intel macOS (`x86_64-apple-darwin`) in the release workflow; macOS releases now build natively for Apple Silicon (`DarkHub-macos-arm64.dmg`).
+
 ## 3.5.1 (2026-12-23)
 
 WhatsApp message-sending fix, Android Liquid Glass and AMOLED Glass themes, updated Android app icon, and security hardening.

@@ -32,6 +32,7 @@ import android.os.Environment
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -143,6 +144,16 @@ class MainActivity : Activity() {
     private val defaults = mapOf(
         "unified" to "true", "showAccount" to "true", "preview" to "true", "density" to "comfortable",
         "enterSends" to "false", "theme" to "amoled-glass", "colors" to "red", "textSize" to "phone", "sounds" to "true",
+        // Always-On Android background reliability settings
+        "alwaysOn" to "true",
+        "autoStartBoot" to "true",
+        "restartOnSwipe" to "true",
+        "networkReconnect" to "true",
+        "wakeLockHeartbeat" to "true",
+        "highPriorityChannel" to "false",
+        // Speed, rounding & instant typing settings
+        "autoFocusInput" to "true",
+        "fastMode" to "true",
     )
     private fun setting(key: String): String {
         val v = prefs.getString("s:$key", null) ?: if (key == "unified") unified.toString() else defaults[key] ?: ""
@@ -156,9 +167,10 @@ class MainActivity : Activity() {
             "unified" -> unified = setting(key) == "true"
             "density", "enterSends", "sounds" -> for (l in loaded.values) if (l.handle != 0L) chatPrefs(l.view)
             "textSize" -> applyTextZoom()
-            // New colours or theme: the pages are drawn again (chats come back from the engine at once).
-            "colors", "theme" -> {
-                m3 = Material(this, setting("colors"), setting("theme"))
+            "alwaysOn", "autoStartBoot", "restartOnSwipe", "networkReconnect", "wakeLockHeartbeat", "highPriorityChannel" -> keepAlive()
+            // New colours, theme or speed mode: redraw pages cleanly.
+            "colors", "theme", "fastMode", "autoFocusInput" -> {
+                m3 = Material(this, setting("colors"), setting("theme"), setting("fastMode") == "true")
                 val bg = m3.color("surface")
                 root.setBackgroundColor(bg)
                 window.statusBarColor = bg
@@ -210,7 +222,7 @@ class MainActivity : Activity() {
     /** Material 3 colours: from the wallpaper on Android 12 and newer (Material You). */
     private var m3Made: Material? = null
     private var m3: Material
-        get() = m3Made ?: Material(this, setting("colors"), setting("theme")).also { m3Made = it }
+        get() = m3Made ?: Material(this, setting("colors"), setting("theme"), setting("fastMode") == "true").also { m3Made = it }
         set(v) { m3Made = v }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -220,7 +232,7 @@ class MainActivity : Activity() {
         current = WeakReference(this)
         // Test builds only: the pages can be inspected from a computer.
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
-        Native.init(downloads.absolutePath, EngineHost)
+        KeepAlive.ensureNativeInit(applicationContext)
         createChannel()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -318,13 +330,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        // The connections end with this screen, so a new one never runs two for the same account
-        // (screen changes are handled in place, see configChanges in the manifest).
-        for (l in loaded.values) {
-            if (l.handle != 0L) Native.stop(l.handle)
-            l.handle = 0
+        val stayAlive = setting("alwaysOn") == "true" && accounts.any { service(it.service).id == "whatsapp-native" }
+        // Keep native WhatsApp sessions alive inside KeepAlive when Always-On is enabled so closing
+        // or swiping the UI never drops incoming messages.
+        if (!stayAlive) {
+            for (l in loaded.values) {
+                if (l.handle != 0L) KeepAlive.stopSession(l.account.id, forget = false)
+                l.handle = 0
+            }
+            if (!isChangingConfigurations) stopService(Intent(this, KeepAlive::class.java))
+        } else {
+            keepAlive()
         }
-        if (!isChangingConfigurations) stopService(Intent(this, KeepAlive::class.java))
         stopRecorder()
         // The pages end too; left alone they'd keep running, unseen, until Android closes the app.
         root.removeAllViews()
@@ -334,12 +351,16 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    /** While there's a native account, a quiet notification keeps the connections running in the background. */
+    /** While there's a native account, a sticky foreground service keeps the connections running in the background. */
     private fun keepAlive() {
         val any = accounts.any { service(it.service).id == "whatsapp-native" }
-        val svc = Intent(this, KeepAlive::class.java)
+        val alwaysOn = setting("alwaysOn") == "true"
+        val svc = Intent(this, KeepAlive::class.java).setAction(KeepAlive.ACTION_START)
         try {
-            if (any) startForegroundService(svc) else stopService(svc)
+            if (any && alwaysOn) startForegroundService(svc) else {
+                KeepAlive.cancelHeartbeat(applicationContext)
+                stopService(svc)
+            }
         } catch (e: Exception) {
             Log.w("DarkHub", "Couldn't start the background connection: $e")
         }
@@ -476,10 +497,7 @@ class MainActivity : Activity() {
         if (svc.id == "whatsapp-native") {
             view.webViewClient = MediaClient(a.id)
             view.addJavascriptInterface(PageBridge(a.id), "ipcBridge")
-            val dir = File(accountDir(a.id), "native").apply { mkdirs() }
-            l.handle = Native.start(dir.absolutePath, "DarkHub", object : Native.Callback {
-                override fun onUpdate(kind: String, payload: String) = fromEngineThread(a.id, kind, payload)
-            })
+            l.handle = KeepAlive.getOrStartSession(applicationContext, a.id, accountDir(a.id))
             view.loadDataWithBaseURL(base, nativePage(a), "text/html", "utf-8", null)
         } else {
             view.webViewClient = WebClient(svc)
@@ -543,10 +561,79 @@ class MainActivity : Activity() {
     /** The desktop app's chat page, in DarkHub's AMOLED colours, talking to the engine. */
     private fun nativePage(a: Account): String {
         val vars = m3.chatVars()
-        val bridge = "<script nonce=\"__NONCE__\">window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true; window.zdTouch = true;</script>"
+        val autoFocus = setting("autoFocusInput") == "true"
+        val bridge = "<script nonce=\"__NONCE__\">window.ipc = { postMessage: (s) => ipcBridge.postMessage(String(s)) }; window.zdPhoneFirst = true; window.zdTouch = true; window.zdAutoFocus = $autoFocus;</script>"
+        val runtimeFix = """<script nonce="__NONCE__">
+(() => {
+  // 1. Prevent duplicate pictures/media bubbles when Android receives echoed or overlapping media events.
+  const recentMedia = new Map();
+  const origAppend = window.zdNative && window.zdNative.append;
+  if (origAppend) {
+    window.zdNative.append = function(d) {
+      try {
+        const m = d && d.message;
+        if (m && m.id) {
+          const existing = document.querySelector('#msgs .msg[data-id="' + CSS.escape(String(m.id)) + '"]');
+          if (existing) {
+            if (window.zdNative.update) window.zdNative.update(d);
+            return;
+          }
+          if (m.kind === 'image' || m.kind === 'video' || m.kind === 'sticker') {
+            const sig = [d.chat || '', m.kind, m.me ? '1' : '0', m.sender || '', m.text || '', (m.thumb || '').slice(0, 64)].join('|');
+            const prev = recentMedia.get(sig);
+            if (prev && Math.abs((m.ts || 0) - prev) <= 6) return;
+            recentMedia.set(sig, m.ts || 0);
+            if (recentMedia.size > 120) recentMedia.clear();
+          }
+        }
+      } catch (_) {}
+      return origAppend.apply(this, arguments);
+    };
+  }
+  const origMedia = window.zdNative && window.zdNative.media;
+  if (origMedia) {
+    window.zdNative.media = function(d) {
+      const res = origMedia.apply(this, arguments);
+      try {
+        const b = d && d.id && document.querySelector('#msgs .msg[data-id="' + CSS.escape(String(d.id)) + '"]');
+        const p = b && b.querySelector('.pic');
+        if (p) {
+          const imgs = p.querySelectorAll('img');
+          for (let i = 0; i < imgs.length - 1; i++) imgs[i].remove();
+        }
+      } catch (_) {}
+      return res;
+    };
+  }
+  // 2. Focus the text composer immediately when opening a chat (like WhatsApp).
+  function focusComposerNow() {
+    if (!window.zdAutoFocus) return;
+    const t = document.getElementById('text');
+    if (!t) return;
+    setTimeout(() => {
+      try {
+        t.focus({ preventScroll: true });
+        if (window.ipc) window.ipc.postMessage(JSON.stringify({ t: 'focusInput' }));
+      } catch (_) {}
+    }, 60);
+  }
+  const origOpen = window.zdNative && window.zdNative.openChat;
+  if (origOpen) {
+    window.zdNative.openChat = function() {
+      const res = origOpen.apply(this, arguments);
+      focusComposerNow();
+      return res;
+    };
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#list .chat, #favs .fav')) focusComposerNow();
+  }, true);
+})();
+</script>"""
         val page = assets.open("native.html").bufferedReader().readText()
             .replaceFirst("<head>", "<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
             .replaceFirst("<style>", "$bridge<style>")
+            .replace("</body>", "$runtimeFix</body>")
         return withNonce(page)
             .replaceFirst("/*VARS*/", vars)
             .replaceFirst("<span id=\"acctName\">WhatsApp</span>", "<span id=\"acctName\">${escape(a.name)}</span>")
@@ -563,6 +650,11 @@ class MainActivity : Activity() {
      * lists, sent again with every change) are prepared here and gathered, so the screen's thread
      * draws only the newest list a few times a second instead of every one.
      */
+    internal fun dispatchFromService(id: Int, kind: String, payload: String) = fromEngineThread(id, kind, payload)
+    internal fun openExternalFromService(target: String) = runOnUiThread { if (target.startsWith("/")) openFile(target) else openOutside(target) }
+    internal fun startRecordingFromService(path: String): String = startRecorder(path)
+    internal fun stopRecordingFromService(): String = stopRecorder()
+
     private fun fromEngineThread(id: Int, kind: String, payload: String) {
         // Media addresses become this account's own (served from its folder).
         val fixed = if (kind == "js" || kind == "chats") payload.replace("zdm://media/", "${base}a$id/") else payload
@@ -652,9 +744,11 @@ class MainActivity : Activity() {
     private fun removeAccount(id: Int) {
         val l = loaded.remove(id)
         if (l != null) {
-            if (l.handle != 0L) Native.forget(l.handle)
+            KeepAlive.stopSession(id, forget = true)
             root.removeView(l.view)
             l.view.destroy()
+        } else {
+            KeepAlive.stopSession(id, forget = true)
         }
         val gone = accounts.firstOrNull { it.id == id }
         accounts.removeAll { it.id == id }
@@ -1193,6 +1287,15 @@ class MainActivity : Activity() {
             // The back arrow in a chat's header: the same as Android's Back.
             if (message.contains("\"t\":\"back\"")) { runOnUiThread { @Suppress("DEPRECATION") onBackPressed() }; return }
             if (message.contains("\"t\":\"haptic\"")) { runOnUiThread { haptic() }; return }
+            if (message.contains("\"t\":\"focusInput\"")) {
+                runOnUiThread {
+                    val v = loaded[account]?.view ?: return@runOnUiThread
+                    v.requestFocus()
+                    val imm = getSystemService(InputMethodManager::class.java)
+                    imm?.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
+                }
+                return
+            }
             // The page has loaded: its spacing and Enter-key settings.
             if (message.contains("\"t\":\"ready\"")) runOnUiThread { loaded[account]?.view?.let { chatPrefs(it) } }
             val handle = loaded[account]?.handle ?: return
@@ -1271,6 +1374,11 @@ class MainActivity : Activity() {
                     val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
                     startActivity(i)
                 } catch (e: Exception) {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+                "appDetails" -> try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
                     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }
             }

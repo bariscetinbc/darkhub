@@ -463,17 +463,26 @@ function settingsPage() {
     + sw("unified", "Unified chat", "Every account's chats in one list; Back from a chat comes straight back to it.")
     + sw("showAccount", "Show the account on each chat", "A coloured tag with the account's nickname, so Work and Personal chats look different.")
     + sw("enterSends", "Enter key sends", "Off: Enter starts a new line and the send button sends, like WhatsApp.")
+    + sw("autoFocusInput", "Start typing immediately when opening a chat", "Focus the message box and open the keyboard right away when you tap a contact, like WhatsApp.")
     + seg("density", "Spacing in chats", [["comfortable", "Comfortable"], ["compact", "Compact"]])
-    + `<div class="sec">Look</div>`
-    + seg("theme", "Theme", [["amoled", "AMOLED"], ["amoled-glass", "AMOLED Glass"], ["liquid-glass", "Liquid Glass"], ["midnight", "Midnight"]])
-    + seg("colors", "Colours", [["red", "DarkHub Red"], ["wallpaper", "From wallpaper"]])
+    + `<div class="sec">Look & Speed</div>`
+    + seg("theme", "Theme", [["amoled", "AMOLED"], ["amoled-glass", "AMOLED Glass"], ["liquid-glass", "Liquid Glass"], ["midnight", "Midnight"], ["obsidian", "Obsidian"], ["nordic", "Nordic"], ["forest", "Forest"], ["espresso", "Espresso"]])
+    + seg("colors", "Colours", [["red", "DarkHub Red"], ["teal", "Teal"], ["violet", "Violet"], ["wallpaper", "From wallpaper"]])
+    + sw("fastMode", "Fast smooth scrolling", "Reduces heavy glass blur on scrolling bubbles and cards so chats open and scroll faster.")
     + seg("textSize", "Text size", [["phone", "Phone"], ["85", "Small"], ["100", "Normal"], ["115", "Large"], ["130", "Larger"]])
     + `<div class="sec">Notifications</div>`
     + sw("preview", "Show message text", "Off: notifications only say “New message”, for privacy.")
     + sw("sounds", "Sounds in chats", "A short sound when your message is sent, and a soft one when a message arrives in the chat you have open.")
     + row('data-sys="notify"', "Sounds, vibration and pop-ups", "Android's notification settings for DarkHub.")
-    + `<div class="sec">Background</div>`
-    + row('data-battery="1"', "Keep running in the background", info.battery ? "On: Android lets DarkHub keep its connections, so messages arrive on time." : "Limited: Android may pause DarkHub, which delays messages. Tap to allow.")
+    + `<div class="sec">Background & Always-On</div>`
+    + row('data-battery="1"', "Ignore battery optimization", info.battery ? "Allowed: Android won't pause DarkHub in Doze mode." : "Restricted: Android may freeze DarkHub and delay messages. Tap to allow.")
+    + sw("alwaysOn", "Keep connections alive when closed", "Keep your WhatsApp engine running inside the sticky background service even after closing the app screen.")
+    + sw("restartOnSwipe", "Survive swipe from Recents", "Automatically reschedule the background service if you swipe DarkHub out of recent apps.")
+    + sw("autoStartBoot", "Start automatically after reboot", "Reconnect your chats right after the phone turns on or updates.")
+    + sw("networkReconnect", "Reconnect on Wi-Fi / mobile switches", "Wake and refresh chat sockets immediately whenever your internet connection changes.")
+    + sw("wakeLockHeartbeat", "Doze keep-alive heartbeat", "Send a brief low-power wake pulse every 12 minutes so deep sleep doesn't drop sockets.")
+    + sw("highPriorityChannel", "Higher-priority status notification", "Keep the Staying Connected notification slightly higher priority so Samsung, Xiaomi or OnePlus won't kill DarkHub.")
+    + row('data-appinfo="1"', "Phone App Info & Auto-start", "Open Android App Info to set Battery to Unrestricted and allow Auto-start on Samsung, Xiaomi, Oppo or OnePlus.")
     + `<div class="sec">Accounts</div>`
     + row('data-go="accounts"', "Nicknames, colours and notifications", "Per account, in Accounts: tap the pencil.")
     + `<p class="note">DarkHub ${esc(info.version || "")}: your chats stay on your devices, with no server of ours in between.</p>`;
@@ -727,6 +736,7 @@ $("main").onclick = (e) => {
   const ed = e.target.closest("[data-edit]");
   if (ed) { const a = acct(+ed.dataset.edit); if (a) openAcctSheet(a); return; }
   if (e.target.closest("[data-battery]")) { post({ t: "battery" }); return; }
+  if (e.target.closest("[data-appinfo]")) { post({ t: "appDetails" }); return; }
   const uni = e.target.closest("[data-unified]");
   if (uni) { post({ t: "unified", on: uni.dataset.unified === "1" }); return; }
   if (e.target.closest("[data-tipno]")) { localStorage.setItem("tip-battery", "no"); render(); return; }
